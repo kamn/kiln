@@ -271,7 +271,8 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
   });
 
   // ---- input: one record per tick after the draw list; its ports read memory, no handler needed ----
-  // u32 held bits, u32 edge bits (pressed/released), then one f32 per axis and two per point, in declaration order
+  // u32 held bits, u32 edge bits (pressed/released), then one f32 per axis, two per point and 4 bytes per value
+  // (i32/u32/f32: numbers the page sets, never clamped), in declaration order
   // A single entity can emit a background and many primitives. Small games
   // need room for more than one command per entity, including kiln new.
   const INPUT = DRAW + (recordBytes ? Math.max(16384, recordBytes * max) : 0);
@@ -296,6 +297,8 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
         a.kind === "held" ? [`${a.name}?`, B, bit(INPUT + inputBytes, held++)]
         : a.kind === "axis" ? [a.name, F, axis((off += 4) - 4)]
         : a.kind === "point" ? [a.name, "v2", [...finite(off), ...finite((off += 8) - 4)]]
+        : a.kind === "f32" ? [a.name, F, finite((off += 4) - 4)]
+        : a.kind === "i32" || a.kind === "u32" ? [a.name, a.kind, [...op.i32(0), ...op.load(I, (off += 4) - 4)]]
         : [`${a.name}-${a.kind}?`, B, bit(INPUT + inputBytes + 4, edge++)];
       d.ports.push({ name, tok: a.tok, sig: { ins: [], outs: [{ type, tok: a.tok }], needs: [], fails: [] } });
       portCode.set(`${inp.name}.${name}`, code);

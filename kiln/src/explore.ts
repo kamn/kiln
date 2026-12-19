@@ -42,7 +42,7 @@ const grid = (): [number, number][] => [0, 1, 2].flatMap(j => [0, 1, 2, 3].map(i
 // most k actions away from their default, for the largest k that stays under it (k >= 1: aim + click needs 2)
 export function alphabet(actions: Action[], o: ExploreOpts = {}): Rec[] {
   const points = o.points ?? grid(), cap = o.product ?? 64;
-  const values = actions.map(a => a.kind === "axis" ? [-1, 1] : a.kind === "point" ? points : [true]); // non-default values
+  const values = actions.map(a => a.kind === "axis" ? [-1, 1] : a.kind === "i32" || a.kind === "f32" ? [-1, 1] : a.kind === "point" ? points : [true]); // non-default values
   const upTo = (k: number) => {
     let recs: [Rec, number][] = [[{}, 0]];
     actions.forEach((a, i) => { recs = recs.flatMap(([r, c]) => [[r, c] as [Rec, number], ...(c < k ? values[i].map(v => [{ ...r, [a.name]: v }, c + 1] as [Rec, number]) : [])]); });

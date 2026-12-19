@@ -17,7 +17,7 @@
 // handler, persist, system events): renderer "canvas" and raster { wasm, pages } (canvasGame below).
 import { b64, toB64 } from "./load";
 import { Session, type Opts } from "./session";
-import type { Meta } from "./meta";
+import { isValue, type Meta } from "./meta";
 import { bind, type Bindings } from "./bind";
 import { makeInput, bindKeys, bindHold, bindPointer, type Bind } from "./input";
 import { pick, kinds, type Frame, type Renderer } from "./render";
@@ -73,7 +73,7 @@ const KEYS: Record<string, string[]> = {
 export function defaultKeys(m: Meta): Bind {
   const out: Bind = {};
   for (const a of m.inputs.flatMap(i => i.actions)) {
-    if (a.kind === "point") continue;
+    if (a.kind === "point" || isValue(a.kind)) continue;   // values are set by page code, not keys
     const base = a.name.replace(/^(p\d|player\d?)-/, ""), touch = "touch:" + a.name;
     if (a.kind === "axis") out[a.name] = /(^|-)(y|vertical|throttle|climb)$/.test(base)
       ? { neg: ["ArrowDown", "KeyS"], pos: ["ArrowUp", "KeyW", touch], axis: 1 }
@@ -109,7 +109,8 @@ async function standard(o: GameOpts) {
   // input: the program's actions; edges for pressed/released; the pointer for a point action (and a click action)
   const actions = m.inputs.flatMap(i => i.actions), keys = o.keys ?? defaultKeys(m);
   const point = actions.find(a => a.kind === "point")?.name, click = actions.find(a => a.kind === "pressed" && /click/.test(a.name))?.name;
-  const input = makeInput(keys, { edges: actions.filter(a => a.kind === "pressed" || a.kind === "released").map(a => a.name).filter(n => n !== click && keys[n]), point, click });
+  const input = makeInput(keys, { edges: actions.filter(a => a.kind === "pressed" || a.kind === "released").map(a => a.name).filter(n => n !== click && keys[n]), point, click,
+    values: actions.filter(a => isValue(a.kind)).map(a => a.name) });
   bindKeys(stage, input); bindHold(document, input);
   if (point) bindPointer(stage, canvas, input);
 

@@ -1,5 +1,8 @@
 # Portable draw-list commands, in art pixels. Ink is 0xRRGGBBAA.
-# Begin a frame with size. Layers of a GIF are stacked in a horizontal
+# Begin a frame with size. move sets where art pixel (0, 0) lands for the
+# rest of the frame (absolute, not added up; size resets it to 0 0): a 2D
+# camera is `screen-center camera-pos v2.sub Canvas.move` after the
+# background. Layers of a GIF are stacked in a horizontal
 # strip in each pose. Flush after at most 128 depth-sorted groups.
 device Canvas {
   size ( size:v2 -- )
@@ -10,7 +13,7 @@ device Canvas {
   radial ( center:v2 scale:v2 inner:f32 outer:f32 stop:f32 a:u32 b:u32 c:u32 alpha:f32 additive:bool -- )
   fade ( at:v2 size:v2 a:u32 b:u32 c:u32 horizontal:bool -- )
   alpha ( opacity:f32 -- )
-  move ( delta:v2 -- )
+  move ( offset:v2 -- )
   image ( id:Asset at:v2 size:v2 -- )
   tile ( id:Asset src:v2 crop:v2 at:v2 size:v2 ink:u32 -- )
   stack ( id:Asset frame:i32 angle:f32 at:v2 scale:f32 pitch:f32 detail:i32 flash:bool clip:f32 -- )

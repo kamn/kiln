@@ -481,8 +481,9 @@ test fixed-step  { }  [ step ]  =>  { 1/60 } ;
 
 One layer can mix built-in and Kiln handlers (`layer Host  Time arg  Rng 42u seeded ;`): `skill/effects-handlers.md`. Box3D physics is an `extern handler`: `skill/physics.md`.
 
-**Input.** `input Pad { brake:held  burst:pressed  fire:released  wind:axis  aim:point }` generates device `Pad` with ports `brake? ( -- bool )`, `burst-pressed? ( -- bool )`, `fire-released? ( -- bool )`, `wind ( -- f32 )` (-1..1), `aim ( -- v2 )`. The port name follows the kind: a `pressed` action has no `-released?` port (K110); declare a separate `name:released` action for that. Words still declare `+Pad`; no layer entry is needed. The host writes one record per tick. Ports are always `Pad.`-prefixed, so an action may share its name with a word (`input Pad { move:axis }` and `: move ...` are fine). To use input in a system, read `Pad.*` inside it and declare `+Pad` on it and on `tick`.
+**Input.** `input Pad { brake:held  burst:pressed  fire:released  wind:axis  aim:point }` generates device `Pad` with ports `brake? ( -- bool )`, `burst-pressed? ( -- bool )`, `fire-released? ( -- bool )`, `wind ( -- f32 )` (-1..1), `aim ( -- v2 )`. Page data (counts, clocks, bit sets) uses the value kinds `i32 u32 f32` (below). The port name follows the kind: a `pressed` action has no `-released?` port (K110); declare a separate `name:released` action for that. Words still declare `+Pad`; no layer entry is needed. The host writes one record per tick. Ports are always `Pad.`-prefixed, so an action may share its name with a word (`input Pad { move:axis }` and `: move ...` are fine). To use input in a system, read `Pad.*` inside it and declare `+Pad` on it and on `tick`.
 
+- **Values the page sets: `name:i32`, `name:u32`, `name:f32`.** For data that comes from the page, not a player: a peer count, a shared clock, a bit set of who just acted. The port has that type (`Net.peers ( -- i32 )`), is **not clamped** (an `axis` is -1..1), holds its value until the page sets it again, and reads 0 until then (f32 NaN reads 0). Page code writes it with `kilnGame.input.set("peers", 3)` (`Kiln.game`) or `platform.set("peers", 3)` (`runtime/platform.ts`); no `kiln.json` key binding. `input.set` and `input.axis` throw for a name they can't deliver (undeclared, the wrong kind, an axis with no binding) instead of dropping it. Script it with `kiln play --set peers=3@10-40` or `{ "peers": 3 }` in a scenario segment. Recorded like any input, so replays reproduce what the page sent. Not on the native player yet.
 - **No pointer:** every host in this repo (the browser pages on pointer-leave, `kiln grade` scenarios, the MCP tools, the debugger) writes `(-1, -1)` for a `point` when there is no pointer. Before the first record is written (inside `reset`, in a fresh instance) memory is zero, so a point reads `(0, 0)`, held/pressed `false` and axes `0.0`. NaN in the record reads as 0. Treat any point outside your play area as "no pointer", and don't act on input in `reset`.
 - **In `test` blocks** nothing writes the record: every input port reads its zero value (`false`, `0.0`, `0.0 0.0 v2`). Test the words that take the input values as parameters, and play the game with scripted input in a scenario file (Tests, below).
 
@@ -611,6 +612,12 @@ layer Host  Time arg ;
 : fall ( vy:f32 -- f32 ) +Time  vy  600.0 Time.dt f*  f- ;
 test fall-one   { 0.0 }  [ fall ]  =>  { 0.0  600.0 1/60 f*  f- } ;                       # same ops as fall: exact
 test fall-five  { 0.0 }  [ fall fall fall fall fall  -50.0 f- fabs 0.001 f< ]  =>  { true } ;   # tolerance
+```
+
+```kiln
+input Net { peers:i32  seen:u32  clock:f32 }
+: crowd? ( -- bool ) +Net  Net.peers 12 i> ;           # no -1..1 clamp: 40 peers read 40
+test values-in-tests  { }  [ Net.peers  Net.seen  Net.clock ]  =>  { 0 0u 0.0 } ;
 ```
 
 ```kiln

@@ -612,7 +612,7 @@ test twice-f32  { 3.0 }  [ [ 2.0 n* ] twice ]  =&gt;  { 12.0 } ;</code></pre>
 
   <h3>Raising and catching</h3>
   <p><code>error Name</code> declares an error. <code>Name fail</code> raises it; the word must declare <code>!Name</code> or catch it. The handler of <code>catch</code> gets the body's input stack and must leave the same types.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 505</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 506</p>
 <pre><code data-k>error Neg
 : checked ( x:f32 -- f32 ) !Neg  x 0.0 f&lt;  [ Neg fail ]  [ x ]  if ;
 : safe ( f32 -- f32 )  [ checked ] Neg [ drop 0.0 ] catch ;
@@ -946,7 +946,7 @@ test step-it { 1.0 }  [ step ]  =&gt;  { 1.0 1/60 f+ } ;</code></pre>
   <p>All of it runs headless, under Bun, against the same <code>.wasm</code> the browser loads.</p>
   <h3>test: a stack equation</h3>
   <p>Given these values, running this quotation leaves those values. Both sides must have the same types and equal values. Tests use the first layer, where <code>n</code> is 0, so test systems by calling them as words.</p>
-<p class="label src">Fails with K101 · SKILL.md line 623</p>
+<p class="label src">Fails with K101 · SKILL.md line 630</p>
 <pre><code data-k data-expect="K101">: one ( -- i32 )  1 ;
 test wrong-type  { }  [ one ]  =&gt;  { 1.0 } ;</code></pre>
   <h3>Beyond the sketch: tests you can't fake</h3>
@@ -974,7 +974,7 @@ test wrong-type  { }  [ one ]  =&gt;  { 1.0 } ;</code></pre>
     </tbody>
   </table></div>
   <p>Drawing is a separate export that needs <code>+Screen</code>. <code>tick</code> never needs it, so the type checker proves the simulation can't draw, and headless runs never call <code>draw</code>. A <code>draw-list</code> port appends its flattened inputs, 4 bytes each, at a cursor that starts over on every export call.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 519</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 520</p>
 <pre><code data-k>component Pos  v3
 component Tint f32
 device Screen { cube ( Pos f32 -- ) }
@@ -1019,7 +1019,7 @@ test dust-size  { }  [ dust .count ]  =&gt;  { 24 } ;</code></pre>
   <h2>Input</h2>
   <p>Input works like graphics in the opposite direction. The browser delivers events to JavaScript, never to WebAssembly. Events can arrive at any moment, even between ticks; if the simulation read them directly, the same key presses could produce different games. So the host writes one fixed-size record per tick, and that record is the only input the simulation sees. A list of those records is a replay, a multiplayer packet and an AI agent's move, all in the same format.</p>
   <h3>Declare actions, not keys</h3>
-<p class="label src">Compiles, tests pass · SKILL.md line 489</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 490</p>
 <pre><code data-k>component Vel v3
 device Time { dt ( -- f32 ) }
 input Pad { brake:held  burst:pressed  wind:axis }
@@ -1138,7 +1138,7 @@ ui m ( -- ) +Ui  &quot;Hi&quot; label ;</code></pre>
   <div class="eyebrow">15 · Reference <span class="badge works">works</span></div>
   <h2>Scenes</h2>
   <p>Not in the original sketch. <code>scene Name tick word [ draw word ] ;</code> generates an enum, a <code>Scene</code> device and the <code>tick</code>/<code>draw</code> words. <code>Scene.go</code> takes effect at the end of the tick, and the current scene is in the snapshot, so it survives hot reload and rewind.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 534</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 535</p>
 <pre><code data-k>const MAX-ENTITIES 16
 input Pad { start:pressed }
 

@@ -8,12 +8,14 @@
 //   s.attachAudio({ sounds });                    // a program with an audio-list device: play it after every tick
 //
 // Records are keyed by action name (ui_point works for ui-point). resolve() turns a partial record into a
-// whole one the way the tools do: held, axis and point values stay until changed; pressed/released last one tick.
+// whole one the way the MCP step tools do: held, axis, point and value (i32/u32/f32) entries stay until changed;
+// pressed/released last one tick. Scenario and kiln play script segments don't resolve: each segment's input is
+// the whole record (skill/testing.md).
 import { hash, restore, snapshot } from "../src/snapshot";
 import { load, toB64, b64, type Sim } from "./load";
 import { columnsHash } from "./hash";
 import { createAudio, type AudioOptions } from "./audio";
-import type { Action, Meta } from "./meta";
+import { isValue, type Action, type Meta } from "./meta";
 import { rng, spawn, MAX as CUBES_MAX } from "../runner/cubes";
 
 export type Rec = Record<string, unknown>;
@@ -150,11 +152,13 @@ export class Session {
 
 // a whole record into memory (Session.write, runtime/bind.ts): unlisted actions off / 0 / (-1, -1); edges false drops pressed/released
 export function writeInput(sim: Sim, m: Meta, actions: Iterable<Action>, rec: Rec, edges = true) {
-  const { u32, f32 } = sim;
+  const { u32, i32, f32 } = sim;
   for (const inp of m.inputs) { u32[inp.base / 4] = 0; u32[inp.base / 4 + 1] = 0; }
   for (const a of actions) {
     const v = rec[a.name] ?? rec[a.name.replaceAll("-", "_")];
-    if (a.kind === "axis") f32[a.at / 4] = Number(v ?? 0);
+    if (a.kind === "axis" || a.kind === "f32") f32[a.at / 4] = Number(v ?? 0);
+    else if (a.kind === "i32") i32[a.at / 4] = Number(v ?? 0) | 0;
+    else if (a.kind === "u32") u32[a.at / 4] = Number(v ?? 0) >>> 0;
     else if (a.kind === "point") { const [x, y] = (v as number[]) ?? [-1, -1]; f32[a.at / 4] = x; f32[a.at / 4 + 1] = y; }
     else if (v && (a.kind === "held" || edges)) u32[a.at / 4] |= 1 << a.bit!;
   }
@@ -163,10 +167,10 @@ export function writeInput(sim: Sim, m: Meta, actions: Iterable<Action>, rec: Re
 // a whole record from a partial one: held/axis/point keep prev's value, pressed/released clear
 export function resolve(actions: Iterable<Action>, prev: Rec, partial: Rec = {}, find?: (k: string) => Action): Rec {
   const r: Rec = {};
-  for (const a of actions) r[a.name] = a.kind === "pressed" || a.kind === "released" ? false : prev[a.name] ?? (a.kind === "held" ? false : a.kind === "axis" ? 0 : [-1, -1]);
+  for (const a of actions) r[a.name] = a.kind === "pressed" || a.kind === "released" ? false : prev[a.name] ?? (a.kind === "held" ? false : a.kind === "axis" || isValue(a.kind) ? 0 : [-1, -1]);
   for (const [k, v] of Object.entries(partial)) {
     const a = find ? find(k) : { name: k, kind: "" } as Action;
-    if (a.kind === "axis") r[a.name] = Number(v);
+    if (a.kind === "axis" || isValue(a.kind)) r[a.name] = Number(v);
     else if (a.kind === "point") { if (!Array.isArray(v) || v.length !== 2) throw new Error(`${k} is a point: pass [x, y]`); r[a.name] = [Number(v[0]), Number(v[1])]; }
     else r[a.name] = !!v;
   }
@@ -177,6 +181,7 @@ export function resolve(actions: Iterable<Action>, prev: Rec, partial: Rec = {},
 export function randomInput(actions: Iterable<Action>, r: () => number, viewport: [number, number] = [960, 540]): Rec {
   const rec: Rec = {};
   for (const a of actions)
-    rec[a.name] = a.kind === "held" ? r() < 0.3 : a.kind === "axis" ? r() * 2 - 1 : a.kind === "point" ? [r() * viewport[0], r() * viewport[1]] : r() < 0.05;
+    rec[a.name] = a.kind === "held" ? r() < 0.3 : a.kind === "axis" ? r() * 2 - 1
+      : a.kind === "f32" ? r() * 200 - 100 : a.kind === "i32" ? Math.floor(r() * 201) - 100 : a.kind === "u32" ? Math.floor(r() * 2 ** 32) : a.kind === "point" ? [r() * viewport[0], r() * viewport[1]] : r() < 0.05;
   return rec;
 }

@@ -267,7 +267,7 @@ export async function unexercised(file: string, c: Compiled, s: Seen) {
   if (missed.length) gaps.buttons_never_accepted = missed;
   if (!Object.keys(gaps).length) return null;
   const flag = (a: Action, i: number) => { const t = 10 + 20 * i; return a.kind === "pressed" || a.kind === "released" ? `--press ${a.name}@${t}`
-    : a.kind === "held" ? `--hold ${a.name}@${t}-${t + 15}` : a.kind === "axis" ? `--axis ${a.name}=1@${t}-${t + 15}` : `--point ${a.name}=480,270@${t}-${t + 15}`; };
+    : a.kind === "held" ? `--hold ${a.name}@${t}-${t + 15}` : a.kind === "axis" ? `--axis ${a.name}=1@${t}-${t + 15}` : ["i32", "u32", "f32"].includes(a.kind) ? `--set ${a.name}=1@${t}-${t + 15}` : `--point ${a.name}=480,270@${t}-${t + 15}`; };
   return { file, error: "K218 not-exercised", severity: "warning", ...gaps,
     fix: `play the game and keep the run as a scenario: kiln play ${file} ${(never.length ? never : actions).slice(0, 4).map(flag).join(" ")} --ticks 150, read the timeline, then add --emit-scenario ${file.replace(/\.kiln$/, ".play.scenario.json")} and edit its expectations to what the spec says` };
 }

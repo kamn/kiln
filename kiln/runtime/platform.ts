@@ -25,6 +25,7 @@ import { Controls } from "./controls";
 import { bind, type Bindings } from "./bind";
 import { desktop } from "./shell";
 import type { Session, Rec } from "./session";
+import { isValue } from "./meta";
 import type { createAudio } from "./audio";
 
 type On = Record<string, (...args: any[]) => void>;
@@ -116,7 +117,15 @@ export class Platform {
   start() { this.configure(); this.opening = this.s.snapshot(); this.sync(); }
   restart() { this.s.restore(this.opening!); this.configure(); this.sync(); }
   sync() { this.call("report"); this.store(); }
+  // an i32/u32/f32 input action: page data (a peer count, a clock), written with every tick until set again
+  private values: Rec = {};
+  set(name: string, v: number) {
+    if (!this.s.m.inputs.some(i => i.actions.some(a => a.name === name && isValue(a.kind))))
+      throw new Error(`Platform.set: no value action named ${name}; declare it in the program's input as ${name}:i32, ${name}:u32 or ${name}:f32`);
+    this.values[name] = v;
+  }
   tick(rec: Rec, late = 0) {
+    rec = { ...this.values, ...rec };
     const known: Rec = {};
     for (const k in rec) if (this.s.actions.has(k) && rec[k] !== undefined) known[k] = rec[k];
     this.s.step(known, true, late);

@@ -179,7 +179,7 @@ export class Canvas2D {
         }
         c.resetTransform(); c.globalAlpha = 1;
       },
-      "Canvas.move": ({ x, y }: V2) => {
+      "Canvas.move": ({ x, y }: V2) => {   // absolute: where art (0, 0) lands until the next move or size
         moveX = round(x); moveY = round(y); c.setTransform(1, 0, 0, 1, moveX, moveY);
       },
       "Canvas.rect": (p: V2, d: V2, ink: number) => paint(() => {

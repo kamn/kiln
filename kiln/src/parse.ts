@@ -239,8 +239,8 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
         expect("{");
         while (peek().text !== "}") {
           const a = next(), [name, kind] = a.text.split(":");
-          if (!["held", "pressed", "released", "axis", "point"].includes(kind))
-            throw new ParseError(a, `bad input action "${a.text}"`, "write name:held, name:pressed, name:released, name:axis or name:point");
+          if (!["held", "pressed", "released", "axis", "point", "i32", "u32", "f32"].includes(kind))
+            throw new ParseError(a, `bad input action "${a.text}"`, "write name:held, name:pressed, name:released, name:axis, name:point, or a value the page sets: name:i32, name:u32 or name:f32");
           inp.actions.push({ name, kind, tok: a });
         }
         next();

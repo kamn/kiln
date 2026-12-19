@@ -22,7 +22,7 @@ const ports: Record<string, string> = {
   "Canvas.radial": "center:v2 scale:v2 inner:f32 outer:f32 stop:f32 a:u32 b:u32 c:u32 alpha:f32 additive:bool",
   "Canvas.fade": "at:v2 size:v2 a:u32 b:u32 c:u32 horizontal:bool",
   "Canvas.alpha": "opacity:f32",
-  "Canvas.move": "delta:v2",
+  "Canvas.move": "offset:v2",
   "Canvas.image": "id:Asset at:v2 size:v2",
   "Canvas.tile": "id:Asset src:v2 crop:v2 at:v2 size:v2 ink:u32",
   "Canvas.stack": "id:Asset frame:i32 angle:f32 at:v2 scale:f32 pitch:f32 detail:i32 flash:bool clip:f32",

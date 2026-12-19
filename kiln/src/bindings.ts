@@ -3,7 +3,7 @@
 // resources, columns, export args, events and asset handles. The generated bind() checks the module's layout
 // hash (K203 when the wasm was rebuilt from a changed program and the bindings were not) and returns the
 // runtime's object under these types, so the generated and the runtime variants are the same code.
-import type { Meta } from "../runtime/meta";
+import { isValue, type Meta } from "../runtime/meta";
 import { shapes, paramNames } from "../runtime/bind";
 
 const q = JSON.stringify;
@@ -15,7 +15,7 @@ export function bindingsSource(m: Meta, o: { hash: number; runtime: string; sour
     return `  ${q(`${l.device}.${l.port}`)}(${l.fields.map((f, k) => `${names[k]}: ${ts(f.type)}`).join(", ")}): void;`;
   });
   const actions = m.inputs.flatMap(i => i.actions).map(a =>
-    `  ${q(a.name)}?: ${a.kind === "axis" ? "number" : a.kind === "point" ? "[number, number]" : "boolean"};`);
+    `  ${q(a.name)}?: ${a.kind === "axis" || isValue(a.kind) ? "number" : a.kind === "point" ? "[number, number]" : "boolean"};`);
   const resources = Object.entries(m.resources ?? {}).map(([k, r]) => `  ${shape(r.type).n === 1 ? "" : "readonly "}${q(k)}: ${ts(r.type)};`);
   const columns = m.columns.map((c, k) => `  ${q(c)}: ${m.kinds[k] === "f32" ? "Float32Array" : "Int32Array"};`);
   const argPorts = [...new Set(Object.values(m.exports).flatMap(e => e.args.map(a => a.port)))];

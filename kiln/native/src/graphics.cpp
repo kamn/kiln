@@ -204,8 +204,8 @@ void Graphics::paint(Record r) {
         break;
     case Canvas_move::id_tag: {
         auto d = r.as<Canvas_move>();
-        dx = pixel(d.delta.x);
-        dy = pixel(d.delta.y);
+        dx = pixel(d.offset.x);
+        dy = pixel(d.offset.y);
         break;
     }
     case Canvas_rect::id_tag: {

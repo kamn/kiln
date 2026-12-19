@@ -21,7 +21,7 @@ Never decode draw-list or memory offsets by hand (`f32[b+4]`, `u32[w]`, `layout.
 
 For a Kiln-only game, start with `kiln new <name> --2d` or `kiln new <name> --3d`. Build the project directory with `kiln build <name> --target web`, `linux`, `macos` or `windows`. The web output is standalone HTML. The desktop archive includes the executable, assets and licenses. See [the native player](../native/README.md) for build tools, supported ports and headless replays.
 
-Use `std.canvas` for 2D artwork or the HUD over a `"renderer": "3d"` scene. `std.scene3d` supplies `Camera` and `Scene3D` draw-list devices. The shared software renderer supports opaque solids, triangles and static vertex-colored meshes. To add physics independently of presentation, see [physics.md](physics.md).
+Use `std.canvas` for 2D artwork or the HUD over a `"renderer": "3d"` scene. A 2D camera is `Canvas.move`: it sets (absolutely, not additively) where art pixel (0, 0) lands for the rest of the frame, and `Canvas.size` resets it, so draw the fixed background first, then `160.0 90.0 v2 cam v2.sub Canvas.move`, then the world. Move back to `0.0 0.0 v2` before a HUD. `std.scene3d` supplies `Camera` and `Scene3D` draw-list devices. The shared software renderer supports opaque solids, triangles and static vertex-colored meshes. To add physics independently of presentation, see [physics.md](physics.md).
 
 ## Page policy in Kiln: the `host` handler, `persist`, system events
 

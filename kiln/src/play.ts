@@ -17,23 +17,25 @@ import { fault } from "./contracts";
 import { readEvents } from "./events";
 import { game, Play, randomInput, runScenario, type Expect, type Game, type Run, type Scenario, type Segment } from "./scenario";
 import { rng } from "../runner/cubes";
-import type { Action } from "../runtime/meta";
+import { isValue, type Action } from "../runtime/meta";
 
 type Rec = Record<string, unknown>;
 
 // ---------------------------------------------------------------- the compact script
 
-// --press a@10,20  --hold a@1-30  --axis a=0.5@5-20  --point a=x,y@5-  (ticks from 1; a-b inclusive, a- to the end)
-export type Flag = { kind: "press" | "hold" | "axis" | "point"; spec: string };
+// --press a@10,20  --hold a@1-30  --axis a=0.5@5-20  --point a=x,y@5-  --set a=3@5-20 (i32/u32/f32 values)
+// (ticks from 1; a-b inclusive, a- to the end)
+export type Flag = { kind: "press" | "hold" | "axis" | "point" | "set"; spec: string };
 export function compactScript(flags: Flag[], actions: Action[], ticks?: number): Segment[] {
   const parsed = flags.map(f => {
     const at = f.spec.lastIndexOf("@"), lhs = at < 0 ? f.spec : f.spec.slice(0, at), eq = lhs.indexOf("=");
     const name = eq < 0 ? lhs : lhs.slice(0, eq), raw = eq < 0 ? undefined : lhs.slice(eq + 1);
     const a = actions.find(x => x.name === name || x.name === name.replaceAll("_", "-"));
     if (!a) throw new Error(`unknown action ${name}; this program has: ${actions.map(x => `${x.name}:${x.kind}`).join(" ") || "(no input)"}`);
-    const want = { press: ["pressed", "released"], hold: ["held"], axis: ["axis"], point: ["point"] }[f.kind];
-    if (!want.includes(a.kind)) throw new Error(`${name} is ${a.kind}: use ${a.kind === "held" ? "--hold" : a.kind === "axis" ? "--axis" : a.kind === "point" ? "--point" : "--press"}`);
-    const value = f.kind === "axis" ? Number(raw ?? 1) : f.kind === "point" ? (raw ?? "").split(",").map(Number) : true;
+    const want = { press: ["pressed", "released"], hold: ["held"], axis: ["axis"], point: ["point"], set: ["i32", "u32", "f32"] }[f.kind];
+    if (!want.includes(a.kind)) throw new Error(`${name} is ${a.kind}: use ${a.kind === "held" ? "--hold" : a.kind === "axis" ? "--axis" : a.kind === "point" ? "--point" : isValue(a.kind) ? "--set" : "--press"}`);
+    if (f.kind === "set" && (raw === undefined || isNaN(Number(raw)))) throw new Error(`--set ${f.spec}: write --set ${name}=<number>@ticks`);
+    const value = f.kind === "axis" || f.kind === "set" ? Number(raw ?? 1) : f.kind === "point" ? (raw ?? "").split(",").map(Number) : true;
     if (f.kind === "point" && ((value as number[]).length !== 2 || (value as number[]).some(isNaN))) throw new Error(`--point ${f.spec}: write --point ${name}=x,y@ticks`);
     if (at < 0) throw new Error(`--${f.kind} ${f.spec}: add the ticks, e.g. ${f.spec}@10 or ${f.spec}@10-40`);
     const ranges = f.spec.slice(at + 1).split(",").map(r => { const m = /^(\d+)(-(\d*))?$/.exec(r); if (!m) throw new Error(`--${f.kind} ${f.spec}: ticks are 10, 10-40 or 10-`); return [Math.max(1, +m[1]), m[2] ? (m[3] ? +m[3] : Infinity) : +m[1]]; });
@@ -291,15 +293,15 @@ const pretty = (sc: Scenario) => {
 
 // ---------------------------------------------------------------- kiln play
 
-export const USAGE = "kiln play <file.kiln> [--script '<json>'|file.json] [--press a@10,20] [--hold a@1-30] [--axis a=0.5@5-20] [--point a=x,y@5-9] [--random SEED] [--ticks N] [--entities N] [--watch k,..] [--only prefix,..] [--from T] [--at T,..] [--max-lines 60] [--max-items 12] [--json] [--emit-scenario out.scenario.json] [--max-expect 30]";
+export const USAGE = "kiln play <file.kiln> [--script '<json>'|file.json] [--press a@10,20] [--hold a@1-30] [--axis a=0.5@5-20] [--point a=x,y@5-9] [--set a=3@5-20] [--random SEED] [--ticks N] [--entities N] [--watch k,..] [--only prefix,..] [--from T] [--at T,..] [--max-lines 60] [--max-items 12] [--json] [--emit-scenario out.scenario.json] [--max-expect 30]";
 
 // the script from the command line: --script, the compact flags, or --random; padded with idle ticks to --ticks
 export function scriptFrom(args: string[], actions: Action[]) {
   const flag = (f: string) => { const k = args.indexOf(f); return k < 0 ? undefined : args[k + 1]; };
   const ticks = flag("--ticks") === undefined ? undefined : Number(flag("--ticks"));
-  const flags: Flag[] = args.flatMap((a, i) => ["--press", "--hold", "--axis", "--point"].includes(a) ? [{ kind: a.slice(2) as Flag["kind"], spec: args[i + 1] }] : []);
+  const flags: Flag[] = args.flatMap((a, i) => ["--press", "--hold", "--axis", "--point", "--set"].includes(a) ? [{ kind: a.slice(2) as Flag["kind"], spec: args[i + 1] }] : []);
   const s = flag("--script"), rnd = flag("--random");
-  if ([s !== undefined, flags.length > 0, rnd !== undefined].filter(Boolean).length > 1) throw new Error("pass one of --script, the --press/--hold/--axis/--point flags, or --random");
+  if ([s !== undefined, flags.length > 0, rnd !== undefined].filter(Boolean).length > 1) throw new Error("pass one of --script, the --press/--hold/--axis/--point/--set flags, or --random");
   let script: Segment[], run: Run = {};
   if (s !== undefined) {
     const j = JSON.parse(s.trim().startsWith("[") || s.trim().startsWith("{") ? s : readFileSync(s, "utf8"));

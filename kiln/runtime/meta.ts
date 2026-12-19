@@ -55,19 +55,22 @@ function slotKinds(prog: Program, t: string): Kind[] {
   throw new Error(`unknown type ${t}`);
 }
 
+// i32/u32/f32 input actions: numbers the page sets (Kiln.game's input.set), held until changed, never clamped
+export const isValue = (kind: string) => kind === "i32" || kind === "u32" || kind === "f32";
+
 // prog: parse() of the source c was compiled from (scenes are desugared here, as compile() does)
 export function meta(prog: Program, c: Compiled): Meta {
   const mem = c.memory!;
   if (prog.scenes.length && !prog.words.some(w => w.name === "tick")) desugarScenes(prog, () => {});
   const kinds = prog.components.flatMap(comp => slotKinds(prog, comp.name));
   if (kinds.length !== mem.columns.length) throw new Error(`internal: ${kinds.length} column kinds for ${mem.columns.length} columns`);
-  // input records, laid out as compile.ts does: u32 held bits, u32 edge bits, f32 per axis, 2 f32 per point
+  // input records, laid out as compile.ts does: u32 held bits, u32 edge bits, f32 per axis, 2 f32 per point, 4 bytes per value
   let at = mem.input;
   const inputs = prog.inputs.map(inp => {
     let held = 0, edge = 0, off = at + 8;
     const actions = inp.actions.map(a =>
       a.kind === "held" ? { name: a.name, kind: a.kind, bit: held++, at }
-      : a.kind === "axis" ? { name: a.name, kind: a.kind, at: (off += 4) - 4 }
+      : a.kind === "axis" || isValue(a.kind) ? { name: a.name, kind: a.kind, at: (off += 4) - 4 }
       : a.kind === "point" ? { name: a.name, kind: a.kind, at: (off += 8) - 8 }
       : { name: a.name, kind: a.kind, bit: edge++, at: at + 4 });
     const r = { name: inp.name, base: at, actions };
