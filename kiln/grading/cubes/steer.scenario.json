@@ -1,0 +1,10 @@
+{
+  "name": "wind pushes, the clamp holds, brake stops",
+  "script": [ { "ticks": 120, "input": { "wind": 1.0 } }, { "ticks": 240, "input": { "brake": true } } ],
+  "expect": [
+    { "label": "wind-capped-at-30", "at": 60, "column": "Vel.x", "op": "<=", "value": 30 },
+    { "label": "wind-keeps-cubes-inside", "at": 120, "column": "Pos.x", "op": "<=", "value": 40 },
+    { "label": "brake-stops-sideways", "at": 360, "column": "Vel.x", "op": "<=", "value": 0.5 },
+    { "label": "brake-stops-sideways-neg", "at": 360, "column": "Vel.x", "op": ">=", "value": -0.5 }
+  ]
+}

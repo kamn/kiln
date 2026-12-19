@@ -1,0 +1,23 @@
+# glide: a paddle that the move axis slides along a 960-wide track, with f32 arithmetic proved by kiln prove
+# (IEEE binary32, as wasm computes it): the paddle never leaves the track, whatever the input, NaN included.
+const MAX-ENTITIES 4
+const W 960.0
+const SPEED 300.0
+const DT 1/60
+
+refine Coord f32 [ :> x  x 0.0 f>=  x W f<=  and ]      # on the track
+refine Axis f32 [ :> a  a -1.0 f>=  a 1.0 f<=  and ]    # what the input record's axis gives
+
+resource Paddle { x:Coord 480.0 }
+input Pad { move:axis }
+
+# into the track; a NaN (0/0 upstream) goes to the left end: fmax/fmin pass a NaN on
+: onto-track ( x:f32 -- r:Coord )  x x f=  [ x 0.0 fmax W fmin ]  [ 0.0 ]  if ;
+: step ( x:Coord a:Axis -- r:Coord )  x  a SPEED f* DT f*  f+  onto-track ;
+: reset ( World -- World ) +Paddle  Paddle.reset ;
+: tick ( World -- World ) +Paddle +Pad  Paddle.x Pad.move step Paddle.set-x ;
+export reset tick
+
+test step-right { 100.0 1.0 } [ step ] => { 105.0 } ;
+test step-wall  { 959.0 1.0 } [ step ] => { 960.0 } ;
+test nan-left   { 0.0 0.0 f/ } [ onto-track ] => { 0.0 } ;

@@ -1,0 +1,419 @@
+{
+ "name": "selling: the last item first, half the price paid rounded down, stock back; Sell disables when the bag is empty and the focus moves up",
+ "script": [
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "shield-gone",
+   "at": 10,
+   "ui": "texts",
+   "value": [
+    "Gold: 20.55",
+    "Bag: Arrows, Arrows, Arrows, Shield",
+    "Bought Shield for 8.10",
+    "Arrows 0.41 x17",
+    "Potion 1.40 x5",
+    "Bow 11.25 x1",
+    "Sword 11.25 x2",
+    "Lantern 5.40 x0",
+    "Shield 8.10 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "focus-to-bow",
+   "at": 10,
+   "ui": "focused",
+   "value": "Bow 11.25 x1"
+  },
+  {
+   "label": "sword-discounted",
+   "at": 12,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 930
+  },
+  {
+   "label": "full",
+   "at": 17,
+   "column": "Shop.bag",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "focus-sell",
+   "at": 23,
+   "ui": "focused",
+   "value": "Sell"
+  },
+  {
+   "label": "first-sell",
+   "at": 26,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 909
+  },
+  {
+   "label": "sold-arrows",
+   "at": 27,
+   "ui": "texts",
+   "value": [
+    "Gold: 9.09",
+    "Bag: Arrows, Arrows, Arrows, Shield, Sword",
+    "Sold Arrows for 0.20",
+    "Arrows 0.41 x17",
+    "Potion 1.40 x5",
+    "Bow 11.25 x1",
+    "Sword 11.25 x1",
+    "Lantern 5.40 x0",
+    "Shield 8.10 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "sold-sword-half",
+   "at": 28,
+   "ui": "texts",
+   "value": [
+    "Gold: 14.71",
+    "Bag: Arrows, Arrows, Arrows, Shield",
+    "Sold Sword for 5.62",
+    "Arrows 0.41 x17",
+    "Potion 1.40 x5",
+    "Bow 11.25 x1",
+    "Sword 11.25 x2",
+    "Lantern 5.40 x0",
+    "Shield 8.10 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "sold-shield-405",
+   "at": 29,
+   "ui": "texts",
+   "value": [
+    "Gold: 18.76",
+    "Bag: Arrows, Arrows, Arrows",
+    "Sold Shield for 4.05",
+    "Arrows 0.41 x17",
+    "Potion 1.40 x5",
+    "Shield 8.10 x1",
+    "Bow 11.25 x1",
+    "Sword 11.25 x2",
+    "Lantern 5.40 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "shield-back",
+   "at": 29,
+   "ui": "disabled",
+   "value": [
+    "Lantern 5.40 x0"
+   ]
+  },
+  {
+   "label": "full-price-arrow-refund",
+   "at": 31,
+   "ui": "texts",
+   "value": [
+    "Gold: 19.20",
+    "Bag: Arrows",
+    "Sold Arrows for 0.22",
+    "Arrows 0.41 x19",
+    "Potion 1.40 x5",
+    "Shield 8.10 x1",
+    "Bow 11.25 x1",
+    "Sword 11.25 x2",
+    "Lantern 5.40 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "empty",
+   "at": 31,
+   "column": "Shop.bag",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "bought-unchanged",
+   "at": 31,
+   "column": "Shop.bought",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "money-back",
+   "at": 31,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 1942
+  },
+  {
+   "label": "empty-screen",
+   "at": 32,
+   "ui": "texts",
+   "value": [
+    "Gold: 19.42",
+    "Bag: empty",
+    "Sold Arrows for 0.22",
+    "Arrows 0.41 x20",
+    "Potion 1.40 x5",
+    "Shield 8.10 x1",
+    "Bow 11.25 x1",
+    "Sword 11.25 x2",
+    "Lantern 5.40 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "sell-disabled",
+   "at": 32,
+   "ui": "disabled",
+   "value": [
+    "Lantern 5.40 x0",
+    "Sell"
+   ]
+  },
+  {
+   "label": "focus-moved-to-sort",
+   "at": 32,
+   "ui": "focused",
+   "value": "Sort: price"
+  },
+  {
+   "label": "up-skips-lantern",
+   "at": 34,
+   "ui": "focused",
+   "value": "Sword 11.25 x2"
+  },
+  {
+   "label": "buy-again",
+   "at": 36,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 817
+  },
+  {
+   "label": "discount-stays",
+   "at": 37,
+   "ui": "texts",
+   "value": [
+    "Gold: 8.17",
+    "Bag: Sword",
+    "Bought Sword for 11.25",
+    "Arrows 0.41 x20",
+    "Potion 1.40 x5",
+    "Shield 8.10 x1",
+    "Bow 11.25 x1",
+    "Sword 11.25 x1",
+    "Lantern 5.40 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  }
+ ]
+}

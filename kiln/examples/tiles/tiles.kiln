@@ -1,0 +1,132 @@
+# tiles.kiln: a small side-scrolling platformer on a Tiled map. The map, its tileset image and the tile kinds
+# (a "kind" property on each tile: Solid, OneWay) come from levels/level.tmj, written by make-level.ts. The
+# hero runs and jumps with std.tiles' tile-move (solid ground, one-way planks), collects the coins placed on the
+# map's object layer, breaks bricks by bumping them from below (a mutable chunk of the map, in a resource) and
+# reaches the flag. The camera follows the hero; the background layer scrolls at half speed.
+use std.tiles
+use std.math
+const MAX-ENTITIES 32
+const T 16
+const RUN 2.0
+const ACCEL 0.25
+const GRAVITY 0.3
+const MAX-FALL 6.0
+const JUMP 6.0
+const COYOTE 6
+const VIEW-H 160.0                                             # world pixels the camera shows vertically
+const VIEW-W 284.0                                             # about VIEW-H at 16:9
+const BRICK-COL 18                                             # the breakable chunk: 6 x 1 cells at (18, 6)
+const BRICK-ROW 6
+const BRICK-W 6
+const BRICK 13                                                 # gids in levels/tiles.png
+const COIN 5
+const HERO 6
+const FLAG 9
+
+asset art tileset "levels/level.tmj"                         # the map's tileset: tiles.png cut into 16 x 16
+record TileInfo { kind:TileKind }
+data info TileInfo[] tileset "levels/level.tmj"              # one row per gid, from each tile's "kind" property
+data ground i32[] tiled "levels/level.tmj" "ground"
+data back i32[] tiled "levels/level.tmj" "back"
+enum Thing { Coin | Start | Goal }
+record Spot { pos:v2 kind:Thing }
+data things Spot[] tiled "levels/level.tmj" "things"
+
+component Pos  v2 interpolated                                 # top-left of the box, in pixels
+component Eye  v2 interpolated                                 # the camera's centre, on the hero
+component Hero { vel:v2 coyote:i32 facing:i32 steps:i32 coins:i32 deaths:i32 won:bool }
+component Gem { }
+resource Bricks { cells:i32[6] }                               # the breakable chunk: gids, 0 once broken
+resource Score { bricks:i32 }
+input Pad { left:held  right:held  jump:pressed }
+device Cmd    { spawn-hero ( Pos Eye Hero -- )  spawn-coin ( Pos Gem -- )  despawn ( Entity -- ) }
+device Screen { layer ( i32[] i32 Asset v2 v2 -- )  chunk ( i32[6] i32 Asset v2 v2 -- )  tile ( Pos u32 Asset -- ) }
+device Camera { view ( Eye f32 -- ) }
+layer Host  Cmd world  Screen draw-list  Camera draw-list ;
+
+# ---- the map: ground from the table, the brick chunk from the resource; the kind from the tileset's rows ----
+: brick-index ( c:i32 r:i32 -- i32 )
+  c BRICK-COL i- :> k  r BRICK-ROW i=  k 0 i>=  and  k BRICK-W i<  and  [ k ]  [ -1 ]  if ;
+: gid-at ( c:i32 r:i32 -- i32 ) +Bricks
+  c r brick-index :> k  k 0 i>=  k Bricks.cells len i<  and  [ Bricks.cells k at ]  [ ground ground-width c r tile-at ]  if ;
+: kind-of ( g:i32 -- TileKind )  g 0 i>=  g info len i<  and  [ info g at .kind ]  [ Open ]  if ;   # a negative gid is Open too (kiln prove found it)
+: kind-at ( c:i32 r:i32 -- TileKind ) +Bricks  c r gid-at kind-of ;
+: start ( -- v2 )  things [ .kind { Coin [ false ] Start [ true ] Goal [ false ] } match ] find :> k  things k at .pos ;
+: goal ( -- v2 )  things [ .kind { Coin [ false ] Start [ false ] Goal [ true ] } match ] find :> k  things k at .pos ;
+
+# ---- the hero: run, jump (with coyote time), tile-move, break a brick above the head ----
+: run ( vx:f32 l:bool r:bool -- f32 )
+  r l not and  [ RUN ]  [ l r not and [ RUN fneg ] [ 0.0 ] if ]  if :> want  vx want ACCEL approach ;
+: jump ( vy:f32 coyote:i32 pressed:bool -- f32 i32 )
+  pressed coyote 0 i>  and  [ JUMP fneg 0 ]  [ vy GRAVITY f+ MAX-FALL fmin  coyote ]  if ;
+# the brick over the middle of the head, after a bump: broken (one more for the score)
+: break ( p:v2 -- ) +Bricks +Score
+  p.x 6.0 f+ T i>f tile-cell  p.y 1.0 f- T i>f tile-cell  brick-index :> k
+  k 0 i>=  [ Bricks.cells k at 0 i>  [ Bricks.cells k 0 set Bricks.set-cells  Score.bricks 1 i+ Score.set-bricks ] when ] when ;
+: step ( p:Pos h:Hero l:bool r:bool j:bool -- Pos Hero ) +Bricks +Score
+  h.vel.x l r run :> vx  h.vel.y h.coyote j jump :> co :> vy
+  p 12.0 14.0 v2 vx vy v2 T i>f [ kind-at ] tile-move :> hits :> v :> q
+  hits tile-bumped? [ q break ] when
+  q.x q.y Pos
+  h v >>vel
+  hits tile-grounded? [ COYOTE ] [ co 1 i- 0 nmax ] if >>coyote
+  vx 0.0 f>  [ 1 ]  [ vx 0.0 f< [ -1 ] [ h.facing ] if ]  if >>facing
+  vx fabs 0.1 f>  [ h.steps 1 i+ ]  [ 0 ]  if >>steps ;
+: fell? ( p:Pos -- bool )  p.y  ground-height T i* 32 i+ i>f  f> ;
+: respawn ( p:Pos h:Hero -- Pos Hero )
+  p fell?  [ start :> s  s.x s.y Pos  h 0.0 0.0 v2 >>vel  h.deaths 1 i+ >>deaths ]  [ p h ]  if ;
+: won? ( p:Pos -- bool )  goal :> g  p g v2.dist 16.0 f< ;
+# the camera eases toward the hero and stays inside the map
+: follow ( e:Eye p:Pos -- Eye )
+  e  p 6.0 7.0 v2 v2.add  0.15 v2.lerp :> c
+  ground-width T i* i>f :> mw  ground-height T i* i>f :> mh
+  c.x  VIEW-W 0.5 f*  mw VIEW-W 0.5 f* f-  fclamp  c.y  VIEW-H 0.5 f*  mh VIEW-H 0.5 f* f-  fclamp  Eye ;
+
+system play ( p:Pos e:Eye h:Hero -- Pos Eye Hero ) +Pad +Bricks +Score
+  p h Pad.left? Pad.right? Pad.jump-pressed? step  respawn :> h2 :> p2
+  p2  e p2 follow  h2 h2.won p2 won? or >>won ;
+pairs collect ( hp:Pos h:Hero & c:Entity cp:Pos k:Gem -- Hero ) +Cmd  near 13.0
+  c Cmd.despawn  h h.coins 1 i+ >>coins ;
+
+: reset ( World -- World ) +Cmd +Bricks +Score
+  drop empty-world  Bricks.reset  Score.reset
+  i32[6]  BRICK-W [ drop [ BRICK push ] Full [ ] catch ] times  Bricks.set-cells
+  start :> s  s.x s.y Pos  s.x s.y Eye  0.0 0.0 v2 0 1 0 0 0 false Hero  Cmd.spawn-hero
+  things [ :> t drop  t.kind { Coin [ t.pos.x t.pos.y Pos Gem Cmd.spawn-coin ] Start [ ] Goal [ ] } match ] each-in ;
+: tick ( World -- World ) +Pad +Cmd +Bricks +Score  [ play ] each  [ collect ] each-pair ;
+
+# ---- drawing: back layer at half speed, the ground, the brick chunk, the flag, coins, the hero ----
+system aim ( e:Eye -- ) +Camera  e VIEW-H Camera.view ;
+system draw-coin ( p:Pos k:Gem -- ) +Screen  p COIN u32 art Screen.tile ;
+system draw-hero ( p:Pos h:Hero -- ) +Screen
+  h.steps 6 i/ 2 imod 1 i+  h.steps 0 i>  and-frame  HERO i+ u32 :> g
+  p.x 2.0 f- p.y 2.0 f- Pos  h.facing 0 i<  [ g TILE-FLIP-H xor ]  [ g ]  if  art Screen.tile ;   # the 16 x 16 tile around the 12 x 14 box
+: and-frame ( frame:i32 moving:bool -- i32 )  moving [ frame ] [ 0 ] if ;
+: draw ( World -- World ) +Screen +Camera +Bricks
+  [ aim ] each
+  back ground-width art 0.0 0.0 v2 0.5 1.0 v2 Screen.layer                       # parallax: half speed across
+  ground ground-width art 0.0 0.0 v2 1.0 1.0 v2 Screen.layer
+  Bricks.cells BRICK-W art  BRICK-COL T i* i>f BRICK-ROW T i* i>f v2  1.0 1.0 v2 Screen.chunk
+  goal :> g  g.x g.y Pos FLAG u32 art Screen.tile
+  [ draw-coin ] each  [ draw-hero ] each ;
+export reset tick draw
+
+test kinds        { }  [ 1 kind-of  4 kind-of  5 kind-of  0 kind-of  BRICK kind-of ]  =>  { Solid OneWay Open Open Solid } ;
+test floor-solid  { 3 11 }  [ kind-at ]  =>  { Solid } ;
+test pit-open     { 15 13 }  [ kind-at ]  =>  { Open } ;
+test brick-cell   { 20 6 }  [ brick-index ]  =>  { 2 } ;
+test brick-off    { 20 7 }  [ brick-index ]  =>  { -1 } ;
+test level-size   { }  [ ground-width ground-height  ground len ]  =>  { 64 14 896 } ;
+test start-spot   { }  [ start ]  =>  { 32.0 144.0 v2 } ;
+test run-right    { 0.0 false true }  [ run ]  =>  { 0.25 } ;
+test run-stops    { 2.0 true true }  [ run ]  =>  { 1.75 } ;
+test jump-coyote  { 0.0 3 true }  [ jump ]  =>  { -6.0 0 } ;
+test jump-late    { 0.0 0 true }  [ jump ]  =>  { 0.3 0 } ;
+test fall-capped  { 6.0 0 false }  [ jump ]  =>  { 6.0 0 } ;
+test stands       { 32.0 162.0 Pos  0.0 0.0 v2 0 1 0 0 0 false Hero  false false false }  [ step ]
+                  =>  { 32.0 162.0 Pos  0.0 0.0 v2 COYOTE 1 0 0 0 false Hero } ;
+test faces-left   { 32.0 162.0 Pos  0.0 0.0 v2 0 1 0 0 0 false Hero  true false false }  [ step swap drop .facing ]  =>  { -1 } ;
+test fell-off     { 40.0 300.0 Pos  1.0 2.0 v2 0 1 0 0 0 false Hero }  [ respawn ]  =>  { 32.0 144.0 Pos  0.0 0.0 v2 0 1 0 0 1 false Hero } ;
+test bump-breaks  { }  [ [ 13 13 13 13 13 13 ] i32[6] Bricks.set-cells  290.0 112.0 v2 break
+                         Score.bricks  18 6 kind-at  19 6 kind-at ]  =>  { 1 Open Solid } ;
+test goal-near    { 976.0 128.0 Pos }  [ won? ]  =>  { true } ;

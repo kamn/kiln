@@ -1,0 +1,37 @@
+# The hero's 4-slot bag.
+enum Item { Potion | Key | Sword }
+component Bag Item[4]
+
+private : item-id ( it:Item -- i32 )  it { Potion [ 0 ] Key [ 1 ] Sword [ 2 ] } match ;
+
+: bag-add ( b:Bag it:Item -- Bag bool )
+  [ b it push true ] Full [ b false ] catch ;
+
+: bag-take ( b:Bag it:Item -- Bag bool )
+  it item-id :> id
+  b [ item-id id i= ] find :> k
+  k 0 i<
+  [ b false ]
+  [ Item[4]  b [ :> x :> i  i k i= [ ] [ [ x push ] Full [ ] catch ] if ] each-in  Bag  true ]
+  if ;
+
+: bag-has? ( b:Bag it:Item -- bool )
+  it item-id :> id
+  b [ item-id id i= ] find 0 i>= ;
+
+: bag-count ( b:Bag it:Item -- i32 )
+  it item-id :> id
+  b [ item-id id i= ] count ;
+
+test add-appends  { [ Potion ] Item[4] Bag  Key }  [ bag-add ]  =>  { [ Potion Key ] Item[4] Bag  true } ;
+test add-full     { [ Potion Key Sword Potion ] Item[4] Bag  Key }  [ bag-add ]
+  =>  { [ Potion Key Sword Potion ] Item[4] Bag  false } ;
+test take-first   { [ Key Potion Sword Potion ] Item[4] Bag  Potion }  [ bag-take ]
+  =>  { [ Key Sword Potion ] Item[4] Bag  true } ;
+test take-last    { [ Key Potion Sword ] Item[4] Bag  Sword }  [ bag-take ]  =>  { [ Key Potion ] Item[4] Bag  true } ;
+test take-none    { [ Key Potion ] Item[4] Bag  Sword }  [ bag-take ]  =>  { [ Key Potion ] Item[4] Bag  false } ;
+test has-yes      { [ Key Potion ] Item[4] Bag  Potion }  [ bag-has? ]  =>  { true } ;
+test has-no       { [ Key Potion ] Item[4] Bag  Sword }  [ bag-has? ]  =>  { false } ;
+test has-empty    { Item[4] Bag  Potion }  [ bag-has? ]  =>  { false } ;
+test count-two    { [ Potion Key Potion ] Item[4] Bag  Potion }  [ bag-count ]  =>  { 2 } ;
+test count-zero   { [ Potion Key Potion ] Item[4] Bag  Sword }  [ bag-count ]  =>  { 0 } ;

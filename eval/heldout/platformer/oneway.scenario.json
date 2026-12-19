@@ -1,0 +1,108 @@
+{
+ "name": "jump up through the one-way platform, land on it, stand on it, walk off it",
+ "script": [
+  {
+   "ticks": 10,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 28,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 20
+  },
+  {
+   "ticks": 10,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 20
+  }
+ ],
+ "expect": [
+  {
+   "label": "under-platform",
+   "at": 39,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 98
+  },
+  {
+   "label": "passes-up-through",
+   "at": 42,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 93
+  },
+  {
+   "label": "apex-above-platform",
+   "at": 48,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 78
+  },
+  {
+   "label": "still-falling-at-50",
+   "at": 50,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 81
+  },
+  {
+   "label": "lands-on-top",
+   "at": 51,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 82
+  },
+  {
+   "label": "stands-on-it",
+   "at": 60,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "walks-off-falls",
+   "at": 66,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 83
+  },
+  {
+   "label": "back-on-floor",
+   "at": 73,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  }
+ ]
+}

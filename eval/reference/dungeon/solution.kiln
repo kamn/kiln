@@ -1,0 +1,176 @@
+# dungeon: a turn-based roguelike floor. The hero, the enemies and the items are spawned entities (a world
+# handler); the map is a data table of rows; the enemies chase with std.grid's A*. Hud is the grader's view.
+use "lib/bag.kiln"
+use std.grid
+
+const MAX-ENTITIES 16
+const W 16
+const H 12
+const HP-MAX 6
+const CHASE 8                                   # the longest path an enemy follows
+const PAUSE 60                                  # ticks between the end of a run and the restart
+
+# map bytes
+const WALL 35                                   # '#'
+const DOOR 43                                   # '+'
+const EXIT 62                                   # '>'
+const START 64                                  # '@'
+
+data rows Str[] {
+  "################"
+  "#@...#....g....#"
+  "#.##.#.##.###..#"
+  "#.#..#..#...#..#"
+  "#.#.###.#.#.##.#"
+  "#...p.#k..#....#"
+  "###.#.#####.####"
+  "#...#...g..p...#"
+  "#.#####.###+####"
+  "#..s....#......#"
+  "#.p.....#.o..>.#"
+  "################"
+}
+data kinds Item[] { Potion Key Sword }          # an item's code is its row here
+
+component Cell i32                              # i = y * W + x
+component Hero { hp:i32 }
+component Foe  { hp:i32 dmg:i32 }
+component Loot Item
+
+input Pad { up:pressed right:pressed down:pressed left:pressed drink:pressed }
+event Hit { from:i32 to:i32 dmg:i32 } cap 16    # one per attack: attacker's cell, target's cell, damage
+device Cmd { spawn-hero ( Hero Cell Bag -- )  spawn-foe ( Cell Foe -- )  spawn-loot ( Cell Loot -- )  despawn ( Entity -- ) }
+layer Host  Cmd world ;
+
+resource Hud { x:i32 1 y:i32 1 hp:i32 6 bag:i32 turn:i32 kills:i32 foes:i32 3 state:i32 time:i32 runs:i32 hits:i32 }
+# the floor's state between entities: hero cell, door, when the run ended; and this tick's turn scratch
+resource Floor { hero:i32 17 door:bool ended:i32 turn:bool probe:i32 -1 strike:i32 -1 power:i32 hurt:i32 took:i32 -1 }
+effects Game +Floor +Hud +Hit +World +Cmd +PathGrid +Pad ;
+
+# ---- the map ----
+: tile ( i:i32 -- i32 )  requires [ i 0 i>=  i W H i* i<  and ]  rows i W i/ at text  i W imod  text-at ;
+private : place ( i:i32 ch:i32 -- )
+  ch WALL i=  ch DOOR i=  or  [ i true grid-set-wall ]  when
+  ch START i=  [ HP-MAX Hero  i Cell  Item[4] Bag  Cmd.spawn-hero ]  when
+  ch 103 i=  [ i Cell  2 1 Foe  Cmd.spawn-foe ]  when                 # 'g' goblin
+  ch 111 i=  [ i Cell  4 2 Foe  Cmd.spawn-foe ]  when                 # 'o' ogre
+  ch 112 i=  [ i Cell  Potion Loot  Cmd.spawn-loot ]  when            # 'p'
+  ch 107 i=  [ i Cell  Key Loot  Cmd.spawn-loot ]  when               # 'k'
+  ch 115 i=  [ i Cell  Sword Loot  Cmd.spawn-loot ]  when ;           # 's'
+# a fresh floor (spawned in map order, so slot order is map order); Hud is the caller's
+private : new-floor ( World -- World )
+  drop empty-world  Floor.reset  PathGrid.reset
+  W H i* [ :> i  i  i tile  place ] times ;
+
+# ---- queries (filters read Floor.probe) ----
+system foe? ( f:Foe -- )  where alive ;
+system foe-on? ( c:Cell f:Foe -- bool ) +Floor  where alive  c Floor.probe i= ;
+system loot-code ( c:Cell l:Loot -- i32 ) +Floor  where alive  c Floor.probe i=  [ kinds l index-of ]  [ -1 ]  if ;
+private : foe-at? ( i:i32 -- bool )  i Floor.set-probe  [ foe-on? ] any ;
+
+# ---- the hero's action ----
+private : took-turn ( -- )  true Floor.set-turn  Hud.turn 1 i+ Hud.set-turn ;
+private : end-run ( state:i32 -- )  state Hud.set-state  Hud.time Floor.set-ended ;
+: hero-damage ( b:Bag -- i32 )  b Sword bag-has?  [ 2 ]  [ 1 ]  if ;
+# 4 drink, 0..3 a grid direction (up right down left), -1 nothing; the first pressed in that order wins
+private : action ( -- i32 )
+  Pad.drink-pressed?  [ 4 ]  [ Pad.up-pressed?  [ 0 ]  [ Pad.right-pressed?  [ 1 ]
+  [ Pad.down-pressed?  [ 2 ]  [ Pad.left-pressed?  [ 3 ]  [ -1 ]  if ]  if ]  if ]  if ]  if ;
+: drink ( h:Hero b:Bag -- Hero Bag ) +Floor +Hud
+  b Potion bag-take :> ok :> b2
+  ok  [ took-turn  h  h.hp 3 i+ HP-MAX nmin  >>hp  b2 ]  [ h b ]  if ;
+: unlock ( b:Bag door:i32 -- Bag ) +Floor +Hud +PathGrid
+  b Key bag-take :> ok :> b2
+  ok  [ took-turn  true Floor.set-door  door false grid-set-wall  b2 ]  [ b ]  if ;
+# attack the enemy on t: take-blow applies it
+: strike ( t:i32 b:Bag -- ) +Floor +Hud +Hit
+  took-turn  t Floor.set-strike  b hero-damage Floor.set-power
+  Floor.hero  t  b hero-damage  Hit.emit ;
+# step onto the floor cell t: pick up what lies there if there is room, win on the exit
+private : step-onto ( b:Bag t:i32 -- Cell Bag ) +Floor +Hud +World
+  took-turn  t Floor.set-hero
+  t Floor.set-probe  [ loot-code ] max :> code
+  code 0 i>=  [ b kinds code at bag-add ]  [ b false ]  if :> got :> b2
+  got  [ t Floor.set-took ]  when
+  t tile EXIT i=  [ 1 end-run ]  when
+  t Cell b2 ;
+: hero-move ( c:Cell b:Bag dir:i32 -- Cell Bag ) +Floor +Hud +Hit +World +PathGrid
+  c dir W H grid-step :> t
+  t tile WALL i=  [ c b ]
+  [ t tile DOOR i=  Floor.door not  and  [ c b t unlock ]
+    [ t foe-at?  [ t b strike  c b ]  [ b t step-onto ]  if ]  if ]  if ;
+system hero-act ( h:Hero c:Cell b:Bag -- Hero Cell Bag ) +Game
+  action :> act
+  act 4 i=  [ h b drink :> b2 :> h2  h2 c b2 ]
+  [ act 0 i>=  [ h  c b act hero-move ]  [ h c b ]  if ]  if ;
+# the loot the hero picked up leaves the floor
+system take-loot ( e:Entity c:Cell l:Loot -- ) +Floor +Cmd  where alive
+  c Floor.took i=  [ e Cmd.despawn ]  when ;
+# the enemy the hero struck: killed at once (despawned; where alive hides it from now on)
+system take-blow ( e:Entity c:Cell f:Foe -- Foe ) +Floor +Hud +Cmd  where alive
+  c Floor.strike i=
+  [ f.hp Floor.power i- :> hp   hp 0 i<=  [ e Cmd.despawn  Hud.kills 1 i+ Hud.set-kills ]  when   f hp >>hp ]
+  [ f ]  if ;
+
+# ---- the enemies ----
+# next to the hero: attack (the damage lands in hero-hurt). Else follow A* when the path is at most CHASE
+# steps, unless a living enemy stands on the next cell (earlier enemies already moved: their Cell is stored)
+system foe-act ( c:Cell f:Foe -- Cell ) +Floor +Hit +World +PathGrid  where alive
+  Floor.hero :> h
+  c h W grid-manhattan 1 i=
+  [ c h f.dmg Hit.emit  Floor.hurt f.dmg i+ Floor.set-hurt  c ]
+  [ c h W H grid-path  h grid-cost CHASE i<=  and
+    [ c h grid-next :> nx   nx foe-at?  [ c ]  [ nx Cell ]  if ]  [ c ]  if ]  if ;
+system hero-hurt ( h:Hero -- Hero ) +Floor +Hud
+  h.hp Floor.hurt i- :> hp   hp 0 i<=  [ 2 end-run ]  when   h hp >>hp ;
+
+# ---- Hud ----
+system hero-hud ( h:Hero c:Cell b:Bag -- ) +Hud
+  c W grid-x Hud.set-x  c W grid-y Hud.set-y  h.hp Hud.set-hp  b len Hud.set-bag ;
+: count-hit ( h:Hit -- ) +Hud  Hud.hits 1 i+ Hud.set-hits ;        # reader: every attack, a tick late
+
+# ---- one tick ----
+private : play ( World -- World )
+  false Floor.set-turn  -1 Floor.set-strike  0 Floor.set-hurt  -1 Floor.set-took
+  [ hero-act ] each  [ take-loot ] each  [ take-blow ] each           # 3. the hero's action
+  Floor.turn  Hud.state 0 i=  and                                      # 4. the enemies, on a turn
+  [ [ foe-act ] each  [ hero-hurt ] each ]  when ;
+private : tally ( World -- World )  [ foe? ] count Hud.set-foes  [ hero-hud ] each ;   # 5.
+# 2. the run is over: PAUSE ticks after it ended the floor restarts (time and runs go on; Hud.reset already
+# holds step 5's values, as the new entities only show next tick), else nothing happens
+private : run-over ( World -- World )
+  Hud.time Floor.ended PAUSE i+ i=
+  [ Hud.time :> t  Hud.runs :> r  Hud.reset  t Hud.set-time  r 1 i+ Hud.set-runs  new-floor ]
+  [ tally ]  if ;
+: tick ( World -- World ) +Floor +Hud +Hit +World +Cmd +PathGrid +Pad
+  [ count-hit ] each-event
+  Hud.time 1 i+ Hud.set-time                                           # 1. clock
+  Hud.state 0 i=  [ play tally ]  [ run-over ]  if ;
+: reset ( World -- World ) +Floor +Hud +Cmd +PathGrid  Hud.reset  new-floor ;
+export reset tick
+
+test map-start    { }  [ 17 tile  139 tile  173 tile  0 tile ]  =>  { START DOOR EXIT WALL } ;
+test map-foes     { }  [ 26 tile  120 tile  170 tile ]  =>  { 103 103 111 } ;
+test damage       { [ Key Sword ] Item[4] Bag  Item[4] Bag }  [ hero-damage swap hero-damage swap ]  =>  { 2 1 } ;
+test drink-heals  { 2 Hero  [ Key Potion Potion ] Item[4] Bag }  [ drink  Floor.turn Hud.turn ]
+                  =>  { 5 Hero  [ Key Potion ] Item[4] Bag  true 1 } ;
+test drink-caps   { 5 Hero  [ Potion ] Item[4] Bag }  [ drink ]  =>  { 6 Hero  Item[4] Bag } ;
+test drink-none   { 2 Hero  [ Key ] Item[4] Bag }  [ drink  Floor.turn ]  =>  { 2 Hero  [ Key ] Item[4] Bag  false } ;
+test unlock-key   { [ Potion Key Key ] Item[4] Bag }  [ 139 true grid-set-wall  139 unlock  Floor.door  139 grid-wall? ]
+                  =>  { [ Potion Key ] Item[4] Bag  true false } ;
+test unlock-none  { [ Potion ] Item[4] Bag }  [ 139 unlock  Floor.door  Floor.turn ]  =>  { [ Potion ] Item[4] Bag  false false } ;
+test move-wall    { 17 Cell  Item[4] Bag  0 }  [ hero-move  Floor.turn ]  =>  { 17 Cell  Item[4] Bag  false } ;
+test move-floor   { 17 Cell  Item[4] Bag  1 }  [ hero-move  Floor.turn Floor.hero Hud.turn ]  =>  { 18 Cell  Item[4] Bag  true 18 1 } ;
+test move-door    { 123 Cell  Item[4] Bag  2 }  [ hero-move  Floor.turn ]  =>  { 123 Cell  Item[4] Bag  false } ;
+test move-exit    { 172 Cell  Item[4] Bag  1 }  [ hero-move  Hud.state Floor.ended ]  =>  { 173 Cell  Item[4] Bag  1 0 } ;
+test strike-it    { 30 [ Sword ] Item[4] Bag }  [ strike  Floor.strike Floor.power Floor.turn ]  =>  { 30 2 true }
+                  emits Hit { Hit 17 30 2 } ;
+test hurt-lives   { 6 Hero }  [ 2 Floor.set-hurt  hero-hurt  Hud.state ]  =>  { 4 Hero 0 } ;
+test hurt-dies    { 1 Hero }  [ 1 Floor.set-hurt  hero-hurt  Hud.state ]  =>  { 0 Hero 2 } ;
+test blow-kills   { 3 Entity 30 Cell 2 1 Foe }  [ 30 Floor.set-strike  1 Floor.set-power  take-blow  Hud.kills ]  =>  { 1 1 Foe 0 } ;
+test blow-misses  { 3 Entity 31 Cell 2 1 Foe }  [ 30 Floor.set-strike  2 Floor.set-power  take-blow  Hud.kills ]  =>  { 2 1 Foe 0 } ;
+test blow-dead    { 3 Entity 30 Cell 2 1 Foe }  [ 30 Floor.set-strike  2 Floor.set-power  take-blow  Hud.kills ]  =>  { 0 1 Foe 1 } ;
+test foe-bites    { 18 Cell 2 1 Foe }  [ foe-act  Floor.hurt ]  =>  { 18 Cell 1 }  emits Hit { Hit 18 17 1 } ;
+test foe-chases   { 20 Cell 2 1 Foe }  [ foe-act ]  =>  { 19 Cell } ;
+test foe-too-far  { 26 Cell 2 1 Foe }  [ foe-act ]  =>  { 26 Cell } ;
+test hit-counted  { 17 30 2 Hit }  [ count-hit  Hud.hits ]  =>  { 1 } ;

@@ -1,0 +1,101 @@
+{
+ "name": "jump 7 ticks after the last grounded tick: too late; fall, die, respawn with the pit coin; the buffered press is dropped",
+ "script": [
+  {
+   "ticks": 27,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 8,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 10
+  }
+ ],
+ "expect": [
+  {
+   "label": "late-no-jump",
+   "at": 28,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "pit-coin",
+   "at": 25,
+   "column": "Player.coins",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "alive-at-31",
+   "at": 31,
+   "column": "Player.deaths",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "dies-at-32",
+   "at": 32,
+   "column": "Player.deaths",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "respawn-x",
+   "at": 32,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 20
+  },
+  {
+   "label": "respawn-y",
+   "at": 32,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  },
+  {
+   "label": "coin-kept",
+   "at": 32,
+   "column": "Player.coins",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "buffer-cleared",
+   "at": 34,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "buffer-cleared-y",
+   "at": 36,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  }
+ ]
+}

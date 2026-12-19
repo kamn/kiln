@@ -1,0 +1,100 @@
+{
+ "name": "one tower by the start: reloads every 10 ticks, shoots the enemy furthest along, kills pay the bounty",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     70,
+     10
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 460
+  }
+ ],
+ "expect": [
+  {
+   "label": "first-kill-not-yet",
+   "at": 40,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "first-kill-41",
+   "at": 41,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "bounty-paid",
+   "at": 41,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 44
+  },
+  {
+   "label": "alive-after-kill",
+   "at": 41,
+   "column": "Base.alive",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "second-kill-not-yet",
+   "at": 70,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "second-kill-71",
+   "at": 71,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "third-kill-not-yet",
+   "at": 100,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "third-kill-101",
+   "at": 101,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "fourth-escapes",
+   "at": 440,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "kills-after-wave-1",
+   "at": 440,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  }
+ ]
+}

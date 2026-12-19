@@ -1,0 +1,45 @@
+# A tank whose turret turns on its hull and whose muzzle sits at the end of the turret's barrel:
+# an entity hierarchy. Parent links the entities, Local is each child's offset and turn relative to its
+# parent, and follow-parents writes every child's world Pos and Angle from its parent's, parents first.
+# Despawning the hull despawns the turret and, through it, the muzzle.
+const MAX-ENTITIES 16
+component Pos    v2
+component Angle  f32
+component Parent Entity
+component Local  { at:v2 angle:f32 }        # offset rotated by the parent's Angle, plus a turn
+component Hull   { speed:f32 turn:f32 }
+component Turret { rate:f32 }
+component Muzzle { }
+device Time { dt ( -- f32 ) }
+device Cmd {
+  spawn-hull   ( Pos Angle Hull -- Entity )
+  spawn-turret ( Pos Angle Parent Local Turret -- Entity ) !PoolFull
+  spawn-muzzle ( Pos Angle Parent Local Muzzle -- Entity ) !PoolFull
+  despawn ( Entity -- )
+}
+layer Host  Time arg  Cmd world ;
+resource Tank { hull:Entity -1 }
+
+: heading ( a:f32 -- v2 )  a fcos  a fsin  v2 ;
+# the hull drives along its heading and turns at a constant rate
+system drive ( p:Pos a:Angle h:Hull -- Pos Angle ) +Time
+  a  h.turn Time.dt f*  f+ :> na
+  p  na heading h.speed Time.dt f* v2.scale  v2.add  na Angle ;
+# the turret turns relative to the hull
+system swivel ( l:Local t:Turret -- Local ) +Time
+  l  l.angle t.rate Time.dt f* f+  >>angle ;
+
+: tick ( World -- World ) +Time  [ drive ] each  [ swivel ] each  follow-parents ;
+: build ( -- ) +Cmd +Tank !PoolFull
+  100.0 100.0 Pos  0.0 Angle  30.0 0.5 Hull  Cmd.spawn-hull :> hull
+  hull Tank.set-hull
+  0.0 0.0 Pos  0.0 Angle  hull Parent  4.0 0.0 v2 0.0 Local  1.0 Turret  Cmd.spawn-turret :> turret
+  0.0 0.0 Pos  0.0 Angle  turret Parent  12.0 0.0 v2 0.0 Local  Muzzle  Cmd.spawn-muzzle drop ;
+: reset ( World -- World ) +Cmd +Tank  drop empty-world  Tank.reset  [ build ] PoolFull [ ] catch ;
+: destroy ( World -- World ) +Cmd +Tank  Tank.hull Cmd.despawn ;
+export reset tick destroy
+
+test drive-straight  { 0.0 0.0 Pos  0.0 Angle  60.0 0.0 Hull }  [ drive ]  =>  { 1.0 0.0 Pos  0.0 Angle } ;
+test drive-turns     { 0.0 0.0 Pos  0.0 Angle  0.0 6.0 Hull }   [ drive :> a drop a ]  =>  { 6.0 1/60 f* Angle } ;
+test swivel-turns    { 4.0 0.0 v2 0.5 Local  3.0 Turret }       [ swivel ]  =>  { 4.0 0.0 v2 0.55 Local } ;
+test heading-up      { 0.0 }  [ heading ]  =>  { 1.0 0.0 v2 } ;

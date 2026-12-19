@@ -1,0 +1,93 @@
+# Impulses in world space. The lever arm is measured from the centre
+# of mass. With inverse inertia zero the body cannot be spun by a hit.
+use "contact.kiln"
+
+: impulse2 ( b:Body2 s:Collider2 j:v2 -- Body2 )
+  b b.velocity j s.inv-mass v2.scale v2.add >>velocity ;
+: impulse-at2 ( b:Body2 s:Collider2 j:v2 p:v2 -- Body2 )
+  b s j impulse2 b.spin p b.pos v2.sub j v2.cross s.inv-inertia f* f+ >>spin ;
+: velocity-at2 ( b:Body2 p:v2 -- v2 )
+  b.velocity p b.pos v2.sub v2.perp b.spin v2.scale v2.add ;
+
+private : relative ( a:Body2 b:Body2 p:v2 n:v2 -- f32 )
+  b p velocity-at2 a p velocity-at2 v2.sub n v2.dot ;
+private : lever ( a:Body2 p:v2 n:v2 -- f32 )  p a.pos v2.sub n v2.cross ;
+private : response ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 p:v2 q:v2 n:v2 -- f32 )
+  sa.inv-mass sb.inv-mass f+
+  a p n lever a q n lever f* sa.inv-inertia f* f+
+  b p n lever b q n lever f* sb.inv-inertia f* f+ ;
+private : exchange ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 p:v2 j:v2 -- Body2 Body2 )
+  a sa j v2.neg p impulse-at2  b sb j p impulse-at2 ;
+
+# Block solve both contact normals at once. This prevents a flat landing
+# from introducing angular velocity. Impulses may push, never pull.
+private : push ( v:f32 e:f32 -- f32 )  v -0.5 f< [ v fneg 1.0 e f+ f* ] [ v fneg ] if ;
+private : normal-pair ( m:f32 k:f32 l:f32 x:f32 y:f32 -- f32 f32 )
+  m l f* k k f* f- :> det
+  x l f* k y f* f- :> u  y m f* k x f* f- :> v
+  det m l f* 0.00001 f* f> u 0.0 f>= and v 0.0 f>= and [
+    u det f/ v det f/
+  ] [
+    x m f/ 0.0 fmax :> first
+    first k f* y f>= [ first 0.0 ] [ 0.0 y l f/ 0.0 fmax ] if
+  ] if ;
+private : normal-impulses ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 h:Contact2 -- f32 f32 )
+  h.point :> p  h.other :> q  h.normal :> n
+  sa.bounce sb.bounce fmax clamp01 :> e
+  a sa b sb p p n response :> m   a b p n relative e push :> x
+  h.paired [
+    m a sa b sb p q n response a sa b sb q q n response x a b q n relative e push normal-pair
+  ] [ x m f/ 0.0 fmax 0.0 ] if ;
+private : friction ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 h:Contact2 load:f32 -- Body2 Body2 )
+  h.point h.other 0.5 v2.lerp :> p   h.normal v2.perp :> t
+  sa.friction 0.0 fmax sb.friction 0.0 fmax f* fsqrt load f* :> limit
+  a b p t relative fneg a sa b sb p p t response f/ limit fneg limit fclamp :> amount
+  a sa b sb p t amount v2.scale exchange ;
+private : separate ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 h:Contact2 -- Body2 Body2 )
+  # Project penetrations separately so overlap recovery adds no kinetic energy.
+  h.depth 0.0005 f- 0.0 fmax 0.65 f* sa.inv-mass sb.inv-mass f+ f/ :> fix
+  a a.pos h.normal fix sa.inv-mass f* v2.scale v2.sub >>pos
+  b b.pos h.normal fix sb.inv-mass f* v2.scale v2.add >>pos ;
+
+# A matching nonzero group disables self-collision. Sensors can be queried
+# with contact2 and overlap2? but have no collision response.
+: resolve2 ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 -- Body2 Body2 )
+  sa.sensor sb.sensor or sa.inv-mass sb.inv-mass f+ 0.0 f<= or
+  sa.group 0 i= not sa.group sb.group i= and or [
+    a b
+  ] [
+    a sa b sb contact2 :> h
+    h.depth 0.0 f< [ a b ] [
+      a sa b sb h normal-impulses :> j2 :> j1
+      a sa b sb h.point h.normal j1 v2.scale exchange :> b1 :> a1
+      j2 0.0 f> [ a1 sa b1 sb h.other h.normal j2 v2.scale exchange ] [ a1 b1 ] if :> b2 :> a2
+      a2 sa b2 sb h j1 j2 f+ friction :> b3 :> a3
+      a3 sa b3 sb h separate
+    ] if
+  ] if ;
+
+test spin-from-impulse { 0.0 0.0 v2 body2 1.0 2.0 circle2 2.0 0.0 v2 0.0 1.0 v2 }
+  [ impulse-at2 :> b b.velocity b.spin ] => { 1.0 0.0 v2 -2.0 } ;
+test no-pull { 1.0 0.0 1.0 -1.0 1.0 } [ normal-pair ] => { 0.0 1.0 } ;
+test elastic { 0.0 0.0 v2 body2 2.0 0.0 v2 >>velocity 1.0 1.0 circle2 1.0 >>bounce
+               2.0 0.0 v2 body2 1.0 1.0 circle2 }
+  [ resolve2 :> b :> a a.velocity b.velocity ] => { 0.0 0.0 v2 2.0 0.0 v2 } ;
+test separating { 0.0 0.0 v2 body2 -1.0 0.0 v2 >>velocity 1.0 1.0 circle2
+                  1.95 0.0 v2 body2 1.0 1.0 circle2 }
+  [ resolve2 :> b :> a a.velocity b.velocity ] => { -1.0 0.0 v2 0.0 0.0 v2 } ;
+test flat-landing { 0.0 0.0 v2 body2 0.0 2.0 v2 >>velocity 1.0 1.0 v2 1.0 box2 0.0 >>bounce
+                    0.0 2.0 v2 body2 4.0 1.0 v2 0.0 box2 0.0 >>bounce }
+  [ resolve2 drop :> b b.velocity b.spin ] => { 0.0 0.0 v2 0.0 } ;
+test sliding-friction { 0.0 0.0 v2 body2 3.0 2.0 v2 >>velocity 1.0 1.0 circle2 0.0 >>bounce
+                        0.0 2.0 v2 body2 4.0 1.0 v2 0.0 box2 0.0 >>bounce }
+  [ resolve2 :> floor :> b b.velocity b.spin floor.velocity ] => { 2.0 0.0 v2 2.0 0.0 0.0 v2 } ;
+test unequal-mass { 0.0 0.0 v2 body2 2.0 0.0 v2 >>velocity 1.0 1.0 circle2 1.0 >>bounce
+                    2.0 0.0 v2 body2 1.0 3.0 circle2 }
+  [ resolve2 :> b :> a a.velocity b.velocity ] => { -1.0 0.0 v2 1.0 0.0 v2 } ;
+test trigger-only { 0.0 0.0 v2 body2 1.0 0.0 v2 >>velocity 1.0 1.0 circle2
+                    1.5 0.0 v2 body2 1.0 1.0 circle2 true >>sensor }
+  [ :> sb :> b :> sa :> a a sa b sb overlap2? a sa b sb resolve2 drop :> result result.pos result.velocity ]
+  => { true 0.0 0.0 v2 1.0 0.0 v2 } ;
+test skip-own-team { 0.0 0.0 v2 body2 1.0 0.0 v2 >>velocity 1.0 1.0 circle2 7 >>group
+                     1.5 0.0 v2 body2 1.0 1.0 circle2 7 >>group }
+  [ resolve2 :> b :> a a.pos a.velocity b.pos ] => { 0.0 0.0 v2 1.0 0.0 v2 1.5 0.0 v2 } ;

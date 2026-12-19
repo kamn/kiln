@@ -1,0 +1,122 @@
+const MAX-ENTITIES 16
+
+const W 200.0
+const H 300.0
+const PADDLE-TOP 10.0
+const HALF 20.0
+const SPEED 240.0
+const KICK 10.0
+
+component BallPos v2
+component BallVel v2
+component Paddle f32
+component Game { score:i32 lives:i32 }
+
+device Time { dt ( -- f32 ) }
+layer Host  Time arg ;
+
+input Pad { serve:pressed  slide:axis }
+
+scene Title  tick title ;
+scene Play   tick play ;
+scene Over   tick over-screen ;
+
+: title-next ( pressed:bool -- Scene )  pressed [ Play ] [ Title ] if ;
+: play-next ( g:Game -- Scene )  g.lives 0 i<= [ Over ] [ Play ] if ;
+: over-next ( pressed:bool -- Scene )  pressed [ Title ] [ Over ] if ;
+
+: serve-pos ( -- BallPos )  100.0 150.0 BallPos ;
+: serve-vel ( -- BallVel )  60.0 -120.0 BallVel ;
+
+system new-game ( -- BallPos BallVel Paddle Game )
+  serve-pos serve-vel  100.0 Paddle  0 3 Game ;
+
+: paddle-step ( x:Paddle axis:f32 -- Paddle ) +Time
+  x axis SPEED f* Time.dt f* f+  HALF  W HALF f-  fclamp Paddle ;
+
+: move-ball ( p:BallPos v:BallVel -- BallPos ) +Time
+  p  v Time.dt v2.scale  v2.add ;
+
+: walls ( p:BallPos v:BallVel -- BallPos BallVel )
+  p v
+  p.x 0.0 f< [ :> v1 :> p1  p1 0.0 >>x  v1 v1.x fabs >>x ] when
+  :> v2a :> p2a
+  p2a.x W f> [ p2a W >>x  v2a v2a.x fabs fneg >>x ] [ p2a v2a ] if
+  :> v3a :> p3a
+  p3a.y H f> [ p3a H >>y  v3a v3a.y fabs fneg >>y ] [ p3a v3a ] if ;
+
+: hit? ( p:BallPos v:BallVel x:Paddle -- bool )
+  v.y 0.0 f<  p.y PADDLE-TOP f<= and  p.x x f- fabs HALF f<= and ;
+
+: paddle-hit ( p:BallPos v:BallVel x:Paddle g:Game -- BallPos BallVel Game )
+  p v x hit?
+  [ p PADDLE-TOP >>y  v v.y fabs KICK f+ >>y  g g.score 1 i+ >>score ]
+  [ p v g ] if ;
+
+: miss ( p:BallPos v:BallVel g:Game -- BallPos BallVel Game )
+  p.y 0.0 f<
+  [ serve-pos serve-vel  g g.lives 1 i- >>lives ]
+  [ p v g ] if ;
+
+system play-step ( p:BallPos v:BallVel x:Paddle g:Game -- BallPos BallVel Paddle Game ) +Time +Pad +Scene
+  x Pad.slide paddle-step :> x1
+  p v move-ball :> p1
+  p1 v walls :> v2b :> p2
+  p2 v2b x1 g paddle-hit :> g3 :> v3b :> p3
+  p3 v3b g3 miss :> g4 :> v4 :> p4
+  g4 play-next Scene.go
+  p4 v4 x1 g4 ;
+
+: title ( World -- World ) +Pad +Scene
+  Pad.serve-pressed? :> s
+  s [ [ new-game ] each ] when
+  s title-next Scene.go ;
+
+: play ( World -- World ) +Time +Pad +Scene  [ play-step ] each ;
+
+: over-screen ( World -- World ) +Pad +Scene
+  Pad.serve-pressed? over-next Scene.go ;
+
+export tick
+
+test title-yes  { true }  [ title-next ]  =>  { Play } ;
+test title-no   { false } [ title-next ]  =>  { Title } ;
+test over-yes   { true }  [ over-next ]  =>  { Title } ;
+test over-no    { false } [ over-next ]  =>  { Over } ;
+test play-dead  { 5 0 Game }  [ play-next ]  =>  { Over } ;
+test play-alive { 5 1 Game }  [ play-next ]  =>  { Play } ;
+test new-game-it { }  [ new-game ]  =>  { 100.0 150.0 BallPos 60.0 -120.0 BallVel 100.0 Paddle 0 3 Game } ;
+test paddle-right { 100.0 Paddle 1.0 }  [ paddle-step ]  =>  { 100.0 1.0 240.0 f* 1/60 f* f+ Paddle } ;
+test paddle-clamp-lo { 21.0 Paddle -1.0 }  [ paddle-step ]  =>  { 20.0 Paddle } ;
+test paddle-clamp-hi { 179.0 Paddle 1.0 }  [ paddle-step ]  =>  { 180.0 Paddle } ;
+test move-it { 0.0 0.0 BallPos 60.0 -120.0 BallVel }  [ move-ball ]  =>  { 60.0 1/60 f* -120.0 1/60 f* BallPos } ;
+test wall-left  { -1.0 5.0 BallPos -3.0 2.0 BallVel }  [ walls ]  =>  { 0.0 5.0 BallPos 3.0 2.0 BallVel } ;
+test wall-right { 201.0 5.0 BallPos 3.0 2.0 BallVel }  [ walls ]  =>  { 200.0 5.0 BallPos -3.0 2.0 BallVel } ;
+test wall-top   { 50.0 301.0 BallPos 3.0 2.0 BallVel }  [ walls ]  =>  { 50.0 300.0 BallPos 3.0 -2.0 BallVel } ;
+test wall-corner { -1.0 301.0 BallPos -3.0 2.0 BallVel }  [ walls ]  =>  { 0.0 300.0 BallPos 3.0 -2.0 BallVel } ;
+test wall-none  { 0.0 300.0 BallPos -3.0 2.0 BallVel }  [ walls ]  =>  { 0.0 300.0 BallPos -3.0 2.0 BallVel } ;
+test hit-yes  { 110.0 5.0 BallPos 1.0 -2.0 BallVel 90.0 Paddle }  [ hit? ]  =>  { true } ;
+test hit-edge { 120.0 10.0 BallPos 1.0 -2.0 BallVel 100.0 Paddle }  [ hit? ]  =>  { true } ;
+test hit-up   { 110.0 5.0 BallPos 1.0 2.0 BallVel 100.0 Paddle }  [ hit? ]  =>  { false } ;
+test hit-high { 110.0 10.5 BallPos 1.0 -2.0 BallVel 100.0 Paddle }  [ hit? ]  =>  { false } ;
+test hit-wide { 121.0 5.0 BallPos 1.0 -2.0 BallVel 100.0 Paddle }  [ hit? ]  =>  { false } ;
+test hit-wide-l { 79.0 5.0 BallPos 1.0 -2.0 BallVel 100.0 Paddle }  [ hit? ]  =>  { false } ;
+test phit-yes { 100.0 5.0 BallPos 1.0 -120.0 BallVel 100.0 Paddle 2 3 Game }  [ paddle-hit ]
+  =>  { 100.0 10.0 BallPos 1.0 130.0 BallVel 3 3 Game } ;
+test phit-no  { 150.0 5.0 BallPos 1.0 -120.0 BallVel 100.0 Paddle 2 3 Game }  [ paddle-hit ]
+  =>  { 150.0 5.0 BallPos 1.0 -120.0 BallVel 2 3 Game } ;
+test miss-yes { 10.0 -0.5 BallPos 1.0 -2.0 BallVel 4 2 Game }  [ miss ]
+  =>  { 100.0 150.0 BallPos 60.0 -120.0 BallVel 4 1 Game } ;
+test miss-no  { 10.0 0.0 BallPos 1.0 -2.0 BallVel 4 2 Game }  [ miss ]
+  =>  { 10.0 0.0 BallPos 1.0 -2.0 BallVel 4 2 Game } ;
+test step-plain { 50.0 50.0 BallPos 60.0 -120.0 BallVel 100.0 Paddle 0 3 Game }  [ play-step ]
+  =>  { 50.0 60.0 1/60 f* f+  50.0 -120.0 1/60 f* f+ BallPos 60.0 -120.0 BallVel 100.0 Paddle 0 3 Game } ;
+test step-last-life { 50.0 1.0 BallPos 0.0 -120.0 BallVel 150.0 Paddle 0 1 Game }  [ play-step ]
+  =>  { 100.0 150.0 BallPos 60.0 -120.0 BallVel 150.0 Paddle 0 0 Game } ;
+test wall-right-edge { 200.0 5.0 BallPos 3.0 2.0 BallVel }  [ walls ]  =>  { 200.0 5.0 BallPos 3.0 2.0 BallVel } ;
+test wall-right-neg { 201.0 5.0 BallPos -3.0 2.0 BallVel }  [ walls ]  =>  { 200.0 5.0 BallPos -3.0 2.0 BallVel } ;
+test wall-top-neg { 50.0 301.0 BallPos 3.0 -2.0 BallVel }  [ walls ]  =>  { 50.0 300.0 BallPos 3.0 -2.0 BallVel } ;
+test hit-slow-up { 110.0 5.0 BallPos 1.0 0.5 BallVel 100.0 Paddle }  [ hit? ]  =>  { false } ;
+test hit-still { 110.0 5.0 BallPos 1.0 0.0 BallVel 100.0 Paddle }  [ hit? ]  =>  { false } ;
+test step-wall { 199.5 50.0 BallPos 60.0 0.0 BallVel 100.0 Paddle 0 3 Game }  [ play-step ]
+  =>  { 200.0 50.0 BallPos -60.0 0.0 BallVel 100.0 Paddle 0 3 Game } ;

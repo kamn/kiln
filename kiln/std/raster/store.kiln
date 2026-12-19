@@ -1,0 +1,23 @@
+# Shared buffer slots and host operations for the GIF and projection modules.
+# META[0..3] stores slice size, layer count, pose count and palette length.
+# META[4..7] is the output rectangle, [8] the decode error flag and
+# [9..12] the output width, height and pivot coordinates.
+const MAX-ENTITIES 1
+const SOURCE 0
+const META 1
+const PALETTE 2
+const VOXELS 3
+const OUTPUT 12
+
+# Byte (1) or i32 (4) buffers in this module's memory: the built-in buffers handler.
+device Store {
+  read ( i32 i32 -- i32 )
+  write ( i32 i32 i32 -- )
+  alloc ( i32 i32 i32 -- )
+  clear ( i32 -- )
+  length ( i32 -- i32 )
+}
+device Job {
+  frame ( -- i32 ) angle ( -- f32 ) pitch ( -- f32 )
+  detail ( -- i32 ) bright ( -- i32 )
+}

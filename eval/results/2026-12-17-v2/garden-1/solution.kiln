@@ -1,0 +1,80 @@
+const MAX-ENTITIES 16
+const WATER 120
+const RIPE-AT 180
+const WITHER-AT 300
+const PRIZE 10
+
+input Pad { aim:point  plant:pressed  water:pressed  harvest:pressed }
+
+component Plot { planted:bool ripe:bool score:i32 growth:i32 moisture:i32 dry:i32 }
+
+# plot index under pointer x; -1 or 4 when off the field
+: plot-at ( x:f32 -- i32 )  x -1.0 960.0 fclamp 240.0 f/ ffloor f>i ;
+
+: growing? ( p:Plot -- bool )  p.planted  p.ripe not  and ;
+
+: emptied ( p:Plot -- Plot )
+  p false >>planted false >>ripe 0 >>growth 0 >>moisture 0 >>dry ;
+
+: plant ( p:Plot -- Plot )
+  p  p.planted not [ emptied true >>planted ] when ;
+
+: water ( p:Plot -- Plot )
+  p  p growing? [ WATER >>moisture ] when ;
+
+: harvest ( p:Plot -- Plot )
+  p  p.ripe [ dup .score PRIZE i+ >>score ] when
+  p.planted [ emptied ] when ;
+
+: wet-step ( p:Plot -- Plot )
+  p.growth 1 i+ :> g
+  p  p.moisture 1 i- >>moisture  g >>growth  0 >>dry  g RIPE-AT i>= >>ripe ;
+
+: dry-step ( p:Plot -- Plot )
+  p.dry 1 i+ :> d
+  p d >>dry  d WITHER-AT i>= [ emptied ] when ;
+
+: grow ( p:Plot -- Plot )
+  p  p growing? [ p.moisture 0 i> [ wet-step ] [ dry-step ] if ] when ;
+
+: act ( p:Plot on:bool pl:bool wa:bool ha:bool -- Plot )
+  p  on pl and [ plant ] when
+  on wa and [ water ] when
+  on ha and [ harvest ] when ;
+
+system step ( e:Entity p:Plot -- Plot ) +Pad
+  Pad.aim .x plot-at e i= :> on
+  p on Pad.plant-pressed? Pad.water-pressed? Pad.harvest-pressed? act grow ;
+
+system clear ( -- Plot )  false false 0 0 0 0 Plot ;
+
+: reset ( World -- World )  [ clear ] each ;
+: tick ( World -- World ) +Pad  [ step ] each ;
+export reset tick
+
+test at-neg    { -1.0 }   [ plot-at ]  =>  { -1 } ;
+test at-0      { 0.0 }    [ plot-at ]  =>  { 0 } ;
+test at-239    { 239.5 }  [ plot-at ]  =>  { 0 } ;
+test at-240    { 240.0 }  [ plot-at ]  =>  { 1 } ;
+test at-959    { 959.0 }  [ plot-at ]  =>  { 3 } ;
+test at-960    { 960.0 }  [ plot-at ]  =>  { 4 } ;
+test clear-it  { }  [ clear ]  =>  { false false 0 0 0 0 Plot } ;
+test plant-empty  { false false 5 0 0 0 Plot }  [ plant ]  =>  { true false 5 0 0 0 Plot } ;
+test plant-full   { true false 5 7 3 2 Plot }   [ plant ]  =>  { true false 5 7 3 2 Plot } ;
+test water-grow   { true false 0 7 3 2 Plot }   [ water ]  =>  { true false 0 7 120 2 Plot } ;
+test water-empty  { false false 0 0 0 0 Plot }  [ water ]  =>  { false false 0 0 0 0 Plot } ;
+test water-ripe   { true true 0 180 0 0 Plot }  [ water ]  =>  { true true 0 180 0 0 Plot } ;
+test harv-ripe    { true true 20 180 0 0 Plot } [ harvest ]  =>  { false false 30 0 0 0 Plot } ;
+test harv-green   { true false 20 50 9 0 Plot } [ harvest ]  =>  { false false 20 0 0 0 Plot } ;
+test harv-empty   { false false 20 0 0 0 Plot } [ harvest ]  =>  { false false 20 0 0 0 Plot } ;
+test grow-wet     { true false 0 5 10 3 Plot }  [ grow ]  =>  { true false 0 6 9 0 Plot } ;
+test grow-ripen   { true false 0 179 10 0 Plot }  [ grow ]  =>  { true true 0 180 9 0 Plot } ;
+test grow-dry     { true false 0 5 0 3 Plot }   [ grow ]  =>  { true false 0 5 0 4 Plot } ;
+test grow-wither  { true false 0 5 0 299 Plot } [ grow ]  =>  { false false 0 0 0 0 Plot } ;
+test grow-ripe    { true true 0 180 4 0 Plot }  [ grow ]  =>  { true true 0 180 4 0 Plot } ;
+test grow-empty   { false false 0 0 0 0 Plot }  [ grow ]  =>  { false false 0 0 0 0 Plot } ;
+test act-off      { false false 0 0 0 0 Plot false true true true }  [ act ]  =>  { false false 0 0 0 0 Plot } ;
+test act-plant-water { false false 0 0 0 0 Plot true true true false }  [ act grow ]  =>  { true false 0 1 119 0 Plot } ;
+test act-all      { false false 0 0 0 0 Plot true true true true }  [ act ]  =>  { false false 0 0 0 0 Plot } ;
+test act-harvest  { true true 0 180 0 0 Plot true false false true }  [ act ]  =>  { false false 10 0 0 0 Plot } ;
+test plant-tick1  { false false 0 0 0 0 Plot true true false false }  [ act grow ]  =>  { true false 0 0 0 1 Plot } ;

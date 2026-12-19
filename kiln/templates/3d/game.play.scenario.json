@@ -1,0 +1,25 @@
+{
+  "name": "Aim low, clear all three towers, and restart",
+  "entities": 32,
+  "per_tick": ["tick", "draw"],
+  "script": [
+    { "ticks": 21, "input": { "lift": 1, "orbit": 0.4 } },
+    { "ticks": 4 },
+    { "ticks": 15, "input": { "shoot": true } },
+    { "ticks": 36, "input": { "slide": -1 } },
+    { "ticks": 24 },
+    { "ticks": 25, "input": { "shoot": true } },
+    { "ticks": 72, "input": { "slide": 1 } },
+    { "ticks": 18 },
+    { "ticks": 85, "input": { "shoot": true } },
+    { "ticks": 1, "input": { "restart": true } }
+  ],
+  "expect": [
+    { "label": "Lower stop", "at": 21, "resource": "Range.rise", "op": "==", "value": 1.5 },
+    { "label": "Camera moved", "at": 21, "resource": "Range.azimuth", "op": ">", "value": 0 },
+    { "label": "First tower", "at": 100, "resource": "Range.score", "op": "==", "value": 5 },
+    { "label": "All towers", "at": 300, "resource": "Range.score", "op": "==", "value": 15 },
+    { "label": "Three shots", "at": 300, "resource": "Range.shots", "op": "==", "value": 3 },
+    { "label": "Reset", "at": 301, "resource": "Range.score", "op": "==", "value": 0 }
+  ]
+}

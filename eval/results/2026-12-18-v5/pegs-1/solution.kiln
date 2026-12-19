@@ -1,0 +1,170 @@
+# pegs: a peggle-like board on Box3D
+const MAX-ENTITIES 16
+const SLOTS 16
+
+component Pos  v3
+component Rot  { angle:f32 axis:v3 }
+component Body i32
+component Kind i32      # 0 board, 1 paddle, 2 peg, 3 ball
+component Flag i32      # peg: 0 unlit, 1 lit, 2 removed; ball: 0 in play, 1 removed
+component Board { score:i32 dropped:i32 refused:i32 balls:i32 caught:i32 drained:i32 pegs:i32 lit:i32 contacts:i32 time:i32 }
+
+device Physics {
+  sphere ( Pos f32 f32 -- i32 )
+  fixed-box ( Pos v3 f32 v3 -- i32 )
+  kinematic-box ( Pos v3 -- i32 )
+  move-to ( i32 Pos f32 v3 -- )
+  step ( -- )
+  sync ( i32 -- )
+  clear ( -- )
+  contacts ( -- i32 )
+  contact ( i32 -- i32 Entity Entity f32 )
+}
+extern handler box3d for Physics
+device Cmd {
+  spawn ( Pos Rot Body Kind Flag -- )
+  spawn-board ( Pos Rot Body Kind Flag Board -- )
+  despawn ( Entity -- )
+}
+input Pad { drop:pressed  aim:axis  move:axis }
+layer Host  Physics box3d  Cmd world ;
+
+resource St { score:i32 dropped:i32 refused:i32 caught:i32 drained:i32 time:i32 contacts:i32 px:f32 paddle:i32 fresh:i32 }
+
+# ---- pure helpers ----
+: unit ( x:f32 -- f32 )  x x f=  [ x -1.0 1.0 fclamp ]  [ 0.0 ] if ;   # NaN -> 0
+: next-px ( px:f32 mv:f32 -- f32 )  mv unit 0.15 f*  px f+  -4.0 4.0 fclamp ;
+: drop-x ( aim:f32 -- f32 )  aim unit 5.5 f* ;
+: peg-points ( f:i32 -- i32 )  f 0 i=  [ 10 ]  [ 1 ] if ;
+: drains? ( k:i32 f:i32 y:f32 -- bool )  k 3 i=  f 0 i=  and  y -1.0 f<  and ;
+: lit-peg? ( k:i32 f:i32 -- bool )  k 2 i=  f 1 i=  and ;
+: z-axis ( -- v3 )  0.0 0.0 1.0 v3 ;
+: flat ( -- Rot )  0.0 z-axis Rot ;
+
+test next-px-moves  { 0.0 1.0 }   [ next-px ]  =>  { 0.15 } ;
+test next-px-left   { 0.0 -1.0 }  [ next-px ]  =>  { -0.15 } ;
+test next-px-clamp  { 3.9 1.0 }   [ next-px ]  =>  { 4.0 } ;
+test next-px-clampl { -3.9 -1.0 } [ next-px ]  =>  { -4.0 } ;
+test next-px-nan    { 1.0  0.0 0.0 f/ }  [ next-px f>i ]  =>  { 1 } ;
+test drop-x-right   { 1.0 }   [ drop-x ]  =>  { 5.5 } ;
+test drop-x-nan     { 0.0 0.0 f/ }  [ drop-x ]  =>  { 0.0 } ;
+test drop-x-far     { -3.0 }  [ drop-x ]  =>  { -5.5 } ;
+test points-unlit   { 0 }  [ peg-points ]  =>  { 10 } ;
+test points-lit     { 1 }  [ peg-points ]  =>  { 1 } ;
+test drains-low     { 3 0 -1.5 }  [ drains? ]  =>  { true } ;
+test drains-high    { 3 0 -0.5 }  [ drains? ]  =>  { false } ;
+test drains-peg     { 2 0 -1.5 }  [ drains? ]  =>  { false } ;
+test drains-gone    { 3 1 -1.5 }  [ drains? ]  =>  { false } ;
+test lit-yes        { 2 1 }  [ lit-peg? ]  =>  { true } ;
+test lit-unlit      { 2 0 }  [ lit-peg? ]  =>  { false } ;
+test lit-ball       { 3 1 }  [ lit-peg? ]  =>  { false } ;
+
+# ---- queries ----
+system any-ent? ( k:Kind -- ) ;
+system in-play? ( k:Kind f:Flag -- bool )  k 3 i=  f 0 i=  and ;
+system peg-on? ( k:Kind f:Flag -- bool )  k 2 i=  f 2 i<  and ;
+system peg-lit? ( k:Kind f:Flag -- bool )  k f lit-peg? ;
+
+test in-play-ball  { 3 Kind 0 Flag }  [ in-play? ]  =>  { true } ;
+test in-play-gone  { 3 Kind 1 Flag }  [ in-play? ]  =>  { false } ;
+test in-play-peg   { 2 Kind 0 Flag }  [ in-play? ]  =>  { false } ;
+test peg-on-lit    { 2 Kind 1 Flag }  [ peg-on? ]  =>  { true } ;
+test peg-on-gone   { 2 Kind 2 Flag }  [ peg-on? ]  =>  { false } ;
+test peg-on-ball   { 3 Kind 0 Flag }  [ peg-on? ]  =>  { false } ;
+test peg-lit-it    { 2 Kind 1 Flag }  [ peg-lit? ]  =>  { true } ;
+test peg-lit-not   { 2 Kind 0 Flag }  [ peg-lit? ]  =>  { false } ;
+
+# ---- contacts of the previous step ----
+private : kind-of ( e:Entity -- i32 )  [ e Kind@ ] NoEntity [ -1 Kind ] catch ;
+private : flag-of ( e:Entity -- i32 )  [ e Flag@ ] NoEntity [ -1 Flag ] catch ;
+private : set-flag ( v:i32 e:Entity -- )  [ v Flag e Flag! ] NoEntity [ ] catch ;
+private : add-score ( k:i32 -- )  St.score k i+ St.set-score ;
+
+private : peg-hit ( peg:Entity -- )
+  peg flag-of :> f
+  f 2 i<  [ f peg-points add-score  1 peg set-flag ] when ;
+private : catch-ball ( ball:Entity -- )
+  1 ball set-flag  50 add-score  St.caught 1 i+ St.set-caught  ball Cmd.despawn ;
+private : ball-hit ( ball:Entity o:Entity -- )
+  ball flag-of 0 i=  [
+    o kind-of :> ok
+    ok 2 i=  [ o peg-hit ] when
+    ok 1 i=  [ ball catch-ball ] when
+  ] when ;
+private : pair-hit ( a:Entity b:Entity -- )
+  a kind-of 3 i=  [ a b ball-hit ]  [ b kind-of 3 i=  [ b a ball-hit ] when ] if ;
+private : on-contact ( k:i32 -- )
+  k Physics.contact drop :> b :> a :> kind
+  kind 0 i=  [ a b pair-hit ] when ;
+private : read-contacts ( -- )  Physics.contacts [ on-contact ] times ;
+
+# ---- paddle, drop ----
+private : move-paddle ( -- )
+  St.px Pad.move next-px :> px
+  px St.set-px
+  St.paddle  px 1.0 0.0 Pos  0.0  z-axis  Physics.move-to ;
+private : spawn-ball ( -- )
+  Pad.aim drop-x 12.0 0.0 Pos :> p
+  p flat  p 0.3 1.0 Physics.sphere Body  3 Kind  0 Flag  Cmd.spawn
+  St.dropped 1 i+ St.set-dropped  1 St.set-fresh ;
+private : try-drop ( -- )
+  [ any-ent? ] count SLOTS i<  [ spawn-ball ]  [ St.refused 1 i+ St.set-refused ] if ;
+private : drop-step ( -- )  0 St.set-fresh  Pad.drop-pressed? [ try-drop ] when ;
+
+# ---- drain, clear, board ----
+system drain ( e:Entity p:Pos k:Kind f:Flag -- Flag ) +Cmd +St
+  k f p.y drains?  [ e Cmd.despawn  St.drained 1 i+ St.set-drained  1 Flag ]  [ f ] if ;
+system clear-lit ( e:Entity k:Kind f:Flag -- Flag ) +Cmd
+  k f lit-peg?  [ e Cmd.despawn  2 Flag ]  [ f ] if ;
+system write-board ( b:Board -- Board ) +St +World
+  St.score St.dropped St.refused
+  [ in-play? ] count St.fresh i+
+  St.caught St.drained
+  [ peg-on? ] count  [ peg-lit? ] count
+  St.contacts St.time Board ;
+
+test drain-low    { 4 Entity 0.0 -2.0 0.0 Pos 3 Kind 0 Flag }  [ drain St.drained ]  =>  { 1 Flag 1 } ;
+test drain-high   { 4 Entity 0.0 2.0 0.0 Pos 3 Kind 0 Flag }   [ drain St.drained ]  =>  { 0 Flag 0 } ;
+test clear-lit-it { 4 Entity 2 Kind 1 Flag }  [ clear-lit ]  =>  { 2 Flag } ;
+test clear-unlit  { 4 Entity 2 Kind 0 Flag }  [ clear-lit ]  =>  { 0 Flag } ;
+test board-empty  { 0 0 0 0 0 0 0 0 0 0 Board }  [ write-board ]  =>  { 0 0 0 0 0 0 0 0 0 0 Board } ;
+
+private : no-balls? ( -- bool )  [ in-play? ] count St.fresh i+ 0 i= ;
+
+: tick ( World -- World ) +Pad +Physics +Cmd +St +World
+  St.time 1 i+ St.set-time
+  read-contacts
+  move-paddle
+  drop-step
+  Physics.step  SLOTS Physics.sync
+  Physics.contacts St.set-contacts
+  [ drain ] each
+  no-balls? [ [ clear-lit ] each ] when
+  [ write-board ] each ;
+
+# ---- reset ----
+private : wall ( x:f32 -- )
+  x 7.0 0.0 Pos  0.5 8.0 1.0 v3  0.0  z-axis  Physics.fixed-box drop ;
+private : peg ( x:f32 y:f32 -- )
+  x y 0.0 Pos :> p
+  p  0.785398 z-axis Rot
+  p  0.25 0.25 0.5 v3  0.785398  z-axis  Physics.fixed-box Body
+  2 Kind  0 Flag  Cmd.spawn ;
+
+: reset ( World -- World ) +Physics +Cmd +St
+  drop empty-world  Physics.clear  St.reset
+  -7.0 wall  7.0 wall
+  0.0 0.0 0.0 Pos flat 0 Body 0 Kind 0 Flag  0 0 0 0 0 0 8 0 0 0 Board  Cmd.spawn-board
+  0.0 1.0 0.0 Pos :> pp
+  pp  1.0 0.2 0.5 v3  Physics.kinematic-box :> pid
+  pid St.set-paddle
+  pp flat pid Body 1 Kind 0 Flag Cmd.spawn
+  0.0 8.0 peg  -1.5 6.5 peg  1.5 6.5 peg
+  -3.0 5.0 peg  0.0 5.0 peg  3.0 5.0 peg
+  -1.5 3.5 peg  1.5 3.5 peg ;
+
+export reset tick
+
+test board-copies { 0 0 0 0 0 0 0 0 0 0 Board }
+  [ 7 St.set-score 2 St.set-dropped 1 St.set-refused 1 St.set-fresh 3 St.set-caught 4 St.set-drained 9 St.set-contacts 5 St.set-time write-board ]
+  =>  { 7 2 1 1 3 4 0 0 9 5 Board } ;

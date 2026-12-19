@@ -1,0 +1,20 @@
+# records: flat values on the stack, one wasm value per scalar slot
+record Hit  { a:i32 b:f32 }
+record Shot { hit:Hit at:v2 }        # records nest
+component Last Shot                  # and can be component types: columns Last.hit.a Last.hit.b Last.at.x Last.at.y
+
+: score ( h:Hit -- f32 )  h.a i>f h.b f* ;
+: bump  ( Hit -- Hit )  dup .a 1 i+ >>a ;
+: aim-x ( s:Shot -- f32 )  s.at.x ;
+
+system age ( l:Last -- Last )
+  l  l.hit bump >>hit ;
+
+: tick ( World -- World )  [ age ] each ;
+export tick
+
+test hit-ctor    { 3 1.5 Hit }  [ .b ]   =>  { 1.5 } ;
+test hit-score   { 3 1.5 Hit }  [ score ] =>  { 4.5 } ;
+test hit-bump    { 3 1.5 Hit }  [ bump ]  =>  { 4 1.5 Hit } ;
+test shot-nested { 1 2.0 Hit 7.0 8.0 v2 Shot }  [ aim-x ]  =>  { 7.0 } ;
+test shot-write  { 1 2.0 Hit 7.0 8.0 v2 Shot }  [ 5 0.5 Hit >>hit .hit .a ]  =>  { 5 } ;

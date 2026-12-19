@@ -1,0 +1,14 @@
+{
+  "name": "Title waits for serve; a still paddle misses three times and the game is over; serve on Over goes back to Title",
+  "script": [ { "ticks": 30 }, { "ticks": 1, "input": { "serve": true } }, { "ticks": 400 }, { "ticks": 1, "input": { "serve": true } }, { "ticks": 5 } ],
+  "expect": [
+    { "label": "starts-on-title", "at": 0, "scene": "Title" },
+    { "label": "serve-starts-play", "at": 31, "scene": "Play" },
+    { "label": "new-game-lives", "at": 31, "column": "Game.lives", "op": "==", "value": 3 },
+    { "label": "first-miss", "mark": "miss1", "column": "Game.lives", "op": "==", "value": 2 },
+    { "label": "reserved-after-miss", "after": "miss1", "at": 0, "column": "BallPos.y", "op": "==", "value": 150 },
+    { "label": "game-over", "mark": "over", "scene": "Over" },
+    { "label": "over-no-lives", "after": "over", "at": 0, "column": "Game.lives", "op": "==", "value": 0 },
+    { "label": "serve-back-to-title", "at": 432, "scene": "Title" }
+  ]
+}

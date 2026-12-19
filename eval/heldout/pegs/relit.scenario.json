@@ -1,0 +1,88 @@
+{
+ "name": "two balls dropped 4 ticks apart over the top peg: the first lights it (+10), the second lands on it lit (+1)",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.05,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.05,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 120
+  }
+ ],
+ "expect": [
+  {
+   "mark": "first-lit",
+   "column": "Board.lit",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  },
+  {
+   "label": "first-scores-10",
+   "after": "first-lit",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 10
+  },
+  {
+   "mark": "relit",
+   "column": "Board.score",
+   "entities": 0,
+   "op": ">=",
+   "value": 11,
+   "after": "first-lit",
+   "at": 1
+  },
+  {
+   "label": "lit-peg-scores-1",
+   "after": "relit",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 11
+  },
+  {
+   "label": "still-one-lit",
+   "after": "relit",
+   "at": 0,
+   "column": "Board.lit",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "mark": "two-lit",
+   "column": "Board.lit",
+   "entities": 0,
+   "op": ">=",
+   "value": 2
+  },
+  {
+   "label": "second-peg-scores-10",
+   "after": "two-lit",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 21
+  }
+ ]
+}

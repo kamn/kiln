@@ -1,0 +1,7 @@
+{
+  "entities": 32,
+  "init": "reset",
+  "args": { "Time.dt": 0.016666668, "Boot.seed": 42 },
+  "per_tick": ["tick", "draw"],
+  "critic": { "seeds": 3, "ticks": 900 }
+}

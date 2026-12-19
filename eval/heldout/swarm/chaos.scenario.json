@@ -1,0 +1,7 @@
+{
+  "name": "under random input the enemy count never passes the cap",
+  "script": [ { "ticks": 900, "random": 11 } ],
+  "expect": [
+    { "label": "alive-capped", "at": 900, "column": "Game.alive", "entities": 0, "op": "<=", "value": 8 }
+  ]
+}

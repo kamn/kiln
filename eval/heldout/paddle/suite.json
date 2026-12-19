@@ -1,0 +1,7 @@
+{
+  "entities": 1,
+  "init": "none",
+  "args": { "Time.dt": 0.016666668 },
+  "per_tick": ["tick"],
+  "critic": { "seeds": 3, "ticks": 900 }
+}

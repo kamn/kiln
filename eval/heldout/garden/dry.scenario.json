@@ -1,0 +1,17 @@
+{
+  "name": "an unwatered crop withers after 300 dry ticks; watering resets the dry count, and a dry crop stops growing",
+  "script": [
+    { "ticks": 1, "input": { "aim": [100, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [900, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [900, 50], "water": true } },
+    { "ticks": 425 }
+  ],
+  "expect": [
+    { "label": "dry-alive-at-299", "at": 299, "column": "Plot.planted", "entities": 0, "op": "==", "value": 1 },
+    { "label": "dry-withers-at-300", "at": 300, "column": "Plot.planted", "entities": 0, "op": "==", "value": 0 },
+    { "label": "watered-dry-alive-at-421", "at": 421, "column": "Plot.planted", "entities": 3, "op": "==", "value": 1 },
+    { "label": "watered-dry-withers-at-422", "at": 422, "column": "Plot.planted", "entities": 3, "op": "==", "value": 0 },
+    { "label": "dry-crop-never-ripens", "at": 300, "column": "Plot.ripe", "entities": 3, "op": "==", "value": 0 },
+    { "label": "withering-scores-nothing", "at": 428, "column": "Plot.score", "op": "==", "value": 0 }
+  ]
+}

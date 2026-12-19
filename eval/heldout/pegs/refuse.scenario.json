@@ -1,0 +1,114 @@
+{
+ "name": "with the 16 slots full, three drops over the pegs are refused and leave no body behind: nothing is ever touched",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.7,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.7,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.8363636,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.8363636,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.9727273,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.9727273,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.05,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.3,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.4,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 150
+  }
+ ],
+ "expect": [
+  {
+   "label": "refused-3",
+   "at": 9,
+   "column": "Board.refused",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "dropped-6",
+   "at": 9,
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "no-contact",
+   "never": true,
+   "column": "Board.contacts",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  },
+  {
+   "label": "no-score",
+   "never": true,
+   "column": "Board.score",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  }
+ ]
+}

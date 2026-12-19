@@ -1,0 +1,1033 @@
+<title>Kiln Language Guide</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- the web fonts load without blocking: a pending stylesheet holds back every script after it (~80-150 ms) -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Martian+Mono:wght@400;500;700&display=swap" media="print" onload="this.media='all'"><noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Martian+Mono:wght@400;500;700&display=swap"></noscript>
+<style>
+/* Layout: one reading column with a contents list up top; code and the stack tracer are the anchors. Four-color palette as a nod to Varvara. */
+:root {
+  --bg: #f2f3ef;
+  --surface: #e7e9e3;
+  --fg: #17191b;
+  --muted: #5b6168;
+  --line: #cfd3cb;
+  --accent: #2a47c9;   /* needs: +Device */
+  --ember: #c2410c;    /* fails: !Error */
+  --ok: #217a4b;
+  --mono: "Martian Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101214; --surface: #181b1e; --fg: #e4e6e1; --muted: #9aa1a8; --line: #2b3035;
+    --accent: #8fa3ff; --ember: #ff8f57; --ok: #5fd197; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101214; --surface: #181b1e; --fg: #e4e6e1; --muted: #9aa1a8; --line: #2b3035;
+  --accent: #8fa3ff; --ember: #ff8f57; --ok: #5fd197; color-scheme: dark;
+}
+
+body {
+  background: var(--bg); color: var(--fg);
+  font: 16px/1.6 var(--sans);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.wrap { max-width: 880px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--mono); font-weight: 700; text-wrap: balance; line-height: 1.2; }
+h1 { font-size: clamp(44px, 9vw, 84px); letter-spacing: -0.04em; margin: 0; }
+h2 { font-size: 22px; margin: 0 0 12px; letter-spacing: -0.01em; }
+h3 { font-size: 15px; margin: 28px 0 8px; }
+p { margin: 0 0 14px; max-width: 65ch; }
+a { color: var(--accent); }
+section { padding-block: 40px 8px; border-top: 1px solid var(--line); scroll-margin-top: 16px; }
+.eyebrow { font: 500 11px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin-bottom: 14px; }
+.lede { font-size: 19px; color: var(--muted); max-width: 58ch; }
+code, pre { font-family: var(--mono); font-size: 13px; }
+p code, li code, td code { background: var(--surface); padding: 1px 5px; border-radius: 3px; font-size: 12.5px; }
+td code { white-space: nowrap; }
+ul.plain { padding-left: 20px; margin: 0 0 14px; max-width: 65ch; }
+ul.plain li { margin-bottom: 6px; }
+
+header { padding-block: 56px 32px; }
+.status { display: inline-flex; gap: 8px; align-items: center; font: 500 12px/1 var(--mono); color: var(--ember); border: 1px solid currentColor; padding: 6px 10px; border-radius: 3px; margin-bottom: 28px; }
+
+/* contents */
+nav.toc { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 4px 24px; margin-top: 32px; font: 13px/1.5 var(--mono); }
+nav.toc a { color: var(--fg); text-decoration: none; display: flex; gap: 10px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+nav.toc a:hover { color: var(--accent); }
+nav.toc a span { color: var(--muted); min-width: 22px; font-variant-numeric: tabular-nums; }
+
+/* signature anatomy */
+.anatomy { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: flex-start; margin: 28px 0 8px; font-family: var(--mono); }
+.seg { display: flex; flex-direction: column; gap: 6px; }
+.seg b { font-size: clamp(16px, 3.2vw, 24px); font-weight: 500; white-space: nowrap; }
+.seg span { font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; }
+.seg.need b { color: var(--accent); }
+.seg.fail b { color: var(--ember); }
+
+/* code */
+pre { background: var(--surface); padding: 16px 18px; border-radius: 4px; overflow-x: auto; line-height: 1.7; margin: 0 0 18px; }
+.k-com { color: var(--muted); font-style: italic; }
+.k-kw { font-weight: 700; }
+.k-need { color: var(--accent); font-weight: 500; }
+.k-fail { color: var(--ember); font-weight: 500; }
+.k-num, .k-str { color: var(--ok); }
+.k-sig { color: var(--muted); }
+.k-q { color: var(--muted); font-weight: 700; }
+.label { font: 500 11px var(--mono); color: var(--muted); margin: 0 0 6px; text-transform: uppercase; letter-spacing: 0.1em; }
+
+/* tables */
+.tbl { overflow-x: auto; margin: 0 0 18px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+th, td { text-align: left; padding: 9px 14px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font: 500 11px/1.2 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+td:first-child { white-space: nowrap; }
+
+/* lineage */
+.lineage { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 22px 28px; margin-top: 8px; }
+.lineage div { min-width: 0; }
+.lineage h3 { display: flex; gap: 8px; align-items: baseline; margin: 0 0 6px; }
+.lineage h3 small { font: 400 11px var(--mono); color: var(--muted); }
+.lineage p { font-size: 14.5px; margin: 0; color: var(--muted); }
+
+/* pipeline */
+.pipe { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 20px; font: 500 12px var(--mono); }
+.pipe span { border: 1px solid var(--line); padding: 8px 10px; border-radius: 3px; background: var(--bg); }
+.pipe i { color: var(--muted); font-style: normal; }
+.pipe .out { border-color: var(--accent); color: var(--accent); }
+
+/* draw-list memory diagram */
+.mem { margin: 8px 0 20px; overflow-x: auto; }
+.mem-row { display: flex; min-width: 560px; border: 1px solid var(--fg); border-radius: 3px; font-family: var(--mono); }
+.mem-cell { flex: 3; padding: 10px; display: flex; flex-direction: column; gap: 4px; border-left: 1px solid var(--line); background: var(--surface); }
+.mem-cell:first-child { border-left: 0; }
+.mem-cell.hdr { flex: 1.3; background: var(--bg); }
+.mem-cell b { font-size: 13px; font-weight: 500; }
+.mem-cell span { font-size: 11px; color: var(--muted); }
+.mem-flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; font: 12px var(--mono); }
+.mem-flow span { border: 1px solid var(--line); padding: 7px 10px; border-radius: 3px; }
+.mem-flow span code { background: none; padding: 0; }
+.mem-flow i { color: var(--muted); font-style: normal; }
+.mem-flow .out { border-color: var(--accent); color: var(--accent); }
+
+/* tracer */
+.tracer { border: 1px solid var(--line); border-radius: 6px; padding: 18px; background: var(--bg); }
+.tracer-top { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+button { font: 500 12px var(--mono); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 3px; padding: 7px 11px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .4; cursor: default; }
+.toks { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--mono); font-size: 13px; margin-bottom: 18px; }
+.tok { padding: 4px 7px; border-radius: 3px; border: 1px solid transparent; cursor: pointer; background: none; font-weight: 400; }
+.tok.done { color: var(--muted); }
+.tok.cur { border-color: var(--accent); color: var(--fg); background: var(--surface); }
+.stackrow { display: flex; gap: 6px; align-items: flex-end; min-height: 44px; flex-wrap: wrap; font-family: var(--mono); font-size: 13px; }
+.cell { border: 1px solid var(--line); background: var(--surface); padding: 8px 10px; border-radius: 3px; }
+.cell.top { border-color: var(--fg); }
+.cell.empty { color: var(--muted); border-style: dashed; background: none; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; font: 12px var(--mono); color: var(--muted); }
+.chip { color: var(--accent); }
+.verdict { margin-top: 14px; font: 13px/1.6 var(--mono); }
+.verdict.ok { color: var(--ok); }
+.verdict pre { color: var(--fg); margin-top: 10px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note { font-size: 14px; color: var(--muted); }
+
+/* rules */
+.rules { list-style: none; padding: 0; margin: 0; }
+.rules li { display: grid; grid-template-columns: 64px 1fr; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+.rules li b { font: 700 12px/1.9 var(--mono); color: var(--ember); }
+footer { padding-top: 32px; font-size: 13px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .tok, .cell { transition: background .12s, border-color .12s; } html { scroll-behavior: smooth; } }
+
+/* what works vs roadmap */
+.badge { display: inline-block; font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; padding: 4px 6px; border: 1px solid currentColor; border-radius: 3px; margin-left: 8px; vertical-align: 1px; }
+.badge.works { color: var(--ok); }
+.badge.partly { color: var(--accent); }
+.badge.roadmap { color: var(--ember); }
+.part { padding-block: 56px 0; border-top: 2px solid var(--fg); }
+.part h2 { font-size: 30px; }
+.part.roadmap-part { border-top-color: var(--ember); }
+.part.roadmap-part h2 { color: var(--ember); }
+section.roadmap h2::after { content: " · not built"; color: var(--ember); font-size: 14px; font-weight: 500; }
+pre.roadmap { background: none; border: 1px dashed var(--ember); }
+pre.roadmap::before { content: "Roadmap · design only · does not compile"; display: block; font: 500 10px/1 var(--mono); text-transform: uppercase; letter-spacing: 0.1em; color: var(--ember); margin-bottom: 10px; }
+.label.src { margin-top: 4px; }
+.split { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 28px; margin: 4px 0 18px; }
+.split h4 { font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: 0.1em; margin: 8px 0 6px; }
+.split .yes h4 { color: var(--ok); }
+.split .no h4 { color: var(--ember); }
+.split ul { padding-left: 18px; margin: 0; font-size: 14.5px; }
+.split li { margin-bottom: 4px; }
+.trust { border-left: 3px solid var(--accent); background: var(--surface); padding: 14px 18px; border-radius: 0 4px 4px 0; margin: 24px 0 8px; max-width: 70ch; }
+.trust p { margin: 0 0 8px; }
+.trust p:last-child { margin: 0; }
+.demos { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; font: 500 12px var(--mono); }
+.demos a { border: 1px solid var(--line); border-radius: 3px; padding: 8px 10px; text-decoration: none; color: var(--fg); background: var(--bg); }
+.demos a:hover { border-color: var(--accent); color: var(--accent); }
+.demos a small { color: var(--muted); font-weight: 400; margin-left: 6px; }
+nav.toc .grp { grid-column: 1 / -1; font: 500 11px var(--mono); text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted); margin-top: 14px; border: 0; padding: 0; }
+nav.toc .grp.rm { color: var(--ember); }
+.muted { color: var(--muted); }
+ul.notyet { columns: 2 300px; column-gap: 28px; font-size: 14px; }
+ul.notyet li { break-inside: avoid; }
+</style>
+
+<div class="wrap">
+<header>
+  <div class="status">Compiler built · examples on this page are compiled by kiln/test/guide.test.ts</div>
+  <h1>Kiln</h1>
+  <p class="lede">A typed stack language for game simulation. Agents write it, not people. It compiles to WebAssembly and runs headless by default.</p>
+
+  <div class="trust">
+    <p><b>Which document to trust.</b> To <em>write</em> Kiln, use <code>kiln/SKILL.md</code> and the topic files in <code>kiln/skill/</code> it indexes: they are the reference for agents, they describe only what the compiler accepts today, and every example in them is compiled by <code>kiln/test/skill.test.ts</code>.</p>
+    <p>This guide explains the ideas behind Kiln, how the design fits together, and what comes next. Its examples, the built-in word list and the error table are generated from <code>SKILL.md</code>, <code>skill/*.md</code> and the compiler sources by <code>kiln/scripts/build-guide.ts</code>, so they can't drift. Sections are marked <span class="badge works">works</span> <span class="badge partly">partly</span> or <span class="badge roadmap">roadmap</span>. Everything in the <a href="#roadmap">Roadmap</a> part is design only: none of it compiles.</p>
+  </div>
+
+  <div class="demos" aria-label="Live demos">
+    <a href="kiln-cubes.html">cubes<small>262k cubes, WebGPU/WebGL2, Kiln UI</small></a>
+    <a href="kiln-ui.html">ui<small>menus by keys, gamepad, mouse; ARIA mirror</small></a>
+    <a href="kiln-physics.html">physics<small>Box3D through an extern handler</small></a>
+    <a href="kiln-asteroids.html">asteroids<small>the full example, playable</small></a>
+    <a href="kiln-walk.html">walk<small>first-person, bug replays</small></a>
+    <a href="kiln-debugger.html">debugger<small>rewind, diff, bisect</small></a>
+  </div>
+
+  <div class="anatomy" aria-label="Anatomy of a Kiln signature">
+    <div class="seg"><b>:</b><span>define</span></div>
+    <div class="seg"><b>checked</b><span>word</span></div>
+    <div class="seg"><b>( x:f32 -- f32 )</b><span>stack effect · A</span></div>
+    <div class="seg need"><b>+Rng</b><span>needs · R</span></div>
+    <div class="seg fail"><b>!Neg</b><span>fails · E</span></div>
+  </div>
+  <p class="note">Each signature reads as <code>Effect&lt;A, E, R&gt;</code> written as a stack effect. The compiler checks all three parts on every word.</p>
+
+  <nav class="toc" aria-label="Contents">
+    <span class="grp">Ideas</span>
+    <a href="#why"><span>1</span>Why a stack language</a>
+    <a href="#lineage"><span>2</span>Lineage</a>
+    <span class="grp">What works today</span>
+    <a href="#lexical"><span>3</span>Tokens and literals</a>
+    <a href="#types"><span>4</span>Types</a>
+    <a href="#words"><span>5</span>Words and built-ins</a>
+    <a href="#combinators"><span>6</span>Stack and combinators</a>
+    <a href="#effects"><span>7</span>Devices, needs, fails</a>
+    <a href="#layers"><span>8</span>Handlers and layers</a>
+    <a href="#systems"><span>9</span>Components and systems</a>
+    <a href="#contracts"><span>10</span>Contracts and props</a>
+    <a href="#testing"><span>11</span>Tests and the guard</a>
+    <a href="#graphics"><span>12</span>Graphics</a>
+    <a href="#input"><span>13</span>Input</a>
+    <a href="#ui"><span>14</span>UI</a>
+    <a href="#scenes"><span>15</span>Scenes</a>
+    <a href="#host"><span>16</span>Host and agent tools</a>
+    <a href="#game"><span>17</span>Full example</a>
+    <a href="#trace"><span>18</span>Compiler trace</a>
+    <a href="#errors"><span>19</span>Rules and errors</a>
+    <a href="#grammar"><span>20</span>Grammar</a>
+    <span class="grp rm">Roadmap: designed, not built</span>
+    <a href="#rm-combinators"><span>R1</span>Combinators</a>
+    <a href="#rm-effects"><span>R2</span>Effects and handlers</a>
+    <a href="#rm-testing"><span>R3</span>Replays and test clauses</a>
+    <a href="#rm-graphics"><span>R4</span>Graphics</a>
+    <a href="#rm-input"><span>R5</span>Input</a>
+    <a href="#rm-ui"><span>R6</span>UI</a>
+    <a href="#rm-audio"><span>R7</span>Audio</a>
+    <a href="#rm-host"><span>R8</span>Generated host API</a>
+    <a href="#rm-tooling"><span>R9</span>Rules, codes, tooling</a>
+    <a href="#rm-list"><span>R10</span>The full list</a>
+  </nav>
+</header>
+
+<div class="part"><div class="eyebrow">Part 1</div><h2>Ideas</h2></div>
+
+<section id="why">
+  <div class="eyebrow">1 · Why</div>
+  <h2>Effect.ts already composes like a stack language</h2>
+  <p><code>pipe(a, b, c)</code> and <code>a b c</code> both compose functions. When two Effects are piped together, their requirements and errors merge into unions. When two Kiln words are written side by side, their <code>+needs</code> and <code>!fails</code> merge the same way. Kiln builds that merge into the type checker.</p>
+  <p>Effect.ts pays for this at runtime, on every call. Kiln resolves every <code>provide</code> at compile time, so a device call becomes a direct WebAssembly call and the frame loop stays as fast as hand-written code.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Effect.ts</th><th>Kiln</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td><code>Effect&lt;A, E, R&gt;</code></td><td><code>( -- A ) +R !E</code></td><td>Stack effect, needs, fails</td></tr>
+      <tr><td><code>pipe(a, b)</code></td><td><code>a b</code></td><td>Needs and fails merge as unions</td></tr>
+      <tr><td><code>Context.Tag</code> service</td><td><code>device</code></td><td>A set of typed ports, as in Uxntal</td></tr>
+      <tr><td><code>Layer</code></td><td><code>layer</code></td><td>Picks one handler per device</td></tr>
+      <tr><td><code>Effect.provide</code></td><td><code>provide</code></td><td>Removes needs; resolved at compile time</td></tr>
+      <tr><td><code>Effect.fail</code></td><td><code>fail</code></td><td>Raises a declared error (no payload yet)</td></tr>
+      <tr><td><code>Effect.catchTag</code></td><td><code>catch</code></td><td>Removes one <code>!fail</code></td></tr>
+      <tr><td><code>TestClock</code>, seeded <code>Random</code></td><td>a Kiln <code>handler</code></td><td>Tests read <code>arg</code> ports as 1/60; a seeded <code>Rng</code> is a ten-line handler you write</td></tr>
+      <tr><td><code>Schema</code></td><td><code>record</code>, <code>enum</code></td><td>Fixed layouts; the host reads columns by name from the build's layout</td></tr>
+      <tr><td><code>Effect.gen</code></td><td>named inputs <code>( p:Pos -- )</code>, <code>:&gt;</code></td><td>Lets a word refer to values by name instead of shuffling them</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="lineage">
+  <div class="eyebrow">2 · Lineage</div>
+  <h2>What each ancestor contributes</h2>
+  <div class="lineage">
+    <div><h3>Kitten <small>types</small></h3><p>Stack effects that the compiler checks, plus effect permissions written <code>+IO</code>. Kiln uses <code>+Device</code> for needs and adds <code>!Error</code> for fails.</p></div>
+    <div><h3>Factor <small>vocabulary</small></h3><p>Declared <code>( a -- b )</code> signatures, <code>:&gt;</code> bindings, and unit tests written as stack equations. Factor's <code>dip keep bi tri</code>, as compile-time quotations that inline.</p></div>
+    <div><h3>Uxntal <small>machine</small></h3><p>A tiny opcode set and devices as I/O ports. The same ROM runs in uxncli with no screen and in uxnemu with one, which is the model for Kiln's headless mode.</p></div>
+    <div><h3>Blood <small>effect rows</small></h3><p><code>needs { … } fails { … }</code> as part of every function's type, with no garbage collector.</p></div>
+    <div><h3>Fire <small>contracts</small></h3><p><code>requires</code> and <code>ensures</code> clauses checked in debug builds. Generated TypeScript bindings are on the roadmap.</p></div>
+    <div><h3>Effect.ts <small>services</small></h3><p>Layers, <code>provide</code>, <code>catch</code>, and test services such as a fixed clock and seeded randomness.</p></div>
+  </div>
+</section>
+
+<div class="part"><div class="eyebrow">Part 2</div><h2>What works today</h2>
+  <p>Every Kiln block in this part is either taken from <code>SKILL.md</code> and <code>skill/*.md</code> or from <code>kiln/examples/</code>, and <code>kiln/test/guide.test.ts</code> compiles it and runs its tests. Blocks labelled "Fails with Kxxx" are meant to fail, with that code.</p>
+</div>
+
+<section id="lexical">
+  <div class="eyebrow">3 · Reference <span class="badge partly">partly</span></div>
+  <h2>Tokens and literals</h2>
+  <p>A source file is a sequence of tokens separated by whitespace. There is no operator precedence and no infix syntax: every token is a word, a literal, or a bracket. Brackets are tokens too, so <code>[ x ]</code> is a quotation and <code>[x]</code> is one unknown word.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Form</th><th>Example</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td>Comment</td><td><code># to end of line</code></td><td>Ignored</td></tr>
+      <tr><td>Integer</td><td><code>42</code> <code>-7</code></td><td><code>i32</code></td></tr>
+      <tr><td>Unsigned</td><td><code>42u</code> <code>0x9c1e44a0</code></td><td><code>u32</code>; hex is always unsigned</td></tr>
+      <tr><td>Float</td><td><code>1.5</code> <code>-0.25</code> <code>1/60</code></td><td><code>f32</code>. A decimal point is required (<code>1</code> is an i32); <code>a/b</code> is folded at compile time</td></tr>
+      <tr><td>Boolean</td><td><code>true</code> <code>false</code></td><td><code>bool</code></td></tr>
+      <tr><td>String</td><td><code>"Burst"</code></td><td>Only inside <code>ui</code> words and <code>data</code> tables. The simulation sees a string only as a <code>Str</code> handle</td></tr>
+      <tr><td>Word</td><td><code>spawn-rock</code> <code>alive?</code></td><td>kebab-case; a trailing <code>?</code> means it returns <code>bool</code></td></tr>
+      <tr><td>Type</td><td><code>Pos</code> <code>ShipState</code></td><td>PascalCase</td></tr>
+      <tr><td>Port</td><td><code>Rng.unit</code></td><td>A device's port, called like a word</td></tr>
+      <tr><td>Field read</td><td><code>.radius</code> <code>r.radius</code> <code>s.at.x</code></td><td><code>( Rock -- f32 )</code>; <code>r.radius</code> is <code>r .radius</code>; paths chain</td></tr>
+      <tr><td>Field write</td><td><code>&gt;&gt;radius</code></td><td><code>( Rock f32 -- Rock )</code>, returns a new value</td></tr>
+      <tr><td>Need / fail</td><td><code>+Rng</code> <code>!Neg</code></td><td>Only in signatures</td></tr>
+      <tr><td>Quotation</td><td><code>[ 2 i* ]</code></td><td>A block of code, written directly before the combinator that runs it</td></tr>
+    </tbody>
+  </table></div>
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li>Everything in the table above</li><li><code>const NAME literal</code></li><li>Modules: <code>use "lib/x.kiln"</code> (relative to the file) and <code>use std.math</code>, <code>std.tween</code>, <code>std.random</code>, <code>std.grid</code>. Names are unqualified; a name declared in two files is K122, a <code>private</code> one used from another file K123, an import loop K121. Unused imported items are not compiled. See <code>kiln/skill/modules-std.md</code></li></ul></div>
+    <div class="no"><h4>Not yet</h4><ul><li>String literals outside <code>ui</code> words and <code>data</code> tables (K100), string operations</li><li>Hash ids such as <code>move#a41c</code> (<a href="#rm-tooling">R9</a>)</li></ul></div>
+  </div>
+</section>
+
+<section id="types">
+  <div class="eyebrow">4 · Reference <span class="badge works">works</span></div>
+  <h2>Types</h2>
+  <p>Every value has a fixed size and layout. There is no heap, no pointer type and no null. Scalars are <code>i32</code>, <code>u32</code>, <code>f32</code> and <code>bool</code>. The built-in vectors <code>v2</code> and <code>v3</code> have fields <code>x y</code> and <code>x y z</code>. <code>Entity</code> is a slot id.</p>
+
+  <h3>Records and enums</h3>
+  <p>A record is a plain value copied on the stack; records nest, and a type must be declared before it is used. An enum is a tagged union whose variants may carry fields. Constructors are words named after the type and take the flattened fields. Enums have no field reads: <code>match</code> on them.</p>
+<!-- kiln:skill "record Hit" -->
+
+  <h3>Components are named columns</h3>
+  <p>A component gives a type a new name and a column per scalar field in linear memory (<code>Pos v3</code> gives <code>Pos.x Pos.y Pos.z</code>). Its values behave as the underlying type, so <code>Pos</code> works anywhere a <code>v3</code> does. Arithmetic returns the type of its first input, so <code>Pos Vel v2.add</code> is a <code>Pos</code>, while <code>Vel Pos v2.add</code> is a <code>Vel</code>. The <a href="#trace">compiler trace</a> shows that rule catching a bug.</p>
+
+  <h3>Arrays and data tables</h3>
+  <p><code>T[N]</code> is a fixed-capacity array: a length and <code>N</code> elements, flattened into slots and copied by value like a record, so it fits on the stack, in a component (one column per slot: <code>Bag.len Bag.0.id ...</code>), in snapshots, the hash and hot reload. Its cost grows with <code>N</code>, so capacity times element slots is capped at 256. <code>at</code>, <code>set</code> and <code>swap-remove</code> trap with K204 out-of-range on a bad index in every build; <code>push</code> and <code>pop</code> raise the typed fails <code>Full</code> and <code>Empty</code>.</p>
+<!-- kiln:skill "component Bag Item[4]" -->
+  <p><code>T[]</code> is a data table: constant rows written in the source or loaded at compile time from JSON, CSV or a Tiled map (tile layers become an <code>i32</code> grid with width and height constants, object layers a table of records). Tables sit in a read-only data segment, outside the state; malformed data is K114 with the data file's line. <code>Str</code> handles carry dialogue and names from those tables.</p>
+<!-- kiln:skill "data waves Wave[] { 3 0.5  5 0.25  8 0.125 }" -->
+
+  <h3>Stack rows</h3>
+  <p>Every signature is quietly polymorphic in the rest of the stack: <code>( a -- a a )</code> means <code>( ..r a -- ..r a a )</code>. A quotation may consume values from below it. Quotations are not values, so there are no quotation types yet (<a href="#rm-combinators">R1</a>).</p>
+</section>
+
+<section id="words">
+  <div class="eyebrow">5 · Reference <span class="badge works">works</span></div>
+  <h2>Words and signatures</h2>
+  <p>A definition starts with <code>:</code>, then the name, the stack effect, the needs, the fails, optional contracts, and the body, and ends with <code>;</code>. All parts but the body are checked against what the body actually does.</p>
+<pre><code data-k data-sketch>: name ( inputs -- outputs ) +Need1 +Need2 !Fail1
+  requires predicate
+  ensures  predicate
+  body ;</code></pre>
+  <p>Unnamed inputs stay on the stack. Named inputs are taken off the stack and bound, and each use pushes a copy. <code>:&gt;</code> binds the top of the stack partway through a body. Prefer names when a value is used more than once; that is what keeps shuffles out (rule K002).</p>
+<!-- kiln:skill "const G 30.0" -->
+
+  <h3>Built-in words</h3>
+  <p>There is no overloading: arithmetic is spelled by type. This table is <code>SKILL.md</code>'s, and the build checks every word in it against the compiler.</p>
+<!-- kiln:builtins -->
+  <p>Arithmetic keeps the type of its first input. The math words (<code>fsin fcos fatan2 fmod</code>) are built from exactly specified f64 operations, so they give the same bits on every host.</p>
+<!-- kiln:skill "add2-it" -->
+  <p><code>private :</code> is accepted; exports are explicit anyway. Nothing is inferred, so an agent reading one word never has to read another to know its type.</p>
+</section>
+
+<section id="combinators">
+  <div class="eyebrow">6 · Reference <span class="badge partly">partly</span></div>
+  <h2>Stack words and combinators</h2>
+  <p>Only three words move values around: <code>dup</code>, <code>drop</code> and <code>swap</code>. Anything deeper uses a name. A quotation written directly before a built-in combinator is its argument; anywhere else it is a compile-time value that <code>call dip keep bi tri bi* bi@ v2.bi</code> and inline words run by inlining its body, so quotations cost nothing at runtime and never need a heap.</p>
+<!-- kiln:table "Form" -->
+<!-- kiln:skill "bounce-floor" -->
+
+  <h3>Shuffles are rejected</h3>
+<!-- kiln:skill "a b over f-" -->
+  <p>The fix is to say what each value is: <code>: aim ( a:f32 b:f32 -- f32 )  b a f- ;</code>.</p>
+
+  <h3>match</h3>
+  <p>One arm per variant; each arm gets the variant's fields on the stack, and all arms must leave the same types (see <code>alive?</code> and <code>tick-respawn</code> in <a href="#types">Types</a>). A missing variant is K108.</p>
+<!-- kiln:skill "enum Light" -->
+
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li><code>dup drop swap</code>; <code>if when unless match</code></li><li><code>each each-pair catch provide</code></li><li>Quotations in <code>requires</code>/<code>ensures</code></li><li><code>call dip keep bi tri bi* bi@ v2.bi</code>, stored quotations, quotation types <code>q:[ i32 -- i32 ]</code> on inline words</li><li><code>times</code>, <code>while max N</code></li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-combinators">R1</a>)</h4><ul><li>Quotations that outlive their word (closures)</li></ul></div>
+  </div>
+<!-- kiln:skill "pick-q" -->
+
+  <h3>Quotation values</h3>
+  <p><code>dip</code> is not a shuffle: it never reorders values, it sets the top value aside while a quotation runs, like a scope. A stored quotation is still resolved at compile time, so an <code>if</code> can't choose between two of them.</p>
+<!-- kiln:table "Word" -->
+<!-- kiln:skill "add-under" -->
+
+  <h3>Inline words</h3>
+  <p>A word with a quotation input has no function of its own: its body is checked once against the declared quotation type and inlined at each call, where the caller's quotation is checked against that type. The quotation's needs and fails land on the caller.</p>
+<!-- kiln:skill "on-both" -->
+<!-- kiln:skill "drop 1.5 ] twice" -->
+
+  <h3>Bounded loops</h3>
+  <p>There is no unbounded loop. <code>times</code> runs a quotation n times with the index; <code>while</code> must declare its bound, and a condition still true after that many runs is the runtime fault K207, in every build, so tick time stays bounded and a wrong exit fails loudly.</p>
+<!-- kiln:skill "collatz-6" -->
+</section>
+
+<section id="generics">
+  <div class="eyebrow">6b · Reference <span class="badge works">works</span></div>
+  <h2>Generic number words</h2>
+  <p>A type variable such as <code>N:num</code> makes a word generic over i32, u32 and f32. Each call binds N from its inputs; the body is checked once and compiled once per binding, so <code>clamp</code> works for every number type with no <code>fclamp</code>/<code>iclamp</code> split and no runtime cost. Inside, the generic words <code>n+ n- n* n/ nmin nmax nneg nabs n= n&lt; n&gt; n&lt;= n&gt;=</code> pick their opcode per binding, and <code>N</code> converts a literal: <code>2 N n/</code>.</p>
+<!-- kiln:skill "clamp-hp" -->
+<!-- kiln:skill "1.0 0 2 clamp" -->
+</section>
+
+<section id="effects">
+  <div class="eyebrow">7 · Reference <span class="badge partly">partly</span></div>
+  <h2>Devices, needs and fails</h2>
+  <p>A device is a named group of typed ports, like a Varvara device or an Effect service. A word that calls a port must list the device in its needs. <code>input</code> declarations generate a device too (<a href="#input">Input</a>).</p>
+
+  <h3>How needs and fails combine</h3>
+  <ul class="plain">
+    <li>Writing <code>a b</code> gives the union of <code>a</code>'s and <code>b</code>'s needs, and the union of their fails.</li>
+    <li>A combinator has the needs and fails of the quotations it runs.</li>
+    <li><code>catch</code> removes one fail. <code>provide</code> removes the needs its layer covers.</li>
+    <li>The declared signature must match exactly. Missing needs are errors (K102); unused ones are errors too (K104), so a signature never claims more than the code does.</li>
+  </ul>
+
+  <h3>Raising and catching</h3>
+  <p><code>error Name</code> declares an error. <code>Name fail</code> raises it; the word must declare <code>!Name</code> or catch it. The handler of <code>catch</code> gets the body's input stack and must leave the same types.</p>
+<!-- kiln:skill "safe-neg" -->
+<!-- kiln:skill "unsafe ( f32" -->
+<!-- kiln:skill "fall ( y:f32 -- f32 )  y Time.dt" -->
+<!-- kiln:skill "still ( y:f32" -->
+
+  <h3>Payloads and PoolFull</h3>
+  <p>An error can carry data, <code>error OutOfAmmo { needed:i32 }</code>. A handler reads it by name, <code>OutOfAmmo.needed</code>, and keeps the body's stack shape, so adding a payload never breaks an existing handler. <code>NoEntity.id</code> names the missing entity. A world spawn port that declares <code>!PoolFull</code> raises it on a full pool; without it the port still returns <code>-1</code>.</p>
+<!-- kiln:skill "pool-full" -->
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li>Devices, ports, <code>+needs</code> and <code>!fails</code> checked exactly</li><li><code>error</code>, <code>fail</code>, <code>catch</code>; payloads; <code>NoEntity.id</code>; <code>!PoolFull</code> on spawn ports</li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-effects">R2</a>)</h4><ul><li>A debug-only <code>Log</code> device</li></ul></div>
+  </div>
+</section>
+
+<section id="layers">
+  <div class="eyebrow">8 · Reference <span class="badge partly">partly</span></div>
+  <h2>Handlers and layers</h2>
+  <p>A handler implements a device. It can be written in Kiln, with its own state, or be built in. A layer picks one handler for each device; the first layer is the default for exports, tests and words outside <code>provide</code>. Because every layer is known when the game is compiled, a call to <code>Rng.unit</code> compiles to a direct call to <code>seeded.unit</code>. There is no service lookup at runtime.</p>
+<!-- kiln:skill "handler seeded for Rng" -->
+  <div class="tbl"><table>
+    <thead><tr><th>Handler</th><th>Kind</th><th>What it does</th></tr></thead>
+    <tbody>
+      <tr><td><code>arg</code></td><td>built in</td><td>A <code>( -- f32 )</code> or <code>( -- i32 )</code> port becomes an export parameter: <code>tick(n, dt)</code>. Tests read 1/60 or 0</td></tr>
+      <tr><td><code>draw-list</code></td><td>built in</td><td>A port call appends its flattened inputs to the draw list (<a href="#graphics">Graphics</a>)</td></tr>
+      <tr><td><code>world</code></td><td>built in</td><td>Spawn and despawn commands, applied at the end of the export (<a href="#systems">Systems</a>)</td></tr>
+      <tr><td><code>handler … for D</code></td><td>Kiln</td><td>Words with the ports' exact signatures, scalar <code>state</code>, parameters from the layer's literals</td></tr>
+      <tr><td><code>extern handler box3d for Physics</code></td><td>extern</td><td>Ports become wasm imports, linked wasm-to-wasm to Box3D over one shared memory. See the <a href="kiln-physics.html">physics demo</a></td></tr>
+    </tbody>
+  </table></div>
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li>Kiln handlers with state, named layers, <code>provide</code>, <code>export w with Layer</code></li><li><code>extern handler</code> without parameters; the host links Box3D's <code>Physics</code> only</li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-effects">R2</a>)</h4><ul><li><code>on-tick</code> in handlers; extending a layer (<code>layer Replay Headless …</code>)</li><li>Host handlers such as <code>keyboard replay record webgpu</code>, <code>entropy</code> seeds</li><li><code>extern handler</code> parameters and other extern modules</li></ul></div>
+  </div>
+</section>
+
+<section id="systems">
+  <div class="eyebrow">9 · Reference <span class="badge works">works</span></div>
+  <h2>Components and systems</h2>
+  <p>A <code>system</code> is a word over one entity's components. Its inputs say which components it reads; its outputs say which it writes, in signature order. <code>[ sys ] each</code> runs it over the world. A system is also a plain word, which is how tests call it.</p>
+<!-- kiln:skill "component Spin" -->
+
+  <h3>Lifecycle: spawn, despawn, where</h3>
+  <p>Give a device the built-in <code>world</code> handler and the program gets a lifecycle. Systems never create or delete entities directly: they emit commands, and the commands are applied at the end of the export call, in order. Systems only visit live entities that hold their components, filtered further by <code>where with</code> and <code>where without</code>. The tick runs systems in the order written; there is no scheduler, so the order is part of the code.</p>
+<!-- kiln:skill "spawn-ship ( Pos Vel Ship -- )" -->
+
+  <h3>Pair systems</h3>
+  <p>A <code>pairs</code> system takes two groups of inputs separated by <code>&amp;</code>. <code>[ p ] each-pair</code> calls it for every pair from the two groups, and <code>near R</code> keeps pairs whose <code>Pos</code> are within R. Outputs are written back right after each call, so a later pair sees them.</p>
+<!-- kiln:skill "pairs shoot" -->
+
+  <h3>Spawn ids</h3>
+  <p>A spawn port can return the <code>Entity</code> it will create. The slot is reserved when the port is called, in free-list order, so the id is final at once while the entity itself appears when the commands apply. Until then systems skip it, <code>T@</code> raises <code>NoEntity</code>, and a despawn of it applies after the spawn. A full pool returns <code>-1</code>.</p>
+<!-- kiln:skill "spawn-boss ( Pos Hp -- Entity )" -->
+
+  <h3>Wrap-aware near, and the grid</h3>
+  <p><code>near R wrap W H</code> measures the distance on a torus, so collisions work across the screen edge. With <code>near</code>, big worlds run a uniform grid built inside wasm that visits exactly the N² loop's pairs in the same order, so hashes never depend on which one ran: about 80× faster at 20,000 entities.</p>
+<!-- kiln:skill "pairs crash ( h:Hits" -->
+
+  <h3>Resources</h3>
+  <p>A <code>resource</code> is one global per program: a score, a clock, a spawner's state. It lives in the snapshot state, so it is in hashes, rollback and saves, and hot reload keeps it by name. Reading or writing it is an effect (<code>+Score</code>) like any device; contracts may read it but not write it, and every test starts from the declared values.</p>
+<!-- kiln:skill "resource Score { points:i32 lives:i32 3 }" -->
+
+  <h3>Events</h3>
+  <p><code>event Hit { ... }</code> declares a message type. <code>Hit.emit</code> is an effect (<code>+Hit</code>), and <code>[ on-hit ] each-event</code> calls a reader once per event, in emission order. Events emitted in one tick are read in the next, so the order of systems inside a tick never decides whether a reader sees one. The pending events are state: they are in snapshots, the hash and hot-reload migration. Past its <code>cap</code> an event is dropped and counted. Tests check them with <code>emits Hit { ... }</code>.</p>
+<!-- kiln:skill "on-hit ( h:Hit -- ) +Cmd  h.rock" -->
+
+  <h3>Aggregation queries</h3>
+  <p><code>count sum min max any all first nearest</code> fold over the entities a system would visit: the system's components and <code>where</code> clauses are the filter, its one output (none, a <code>bool</code>, or a number) is the value. Queries need <code>+World</code>, write nothing, and visit slots in ascending order, so ties go to the lowest slot.</p>
+<!-- kiln:skill "system hud" -->
+
+  <h3>Hierarchy</h3>
+  <p>A child follows its parent through plain components: <code>Parent</code> (an <code>Entity</code>), <code>Local</code> (an offset, optionally rotated by the parent's <code>Angle</code>), and the built-in <code>follow-parents</code>, which updates parents before children whatever their slots. A chain deeper than 16, so any cycle, is the runtime fault K208; despawning a parent despawns its children. The links are columns, so snapshots and hashes include them.</p>
+<!-- kiln:skill "swivel-it" -->
+
+  <h3>The escape hatch</h3>
+  <p><code>T@</code> and <code>T!</code> read or write another entity's component. They need <code>+World</code>, raise <code>NoEntity</code>, and every use is a K111 warning.</p>
+<!-- kiln:skill "Hp@" -->
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li>Systems, <code>where</code>, <code>pairs</code>/<code>each-pair</code>, <code>near</code> with <code>wrap</code> and a grid broad phase</li><li>Deterministic slot reuse, spawn ids, <code>empty-world</code> for resets</li><li>Resources (globals)</li><li>Events (<code>event</code>, <code>each-event</code>) and queries (<code>count</code> … <code>nearest</code>)</li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-effects">R2</a>)</h4><ul><li>Adding or removing components on a live entity; record-typed resources</li></ul></div>
+  </div>
+</section>
+
+<section id="contracts">
+  <div class="eyebrow">10 · Reference <span class="badge works">works</span></div>
+  <h2>Contracts and props</h2>
+  <p><code>requires</code> is a predicate over the inputs; <code>ensures</code> is a predicate over the outputs, with the named inputs in scope. A clause is a quotation or a predicate word, and it must be pure (K113). Tests and debug builds (<code>--contracts on</code>) check them and trap with K201; release builds type-check them and never call them, and compute the same state.</p>
+  <p>A <code>prop</code> runs a quotation on inputs generated from the types. With no <code>=&gt;</code>, the contracts are the check. A failure is shrunk and printed with the seed that replays exactly that case.</p>
+<!-- kiln:skill "prop wrap-in-field" -->
+<!-- kiln:skill "noisy ( x:f32" -->
+  <p class="note"><code>where</code> filters on generators are refused on purpose (K100): rejection sampling hides how few cases get through. Constrain with <code>range</code> or a narrower type.</p>
+</section>
+
+<section id="testing">
+  <div class="eyebrow">11 · Reference <span class="badge partly">partly</span></div>
+  <h2>Tests, mutation testing and the guard</h2>
+  <p>All of it runs headless, under Bun, against the same <code>.wasm</code> the browser loads.</p>
+  <h3>test: a stack equation</h3>
+  <p>Given these values, running this quotation leaves those values. Both sides must have the same types and equal values. Tests use the first layer, where <code>n</code> is 0, so test systems by calling them as words.</p>
+<!-- kiln:skill "wrong-type" -->
+  <h3>Beyond the sketch: tests you can't fake</h3>
+  <p>An agent can always go green by weakening its tests. The design didn't plan for that; the implementation has three tools against it.</p>
+  <ul class="plain">
+    <li><b><code>kiln mutate</code></b> changes one token at a time and reruns the tests. A system counts as tested only when a test kills a mutant inside it (K109); a test whose expectation calls the word under test is vacuous (K112).</li>
+    <li><b><code>kiln guard</code></b> refuses an edit that deletes or changes an existing test, prop, contract or golden hash.</li>
+    <li><b><code>kiln grade</code></b> scores a file on a held-out suite the agent never sees, plus a critic that looks for non-finite values, frozen state and nondeterminism.</li>
+  </ul>
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li><code>test</code>, <code>prop</code> with shrinking and replayable seeds</li><li><code>kiln mutate</code>, <code>guard</code>, <code>grade</code></li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-testing">R3</a>)</h4><ul><li><code>replay</code> and <code>snapshot</code> blocks; <code>with</code>, <code>emits</code> and <code>_</code> in tests</li><li>Scripted input in tests; <code>stream random</code> pads in props</li></ul></div>
+  </div>
+</section>
+
+<section id="graphics">
+  <div class="eyebrow">12 · Reference <span class="badge partly">partly</span></div>
+  <h2>Graphics</h2>
+  <p>WebAssembly can't touch graphics. It has no access to WebGPU, WebGL, the canvas or the DOM. It can only call functions that JavaScript passes in as imports, and read and write its own memory. What matters is how often a frame crosses that boundary.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Approach</th><th>How it works</th><th>Cost per frame</th></tr></thead>
+    <tbody>
+      <tr><td>Call per command</td><td>WebAssembly imports <code>gl_drawArrays</code> and similar, and calls them one at a time. Emscripten and Rust's <code>web-sys</code> work this way.</td><td>One boundary crossing per GPU call</td></tr>
+      <tr><td><b>Draw list</b> (Kiln)</td><td>Draw systems write plain numbers into WebAssembly memory. TypeScript reads that memory in place and issues a few WebGPU (or WebGL2) calls.</td><td>Two calls into WebAssembly, then one upload and one draw call per kind</td></tr>
+    </tbody>
+  </table></div>
+  <p>Drawing is a separate export that needs <code>+Screen</code>. <code>tick</code> never needs it, so the type checker proves the simulation can't draw, and headless runs never call <code>draw</code>. A <code>draw-list</code> port appends its flattened inputs, 4 bytes each, at a cursor that starts over on every export call.</p>
+<!-- kiln:skill "Screen { cube" -->
+  <p>The <a href="kiln-cubes.html">cubes demo</a> reads those records with a typed-array view, no copy, and draws them with WebGPU, or WebGL2 where WebGPU is missing. The UI's rect and glyph records go in the same pass.</p>
+  <h3>Particles</h3>
+  <p>Particles are presentation, like sound. An <code>fx-list</code> port writes "a burst here, this tick" to a list outside the state; the page keeps each burst for its life and the vertex shader places every particle from a hash of the burst's seed and its age. Nothing about a particle is stored, so the sim, its snapshots and its hash are the same with particles on or off, and a replay throws the same sparks.</p>
+<!-- kiln:skill "dust-size" -->
+  <h3>Rules for the boundary</h3>
+  <ul class="plain">
+    <li><b>Fixed memory size.</b> Growing WebAssembly memory makes every JavaScript view of it stop working. Kiln reserves its memory up front (min = max), which is also a determinism rule. <code>const MAX-ENTITIES</code> sets how much.</li>
+    <li><b>No GPU state in Kiln.</b> Pipelines, buffers and textures belong to the renderer. Kiln only describes what to draw.</li>
+  </ul>
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li><code>draw-list</code> ports, one flat record per call</li><li>WebGPU and WebGL2 renderers in the demo pages</li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-graphics">R4</a>)</h4><ul><li>Per-kind runs with a header; <code>asset</code>, <code>interpolated</code></li><li>A <code>record</code> Screen handler for draw-list tests; pixel snapshots</li></ul></div>
+  </div>
+</section>
+
+<section id="input">
+  <div class="eyebrow">13 · Reference <span class="badge partly">partly</span></div>
+  <h2>Input</h2>
+  <p>Input works like graphics in the opposite direction. The browser delivers events to JavaScript, never to WebAssembly. Events can arrive at any moment, even between ticks; if the simulation read them directly, the same key presses could produce different games. So the host writes one fixed-size record per tick, and that record is the only input the simulation sees. A list of those records is a replay, a multiplayer packet and an AI agent's move, all in the same format.</p>
+  <h3>Declare actions, not keys</h3>
+<!-- kiln:skill "input Pad { brake:held" -->
+  <div class="tbl"><table>
+    <thead><tr><th>Kind</th><th>Generated port</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>held</code></td><td><code>brake? ( -- bool )</code></td><td>Down when the tick runs</td></tr>
+      <tr><td><code>pressed</code></td><td><code>burst-pressed? ( -- bool )</code></td><td>Went down since the last tick</td></tr>
+      <tr><td><code>released</code></td><td><code>fire-released? ( -- bool )</code></td><td>Went up since the last tick (its own action kind: <code>fire:released</code>)</td></tr>
+      <tr><td><code>axis</code></td><td><code>wind ( -- f32 )</code></td><td>-1.0 to 1.0; NaN becomes 0</td></tr>
+      <tr><td><code>point</code></td><td><code>aim ( -- v2 )</code></td><td>A position the host already converted</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note">The record is a u32 of held bits, a u32 of edge bits, then one f32 per axis and two per point. Words still declare <code>+Pad</code>; no layer entry is needed.</p>
+  <h3>Agents play through input</h3>
+  <p>An AI agent plays the way a person does: by writing input records. The MCP server's <code>kiln_step</code> takes them keyed by action, <code>{ "thrust": true, "turn": 0.5 }</code>, steps headless, and returns the columns asked for (<a href="#host">Host and agent tools</a>).</p>
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li><code>input</code> with all five kinds; ports never pass NaN</li><li>Each demo page has its own small collector</li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-input">R5</a>)</h4><ul><li>Generated bindings and collector (<code>createInput</code>), latching rules as a library</li><li>Pad handlers (<code>scripted replay random</code>), <code>players N</code>, typing text</li></ul></div>
+  </div>
+</section>
+
+<section id="ui">
+  <div class="eyebrow">14 · Reference <span class="badge partly">partly</span></div>
+  <h2>UI</h2>
+  <p>Kiln does UI the way Godot does. The engine draws every button, label and panel itself, in the same canvas as the game. Layout and hit tests run inside WebAssembly from font metrics baked at build time; the browser never lays out or measures anything.</p>
+  <ul class="plain">
+    <li><b>The same everywhere.</b> No browser computes the layout, so it can't differ between Chrome and Safari, or between a browser and a headless run.</li>
+    <li><b>Deterministic.</b> Clicks are hit-tested in WebAssembly against last tick's boxes, from the pointer in the input record. A replay reproduces every click.</li>
+    <li><b>Readable by agents.</b> <code>kiln_ui</code> returns the laid-out tree with text, rectangles, bar values and the focus, so an agent finds a button without looking at pixels.</li>
+    <li><b>Readable by screen readers.</b> <code>runtime/ui-a11y.ts</code> mirrors the tree into hidden DOM elements with ARIA roles, and mirrors the focus through <code>aria-activedescendant</code>. It rebuilds only when the tree's structure hash changes.</li>
+  </ul>
+<!-- kiln:skill "ui hud" -->
+  <p>Focus is deterministic and lives in wasm. The input record carries <code>ui-up ui-down ui-left ui-right ui-accept</code> as pressed actions. A move goes to the nearest focusable box in that direction, measured on last tick's rects, as Godot's default focus neighbours do. Ties go to tree order and nothing wraps. <code>ui-accept</code> fires the focused button on that tick, as a click does. The focused id is part of the UI state, so snapshots, replays and hot reload keep it. When the focused box isn't built, the focus moves to the nearest one that is. <a href="kiln-ui.html">The UI demo</a> runs this menu by keyboard, gamepad and mouse:</p>
+<!-- kiln:skill "ui options" -->
+  <p>A state on a selector that isn't a button is rejected. Only buttons have states:</p>
+<!-- kiln:skill "label:focus" -->
+  <p><code>kiln check f.kiln --ui</code> runs the program headless at sample viewports and reports K205 (text or a child bigger than its box) and K206 (a box outside the viewport). It is a host pass rather than a debug-build trap. A layout bug shouldn't end the run that found it, and the same pass works on release builds.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Godot</th><th>Kiln today</th><th>Note</th></tr></thead>
+    <tbody>
+      <tr><td><code>Control</code> node</td><td>a box built by a <code>ui</code> word</td><td>Immediate mode: rebuilt every tick from game state</td></tr>
+      <tr><td><code>VBoxContainer</code> <code>HBoxContainer</code></td><td><code>[ … ] vbox</code> <code>[ … ] hbox</code></td><td>Children are the boxes the quotation builds</td></tr>
+      <tr><td><code>PanelContainer</code></td><td><code>[ … ] panel</code></td><td>A vbox drawn with the theme's panel style</td></tr>
+      <tr><td><code>GridContainer</code></td><td><code>3 [ … ] grid</code></td><td>Uniform cells (Godot sizes each column)</td></tr>
+      <tr><td><code>MarginContainer</code> <code>CenterContainer</code></td><td><code>[ … ] margin</code> <code>[ … ] center</code></td><td>Margin from the theme's <code>pad</code>; center keeps children's size</td></tr>
+      <tr><td>Size flags</td><td><code>fill</code> <code>expand</code></td><td>On the box just built; <code>fill</code> on a root takes the viewport</td></tr>
+      <tr><td><code>ProgressBar</code></td><td><code>0.4 bar</code></td><td>Fraction 0..1; track <code>bg</code>, fill <code>fg</code>, <code>size w h</code></td></tr>
+      <tr><td>Focus neighbours</td><td><code>ui-up</code> … <code>ui-accept</code></td><td>Nearest focusable box by geometry; no wrap</td></tr>
+      <tr><td><code>disabled</code></td><td><code>"Load" saved? button-if</code></td><td>Drawn <code>:disabled</code>, never fires, not focusable</td></tr>
+      <tr><td>Anchors and presets</td><td><code>top-left 16.0 place</code></td><td>Only root boxes are anchored</td></tr>
+      <tr><td><code>Theme</code>, <code>StyleBox</code></td><td><code>theme</code>: <code>bg fg border radius pad gap font size</code></td><td>Plus <code>button:hover :focus :pressed :disabled</code>; one theme per module</td></tr>
+      <tr><td>Type variations</td><td><code>heading is label font big</code></td><td>Generates the word <code>heading</code></td></tr>
+      <tr><td>Signals (<code>pressed</code>)</td><td><code>button ( Text -- bool )</code></td><td>True on the tick after the click</td></tr>
+    </tbody>
+  </table></div>
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li><code>font theme vbox hbox panel grid margin center label number button button-if bar fill expand place</code></li><li>SDF text, <code>border</code>, states, variations, hover, two-tick clicks, focus and keyboard/gamepad navigation</li><li><code>kiln_ui</code>, the ARIA mirror, <code>kiln check --ui</code> (K205/K206)</li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-ui">R6</a>)</h4><ul><li><code>image clip</code>, per-column grid widths, a <code>focus</code> word</li><li><code>Ui.free?</code>, text input, kerning, UI in Kiln tests</li></ul></div>
+  </div>
+</section>
+
+<section id="scenes">
+  <div class="eyebrow">15 · Reference <span class="badge works">works</span></div>
+  <h2>Scenes</h2>
+  <p>Not in the original sketch. <code>scene Name tick word [ draw word ] ;</code> generates an enum, a <code>Scene</code> device and the <code>tick</code>/<code>draw</code> words. <code>Scene.go</code> takes effect at the end of the tick, and the current scene is in the snapshot, so it survives hot reload and rewind.</p>
+<!-- kiln:skill "scene Title" -->
+</section>
+
+<section id="host">
+  <div class="eyebrow">16 · Reference <span class="badge partly">partly</span></div>
+  <h2>The TypeScript host and agent tools</h2>
+  <p><code>export</code> marks the <code>( World -- World )</code> words the host can call. The wasm signature is <code>(n, ...arg ports)</code>: the entity count, then one parameter per <code>arg</code> port the word needs. <code>kiln build</code> prints the memory layout, and host code reads columns by name from it (<code>compile().memory</code>), never from fixed addresses.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Piece</th><th>Where</th><th>What</th></tr></thead>
+    <tbody>
+      <tr><td>Host helpers</td><td><code>src/host.ts</code></td><td><code>load snapshot restore hash save</code>; a snapshot restores into any build with the same layout, else K203</td></tr>
+      <tr><td>Hot reload</td><td><code>bun run dev</code>, <code>kiln_reload</code></td><td>Swap in new code; columns and state carry over by name</td></tr>
+      <tr><td>MCP server</td><td><code>bun run mcp</code></td><td><code>kiln_load kiln_step kiln_state kiln_ui kiln_snapshot kiln_restore kiln_critic kiln_swarm</code> and more</td></tr>
+      <tr><td>Debugger</td><td><code>kiln_debug_*</code>, <a href="kiln-debugger.html">page</a></td><td>Every tick reachable exactly: rewind, diff, history, watch, bisect "first tick where <code>Pos.y &lt; 0</code>"</td></tr>
+    </tbody>
+  </table></div>
+  <div class="split">
+    <div class="yes"><h4>Works</h4><ul><li>Exports, the layout, snapshots, hot reload, MCP, debugger</li></ul></div>
+    <div class="no"><h4>Not yet (<a href="#rm-host">R8</a>)</h4><ul><li>Generated <code>.d.ts</code> and typed column views; <code>export Pos</code>, <code>export layer</code></li><li><code>sim.step</code> in the browser API (the MCP tool does it headless)</li></ul></div>
+  </div>
+</section>
+
+<section id="game">
+  <div class="eyebrow">17 · Example <span class="badge works">works</span></div>
+  <h2>The full asteroid-field game</h2>
+  <p>A ship you steer and fire, rocks that drift, wrap and split, scoring, death and respawn, seeded randomness, a lifecycle with spawns and despawns, pair systems that emit <code>Hit</code> and <code>Crash</code> events, resources for the score, a <code>count</code> query for the rock cap, and sounds. This is the real file, compiled with its tests; <a href="kiln-asteroids.html">play it here</a>.</p>
+<!-- kiln:file examples/asteroids/asteroids.kiln -->
+</section>
+
+<section id="trace">
+  <div class="eyebrow">18 · Compiler trace <span class="badge partly">partly</span></div>
+  <h2>Step through what the checker sees</h2>
+  <p>A model is bad at holding an implicit stack in its head, so the compiler holds it instead: every error carries <code>stack</code>, the types at the failing token. The steps below were produced by the real checker at build time, on <code>move</code> from the skill files; the broken version swaps its first two tokens, and its error is the compiler's own output. At run time, <code>kiln run --trace</code> prints every word call of a test or an export with its input and output values, one JSON line each.</p>
+<!-- kiln:trace -->
+  <div class="tracer" id="tracer">
+    <div class="tracer-top">
+      <div class="tabs" role="group" aria-label="Example">
+        <button id="tab-ok" aria-pressed="true">move</button>
+        <button id="tab-bad" aria-pressed="false">move (broken)</button>
+      </div>
+      <div class="tabs">
+        <button id="back" aria-label="Previous token">← Back</button>
+        <button id="next" aria-label="Next token">Step →</button>
+        <button id="reset">Reset</button>
+      </div>
+    </div>
+    <div class="toks" id="toks"></div>
+    <div class="eyebrow" style="margin-bottom:8px">Stack · bottom → top</div>
+    <div class="stackrow" id="stack"></div>
+    <div class="meta" id="meta"></div>
+    <div class="verdict" id="verdict" aria-live="polite"></div>
+  </div>
+</section>
+
+<section id="errors">
+  <div class="eyebrow">19 · For the agent <span class="badge works">works</span></div>
+  <h2>Rules and errors</h2>
+  <p>The rules ship in the skill file (K003, a 16-token body limit in the original design, was dropped: it was never enforced and real Kiln code exceeds it). This table is <code>skill/errors.md</code>'s, including which rules the compiler enforces today.</p>
+<!-- kiln:table "Rule" -->
+
+  <h3>Error codes</h3>
+  <p>Every error is one JSON object on its own line, with the word, the token, the stack at that token and a suggested fix. This table lists every code the compiler sources define (<code>CODES</code> in <code>src/compile.ts</code>, plus the codes raised by <code>kiln mutate</code>, contracts and the host), with the cause and fix from <code>skill/errors.md</code>. The build fails if the two disagree.</p>
+<!-- kiln:errors -->
+<!-- kiln:error-json "fall ( y:f32 -- f32 )  y Time.dt" -->
+  <p class="note">Codes from the design that don't exist yet (K107, K202) are in <a href="#rm-tooling">R9</a>.</p>
+</section>
+
+<section id="grammar">
+  <div class="eyebrow">20 · Reference <span class="badge works">works</span></div>
+  <h2>Grammar</h2>
+  <p>The surface syntax the parser (<code>src/parse.ts</code>) accepts today. Type checking narrows it further.</p>
+<pre><code>file       = { item } ;
+item       = use | const | record | enum | error | component | device | input | font | theme | scene
+           | handler | extern | layer | word | uiword | system | pairs | export | test | prop | resource | data ;
+
+use        = "use" ( string | "std." name ) ;                 (* string: a .kiln path relative to this file *)
+const      = "const" NAME literal ;
+word       = [ "private" ] ":" name sig { contract } body ";" ;   (* also private record / enum / const *)
+uiword     = "ui" name sig body ";" ;                        (* string literals allowed only here *)
+system     = "system" name sig { contract } [ filters ] { contract } body ";" ;
+pairs      = "pairs" name pairsig { contract } [ filters ] { contract } body ";" ;
+sig        = "(" { input } "--" { type } ")" { "+" Type } { "!" Type } ;
+pairsig    = "(" { input } "&amp;" { input } "--" { type } [ "&amp;" { type } ] ")" { "+" Type } { "!" Type } ;
+input      = name ":" type | type ;
+contract   = ( "requires" | "ensures" ) ( name | quotation ) ;
+filters    = { "near" num [ "wrap" num { num } ] | "where" { [ "first" | "second" ] ( "with" | "without" ) Type } } ;
+num        = float | NAME ;                                  (* a literal, or a const declared above *)
+body       = { token } ;
+token      = literal | name | Type | port | field | quotation | arms | ":>" name ;
+quotation  = "[" { token } "]" ;
+arms       = "{" { Type quotation } "}" ;                    (* before match *)
+
+record     = "record" Type "{" { name ":" type } "}" ;
+enum       = "enum" Type "{" variant { "|" variant } "}" ;
+variant    = Type [ "{" { name ":" type } "}" ] ;
+error      = "error" Type ;
+component  = "component" Type ( type | "{" { name ":" type } "}" ) ;
+resource   = "resource" Type ( type [ literal ] | "{" { name ":" type [ literal ] } "}" ) ;
+device     = "device" Type "{" { name sig } "}" ;
+input      = "input" Type "{" { name ":" ( "held" | "pressed" | "released" | "axis" | "point" ) } "}" ;
+handler    = "handler" name "for" Type [ "(" { input } ")" ] { "state" name type literal | word } ";" ;
+extern     = "extern" "handler" name "for" Type ;
+layer      = "layer" Type { Type { literal } name } ";" ;
+export     = "export" { name [ "with" Type ] } ;
+scene      = "scene" Type "tick" name [ "draw" name ] ";" ;
+data       = "data" name type "[]" ( "{" { literal | Type | string } "}" | string | "tiled" string string ) ;
+type       = Type | type "[" int "]" ;                         (* T[N]: a fixed-capacity array, written without spaces *)
+font       = "font" name string int ;
+theme      = "theme" Type { selector { property { literal | name } } } ";" ;
+selector   = ( "panel" | "vbox" | "hbox" | "label" | "number" | "button" ) [ ":hover" ] ;
+
+test       = "test" name "{" { token } "}" quotation "=&gt;" "{" { token } "}" ";" ;
+prop       = "prop" name "given" { name ":" type [ "range" literal literal ] }
+             "{" { token } "}" quotation [ "=&gt;" "{" { token } "}" ] [ "runs" int ] ";" ;</code></pre>
+</section>
+
+<section>
+  <div class="eyebrow">Toolchain <span class="badge works">works</span></div>
+  <h2>From source to the browser and back to CI</h2>
+  <div class="pipe" aria-label="Compiler pipeline">
+    <span>.kiln</span><i>→</i><span>parse</span><i>→</i><span>check and emit, one walk</span><i>→</i><span>resolve layers</span><i>→</i><span class="out">.wasm + layout</span>
+  </div>
+  <p>The compiler is written in TypeScript on Bun and writes WebAssembly bytes directly, with no dependencies. Each token is type-checked and emitted in the same step, so the checker and the emitter can't disagree. WebAssembly is itself a stack machine, so Kiln maps onto it almost one to one.</p>
+  <p>The same <code>.wasm</code> runs under Bun in CI and in the browser. The physics demo checks that Chromium, Firefox and WebKit compute identical state hashes.</p>
+</section>
+
+<div class="part roadmap-part" id="roadmap"><div class="eyebrow">Part 3</div><h2>Roadmap: designed, not built</h2>
+  <p>Everything from here on is design. None of it compiles today, and every code block is marked as such; <code>kiln/test/guide.test.ts</code> fails if a roadmap block appears before this point. When a feature lands, it moves to Part 2 with a compiled example from the skill files.</p>
+</div>
+
+<section id="rm-combinators" class="roadmap">
+  <div class="eyebrow">R1 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Combinators and quotation values</h2>
+  <p><code>call dip keep bi tri bi* bi@ v2.bi</code>, stored quotations and quotation types on inline words now work (<a href="#combinators">6</a>). Loops landed too: <code>times</code> and <code>while max N</code>. Still to come: quotations with effects in their type, <code>[ -- ] +Rng !PoolFull</code>, so a word could state what the quotations it runs may do.</p>
+<pre class="roadmap"><code data-k data-roadmap>: spawn-all ( n:i32 q:[ -- ] +Cmd !PoolFull -- ) +Cmd !PoolFull  n [ drop q call ] times ;</code></pre>
+</section>
+
+<section id="rm-effects" class="roadmap">
+  <div class="eyebrow">R2 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Effects, handlers and the lifecycle</h2>
+  <ul class="plain">
+    <li><b>Handler hooks</b>: <code>on-tick</code>, so a handler can count frames.</li>
+    <li><b>Host handlers</b> written in TypeScript and typed by a generated <code>.d.ts</code>: <code>keyboard</code>, <code>replay</code>, <code>record</code> (for tests to read), <code>webgpu</code>. <code>entropy</code> seeds that are logged so any session can be replayed.</li>
+    <li><b>Layer extension</b>, the way <code>Layer.merge</code> works.</li>
+    <li><b>A debug-only <code>Log</code> device</b>, stripped from release builds.</li>
+    <li><b>Lifecycle</b>: adding and removing components on a live entity.</li>
+  </ul>
+<pre class="roadmap"><code data-k data-roadmap>device Log { f32 ( f32 -- ) }        # debug builds only
+
+handler fixed for Time ( step:f32 )
+  state n i32 0
+  : dt ( -- f32 )  step ;
+  : frame ( -- i32 )  n ;
+  on-tick [ n 1 i+ set-n ]
+;
+extern handler keyboard for Pad
+extern handler replay   for Pad ( path:str )
+
+layer Browser  Time 1/60 fixed  Rng entropy seeded  Pad keyboard  Cmd world  Screen webgpu ;
+layer Replay   Headless  Pad "runs/orbit.pad" replay ;
+
+[ empty-world [ tick ] 600 times ] Headless provide</code></pre>
+</section>
+
+<section id="rm-testing" class="roadmap">
+  <div class="eyebrow">R3 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Replays and test clauses</h2>
+  <p><code>with</code> overrides a layer for one test, <code>emits</code> checks what a recording handler captured, and <code>_</code> matches anything. A <code>replay</code> feeds recorded input through the full tick and compares the state hash; <code>every 60</code> also checks intermediate hashes, so a mismatch points at the second it started. Running one replay in Bun, wasmtime and the browser is the determinism check. (Today the MCP server's <code>kiln_replay</code> and the debugger cover much of this from TypeScript.)</p>
+<pre class="roadmap"><code data-k data-roadmap>test pool-full-is-swallowed
+  { }  [ try-spawn ]  =>  { }
+  with Headless  Cmd full record ;
+
+test spawns-every-two-seconds
+  { empty-world }  [ [ tick ] 240 times ]  =>  { _ }
+  emits Cmd { spawn-rock _ _ _  spawn-rock _ _ _ }
+  with Headless ;
+
+prop never-soft-locks
+  given pad:Pad stream random 3600
+  { start-world } [ [ tick ] 3600 times ]
+  with Headless  runs 200 ;
+
+replay orbit
+  from "runs/orbit.pad"  3600 ticks
+  hash 0x9c1e44a0  every 60
+  with Replay ;</code></pre>
+</section>
+
+<section id="rm-graphics" class="roadmap">
+  <div class="eyebrow">R4 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Graphics: kinds, assets, interpolation</h2>
+  <p>The designed draw list groups records by kind behind a header, so each run uploads as one instance buffer. Textures and sounds are loaded by TypeScript; each <code>asset</code> compiles to a <code>u32</code> handle. A component marked <code>interpolated</code> keeps last tick's column, and the compiler writes both values into the record so the shader can blend between ticks at 120 or 144 Hz. Draw code never mentions the previous value.</p>
+  <div class="mem" role="img" aria-label="Designed draw list layout: a header with counts, then runs of circle, line, sprite and number records">
+    <div class="mem-row">
+      <div class="mem-cell hdr"><b>header</b><span>counts · 16 B</span></div>
+      <div class="mem-cell"><b>circles</b><span>24 B each</span></div>
+      <div class="mem-cell"><b>lines</b><span>36 B each</span></div>
+      <div class="mem-cell"><b>sprites</b><span>32 B each</span></div>
+      <div class="mem-cell"><b>numbers</b><span>20 B each</span></div>
+    </div>
+    <div class="mem-flow">
+      <span>Kiln <code>draw</code> writes</span><i>→</i><span>TypeScript reads with a <code>Float32Array</code> view, no copy</span><i>→</i><span class="out">one <code>writeBuffer</code> and one instanced draw per run</span>
+    </div>
+  </div>
+<pre class="roadmap"><code data-k data-roadmap>asset rock-tex "art/rock.png"
+component Pos v2 interpolated
+
+device Screen {
+  circle ( Pos f32 -- )
+  sprite ( Pos f32 Asset -- )      # position, rotation, texture
+  number ( Pos f32 f32 -- )        # position, size, value
+  tint   ( u32 -- )                # 0xRRGGBBAA for the calls that follow
+}
+system draw-rock ( p:Pos r:Rock -- ) +Screen
+  0x9aa1a8ff Screen.tint  p 0.0 rock-tex Screen.sprite ;
+
+test rock-draws-circle
+  { 10.0 20.0 Pos  8.0 Rock }  [ draw-rock ]  =>  { }
+  emits Screen { circle 10.0 20.0 Pos 8.0 }  with Headless  Screen record ;
+
+snapshot field-at-ten-seconds
+  from "runs/orbit.pad"  600 ticks
+  image "snapshots/field-600.png"  tolerance 0.002
+  with Replay  Screen lavapipe ;</code></pre>
+  <p>Planned modes: headless (no <code>draw</code>), draw-list tests with a <code>record</code> handler, pixel tests on a software GPU (lavapipe, SwiftShader), and play. Simulation and renderer could also move to a Web Worker with an <code>OffscreenCanvas</code>.</p>
+</section>
+
+<section id="rm-input" class="roadmap">
+  <div class="eyebrow">R5 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Input: bindings, handlers, players</h2>
+  <p>Which key means "thrust" is a player setting, not game logic. The plan is a generated <code>Pad</code> type and a collector, so a misspelled action is a TypeScript error:</p>
+<pre class="roadmap"><code>const bindings: Bindings&lt;Pad&gt; = {
+  thrust: ["KeyW", "ArrowUp", "pad:A", "touch:right-half"],
+  fire:   ["Space", "pad:RT", "pointer:primary"],
+  turn:   { neg: ["KeyA", "ArrowLeft"], pos: ["KeyD", "ArrowRight"], axis: "pad:leftX" },
+}
+const input = createInput(bindings, canvas, { toWorld: renderer.screenToWorld })</code></pre>
+  <ul class="plain">
+    <li><b>Latching rules.</b> Short taps are never lost; one record per tick; edges clear after use; catch-up ticks don't repeat edges; focus loss releases everything.</li>
+    <li><b>Pad handlers.</b> <code>keyboard gamepad touch browser</code> for play, <code>idle</code> for soak tests, <code>scripted</code> for unit tests, <code>replay</code>, <code>random</code> for fuzzing, <code>agent</code>.</li>
+    <li><b>Multiplayer.</b> <code>input Pad players 4</code>: one record per player per tick, ports take a player number. Fixed-size records make GGRS-style rollback a matter of sending these bytes.</li>
+    <li><b>Typing text</b> through a hidden DOM input, as Godot's web export does, so phone keyboards and IME work.</li>
+  </ul>
+<pre class="roadmap"><code data-k data-roadmap>test turn-then-thrust
+  { start-world }  [ [ tick ] 90 times ]  =>  { _ }
+  with Headless  Pad { 0..30 turn 1.0   30..90 thrust } scripted ;</code></pre>
+</section>
+
+<section id="rm-ui" class="roadmap">
+  <div class="eyebrow">R6 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>UI: images, clipping, tests</h2>
+  <p>Containers, size flags, bars, borders, button states, variations, focus navigation, the ARIA mirror and the K205/K206 checks are built (<a href="#ui">UI</a>). What remains:</p>
+  <ul class="plain">
+    <li><b>Widgets</b>: <code>image clip</code>, text input, per-column grid widths, a <code>focus</code> word to set the focus from code, focus on boxes other than buttons.</li>
+    <li><b>Input</b>: <code>Ui.free?</code>, so game systems ignore clicks the UI took.</li>
+    <li><b>Headless UI tests in Kiln</b> with a <code>viewport</code> and a scripted pointer or focus keys (today these tests are written in TypeScript).</li>
+    <li><b>Text</b>: kerning, and shaping through HarfBuzz for scripts that need it.</li>
+  </ul>
+<pre class="roadmap"><code data-k data-roadmap>ui pause-menu ( -- ) +Ui +Cmd
+  [ "Paused" heading
+    "Resume" button [ Cmd.resume ] when ] panel
+  center 0.0 place ;
+
+test resume-button-unpauses
+  { paused-world }  [ [ tick ] 2 times ]  =>  { _ }
+  emits Cmd { resume }
+  with Headless  viewport 1280 720
+       Pad { 0 ui-down   1 ui-accept } scripted ;</code></pre>
+</section>
+
+<section id="rm-audio" class="roadmap">
+  <div class="eyebrow">R7 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Audio</h2>
+  <p>Audio would work like graphics. WebAssembly can't play sound; only the Web Audio API can. So the simulation describes sounds as data, an audio list in wasm memory written each tick, and a thin TypeScript layer plays them.</p>
+  <div class="mem" aria-label="Audio flow">
+    <div class="mem-flow">
+      <span>Kiln systems call <code>+Audio</code> ports</span><i>→</i><span>audio list in wasm memory, one run per tick</span><i>→</i><span>TypeScript merges, schedules and pans</span><i>→</i><span class="out">Web Audio graph and buses</span>
+    </div>
+  </div>
+  <ul class="plain">
+    <li><b>One-shots</b> (<code>play</code>) are events: a bounce, an explosion. Each record carries its tick.</li>
+    <li><b>Voices</b> (<code>voice</code>) are state keyed by entity: an engine hum, wind. The simulation re-declares every live voice each tick and the host starts, updates and stops them: the immediate-mode idea of the UI, applied to sound.</li>
+    <li><b>The host</b> unlocks the <code>AudioContext</code> on the first input, schedules each one-shot at its tick's time plus ~50 ms lookahead, merges five hundred identical bounces into one louder one, pans with a <code>PannerNode</code>, and owns the buses.</li>
+    <li><b>Determinism.</b> Sounds come out of the simulation, so a replay plays the same sounds. The audio list stays out of the state hash, like the draw list. Positioned events also give captions such as "[bounce, left]" for free.</li>
+    <li><b>Later:</b> synthesis in an <code>AudioWorklet</code> with a second small Kiln module, after Uxntal's audio device. It needs <code>SharedArrayBuffer</code> and so COOP/COEP headers, which many game portals don't send.</li>
+  </ul>
+<pre class="roadmap"><code data-k data-roadmap>asset bounce "sfx/bounce.ogg"
+asset hum    "sfx/engine-hum.ogg"
+
+device Audio {
+  play  ( Asset Pos f32 f32 -- )            # sound, position, volume, pitch
+  voice ( Entity Asset Pos f32 f32 -- )     # continuous; stops when no longer declared
+  music ( Asset f32 -- )
+}
+system bounce-sound ( p:Pos v:Vel -- ) +Audio
+  p.y 0.0 f=  v.y 2.0 f>  and
+  [ bounce p  v.y 0.05 f* 1.0 fmin  1.0  Audio.play ] when ;
+
+test hard-landing-plays-bounce
+  { 0.1 0.0 0.0 Pos  0.0 -8.0 0.0 Vel }  [ fall bounce-sound ]  =>  { _ _ }
+  emits Audio { play bounce _ _ _ 0.4 1.0 }  with Headless ;</code></pre>
+</section>
+
+<section id="rm-host" class="roadmap">
+  <div class="eyebrow">R8 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>A generated, typed host API</h2>
+  <p>The plan is for the compiler to write a typed loader next to the <code>.wasm</code>: component columns as typed-array views, layers selectable at load, extern handlers typed, and an Effect.ts shell that runs once per frame while per-entity work stays inside wasm.</p>
+<pre class="roadmap"><code data-k data-roadmap>export Pos Vel Rock Ship
+export layer Headless Browser</code></pre>
+<pre class="roadmap"><code>export interface AsteroidsSim {
+  tick(): void; draw(): void; hash(): number;
+  readonly pos: { x: Float32Array; y: Float32Array };
+  step(o: { inputs: Pad[]; ticks: number; query: string[] }): { hash: number; rows: object[] };
+  ui(): { id: string; role: string; text: string; rect: number[] }[];
+}
+export function load(wasm: BufferSource | URL, opts: { layer: "Headless" | "Browser" }): Promise&lt;AsteroidsSim&gt;;</code></pre>
+</section>
+
+<section id="rm-tooling" class="roadmap">
+  <div class="eyebrow">R9 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Rules, codes and tooling</h2>
+  <div class="tbl"><table>
+    <thead><tr><th>Code / tool</th><th>Planned meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>K107</code> nondeterministic-handler</td><td>Rule K005: a simulation layer uses a handler marked nondeterministic</td></tr>
+      <tr><td><code>K202</code> hash-diverged</td><td>A replay's state hash differs; includes the first tick it diverged on</td></tr>
+      <tr><td>Formatter in <code>check</code></td><td>Rule K004 enforced by the compiler itself; today <code>kiln fmt --check</code> reports it and <code>kiln fmt</code> writes the canonical layout</td></tr>
+      <tr><td><code>kiln check --trace</code></td><td>The stack type after every token of any word (the <a href="#trace">tracer</a> above shows the idea); <code>kiln run --trace</code> already traces word calls with values</td></tr>
+      <tr><td>Hash ids</td><td>Content-addressed definitions (<code>move#a41c</code>) in compiler output and agent edits</td></tr>
+      <tr><td>NaN canonicalization</td><td>Rule K006 everywhere, not only at input ports</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="rm-list" class="roadmap">
+  <div class="eyebrow">R10 · Roadmap <span class="badge roadmap">roadmap</span></div>
+  <h2>Everything not built yet</h2>
+  <p>Generated from <code>SKILL.md</code>'s "Not implemented yet" section, which agents are told not to write.</p>
+<!-- kiln:notyet -->
+</section>
+
+<footer>Kiln is a working name. Its syntax draws on Kitten, Factor, Uxntal, Blood, Fire and Effect.ts. This page is generated: edit <code>docs/kiln-guide.template.html</code>, then run <code>bun run guide</code> in <code>kiln/</code>.</footer>
+</div>
+
+<script>
+// --- syntax highlighting ---
+(function () {
+  const KW = new Set([":", ";", ":>", "system", "pairs", "component", "record", "enum", "error", "device", "handler", "extern", "for", "state", "on-tick", "layer", "test", "prop", "replay", "snapshot", "given", "range", "runs", "from", "ticks", "hash", "every", "image", "tolerance", "requires", "ensures", "where", "with", "without", "first", "second", "near", "asset", "interpolated", "input", "players", "ui", "theme", "font", "is", "place", "viewport", "emits", "provide", "catch", "fail", "match", "const", "use", "export", "private", "scene", "=>", "if", "when", "unless", "each", "each-pair", "each-event", "event", "cap", "times", "&", "|"]);
+  const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const re = /(#[^\n]*)|("[^"]*")|(\+[A-Z]\w*)|(![A-Z]\w*)|(\([^()\n]*--[^()\n]*\))|(\[|\]|\{|\})|(0x[0-9a-f]+|-?\d+(?:\.\d+)?(?:\/\d+)?u?(?![\w-]))|([^\s\[\]{}()"#]+)|(\s+)/g;
+  document.querySelectorAll("code[data-k]").forEach(el => {
+    const src = el.textContent; let out = "";
+    src.replace(re, (m, com, str, need, fail, sig, q, num, word, ws) => {
+      if (com) out += `<span class="k-com">${esc(com)}</span>`;
+      else if (str) out += `<span class="k-str">${esc(str)}</span>`;
+      else if (need) out += `<span class="k-need">${esc(need)}</span>`;
+      else if (fail) out += `<span class="k-fail">${esc(fail)}</span>`;
+      else if (sig) out += `<span class="k-sig">${esc(sig)}</span>`;
+      else if (q) out += `<span class="k-q">${esc(q)}</span>`;
+      else if (num) out += `<span class="k-num">${esc(num)}</span>`;
+      else if (word) out += KW.has(word) ? `<span class="k-kw">${esc(word)}</span>` : esc(word);
+      else out += esc(ws || m);
+      return m;
+    });
+    el.innerHTML = out;
+  });
+})();
+
+// --- stack tracer: steps recorded from the real checker by kiln/scripts/build-guide.ts ---
+(function () {
+  const T = JSON.parse(document.getElementById("trace-data").textContent);
+  const programs = { ok: T.ok, bad: T.bad };
+  const inputs = (T.ok.sig.match(/\(([^)]*)--/) || [, ""])[1].trim();
+  let prog = "ok", i = -1;
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  function render() {
+    const P = programs[prog];
+    $("toks").innerHTML = P.toks.map((t, k) =>
+      `<button class="tok ${k < i ? "done" : ""} ${k === i ? "cur" : ""}" data-k="${k}" aria-label="Go to token ${k + 1}: ${esc(t)}">${esc(t)}</button>`).join("");
+    const st = i < 0 ? [] : P.stacks[i];
+    $("stack").innerHTML = st.length
+      ? st.map((s, k) => `<div class="cell ${k === st.length - 1 ? "top" : ""}">${esc(s)}</div>`).join("")
+      : `<div class="cell empty">${i < 0 ? `inputs bound by name: ${esc(inputs)}` : "empty"}</div>`;
+    const needs = i < 0 ? [] : P.needs[i];
+    $("meta").innerHTML = `<span>needs ${needs.length ? needs.map(n => `<span class="chip">+${esc(n)}</span>`).join(" ") : "∅"}</span><span>fails ∅</span><span>token ${Math.max(i + 1, 0)} / ${P.toks.length}</span>`;
+    const v = $("verdict");
+    if (i === P.toks.length - 1) {
+      if (!P.error) { v.className = "verdict ok"; v.textContent = `✓ ${P.sig}: the body leaves what the signature declares (${T.file} line ${T.line})`; }
+      else { v.className = "verdict"; v.innerHTML = `<pre>${esc(JSON.stringify(P.error, null, 2))}</pre>`; }
+    } else { v.className = "verdict"; v.textContent = ""; }
+    $("back").disabled = i < 0;
+    $("next").disabled = i >= P.toks.length - 1;
+  }
+  function setProg(p) {
+    prog = p; i = -1;
+    $("tab-ok").setAttribute("aria-pressed", p === "ok");
+    $("tab-bad").setAttribute("aria-pressed", p === "bad");
+    render();
+  }
+  $("tab-ok").onclick = () => setProg("ok");
+  $("tab-bad").onclick = () => setProg("bad");
+  $("next").onclick = () => { i = Math.min(i + 1, programs[prog].toks.length - 1); render(); };
+  $("back").onclick = () => { i = Math.max(i - 1, -1); render(); };
+  $("reset").onclick = () => { i = -1; render(); };
+  $("toks").onclick = e => { const b = e.target.closest(".tok"); if (b) { i = +b.dataset.k; render(); } };
+  i = 2; render();
+})();
+</script>

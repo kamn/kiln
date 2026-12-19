@@ -1,0 +1,152 @@
+use "store.kiln"
+layer Decode Store 24 buffers ;
+
+# Full-frame GIF89a stacks with a shared palette, no interlacing and index 0
+# transparent. GIF rows run across all layers. The renderer needs one square
+# layer at a time, so the decoder transposes the output while expanding LZW.
+const G-START 4
+const G-RUN 5
+const G-POSES 6
+# Limits for the authored stacks keep malformed headers from requesting
+# oversized voxel buffers.
+const G-MAX-POSES 64
+const G-MAX-EDGE 56
+const G-MAX-LAYERS 44
+error InvalidGif
+resource Gif {
+  cursor:i32 limit:i32 columns:i32 edge:i32 area:i32 pixels:i32
+  count:i32 colors:i32 base:i32
+}
+resource Lzw {
+  remaining:i32 bits:i32 buffer:i32 clear:i32 width:i32
+  next:i32 prior:i32 out:i32
+}
+
+: g-check ( valid:bool -- ) !InvalidGif valid not [ InvalidGif fail ] when ;
+: g-pow2 ( n:i32 -- i32 ) 0 1u n shl i+ ;
+: g-skip ( n:i32 -- ) +Gif !InvalidGif
+  Gif.cursor n i+ :> p p Gif.limit i<= g-check p Gif.set-cursor ;
+: g-byte ( -- i32 ) +Store +Gif !InvalidGif
+  Gif.cursor :> p 1 g-skip SOURCE p Store.read ;
+: g-word ( -- i32 ) +Store +Gif !InvalidGif g-byte g-byte 256 i* i+ ;
+: g-blocks ( -- ) +Store +Gif !InvalidGif
+  g-byte [ dup 0 i> ] [ g-skip g-byte ] while max 65536 drop ;
+
+: g-header ( -- ) +Store +Gif !InvalidGif
+  SOURCE Store.length Gif.set-limit
+  g-word 18759 i= g-word 14406 i= and g-word 24889 i= and g-check  # GIF89a
+  g-word :> width g-word :> size
+  size 0 i> size G-MAX-EDGE i<= and g-check
+  width 0 i> width size imod 0 i= and width size i/ G-MAX-LAYERS i<= and g-check
+  width Gif.set-columns size Gif.set-edge size size i* Gif.set-area
+  width size i* Gif.set-pixels
+  g-byte :> flags flags 128 i>= g-check 2 g-skip
+  flags 8 imod 1 i+ g-pow2 Gif.set-colors
+  PALETTE Gif.colors 4 Store.alloc
+  Gif.colors [ :> j
+    PALETTE j g-byte 65536 i* g-byte 256 i* i+ g-byte i+ Store.write
+  ] times ;
+
+# First pass records the compressed poses, so we can allocate exactly once.
+: g-directory ( -- ) +Store +Gif !InvalidGif
+  G-POSES G-MAX-POSES 4 Store.alloc
+  g-byte [ dup 59 i= not ] [
+    :> tag tag 33 i= [ 1 g-skip ] [
+      tag 44 i= Gif.count G-MAX-POSES i< and g-check
+      g-word 0 i= g-word 0 i= and g-check
+      g-word Gif.columns i= g-word Gif.edge i= and g-byte 0 i= and g-check
+      G-POSES Gif.count Gif.cursor Store.write
+      Gif.count 1 i+ Gif.set-count 1 g-skip
+    ] if
+    g-blocks g-byte
+  ] while max 4096 drop
+  Gif.count 0 i> g-check ;
+
+: g-pixel ( i:i32 -- i32 ) +Gif
+  i Gif.columns imod :> x
+  Gif.base x Gif.edge i/ Gif.area i* i+
+  i Gif.columns i/ Gif.edge i* i+ x Gif.edge imod i+ ;
+
+# Codes use little-endian bits, and can straddle GIF sub-block boundaries.
+: g-code ( -- i32 ) +Store +Gif +Lzw !InvalidGif
+  [ Lzw.bits Lzw.width i< ] [
+    Lzw.remaining 0 i= [ g-byte dup 0 i> g-check Lzw.set-remaining ] when
+    Lzw.remaining 1 i- Lzw.set-remaining
+    g-byte Lzw.bits g-pow2 i* Lzw.buffer i+ Lzw.set-buffer
+    Lzw.bits 8 i+ Lzw.set-bits
+  ] while max 2
+  Lzw.width g-pow2 :> radix
+  Lzw.buffer radix imod
+  Lzw.buffer radix i/ Lzw.set-buffer Lzw.bits Lzw.width i- Lzw.set-bits ;
+
+# Each dictionary entry names a span of already emitted pixels. A negative
+# length is a run of transparent pixels, already zero in the new buffer.
+: g-extend ( n:i32 first:i32 -- i32 )
+  n 0 i< first 0 i= and [ n 1 i- ] [ n nabs 1 i+ ] if ;
+: g-span ( code:i32 -- i32 i32 ) +Store +Lzw !InvalidGif
+  code Lzw.next i<= Lzw.prior 0 i= not and g-check
+  code Lzw.next i= [
+    # A code defined by its own expansion repeats the previous phrase's
+    # first pixel. Copying forward by one extra pixel handles the overlap.
+    Lzw.out Lzw.prior nabs i- Lzw.prior 0 g-extend
+  ] [
+    G-START code Store.read G-RUN code Store.read
+  ] if ;
+: g-expand ( code:i32 -- i32 i32 ) +Store +Gif +Lzw !InvalidGif
+  Lzw.out :> out
+  code Lzw.clear i< [
+    code Gif.colors i< out Gif.pixels i< and g-check
+    code 0 i= [ -1 ] [ VOXELS out g-pixel code Store.write 1 ] if code
+  ] [
+    code g-span :> n :> src
+    out n nabs i+ Gif.pixels i<= g-check
+    n 0 i< [ n 0 ] [
+      n [ :> j VOXELS out j i+ g-pixel VOXELS src j i+ g-pixel Store.read Store.write ] times
+      n VOXELS src g-pixel Store.read
+    ] if
+  ] if ;
+: g-append ( code:i32 -- ) +Store +Gif +Lzw !InvalidGif
+  code g-expand :> first :> run
+  Lzw.prior :> prior Lzw.next :> next
+  prior 0 i= not next 4096 i< and [
+    G-START next Lzw.out prior nabs i- Store.write
+    G-RUN next prior first g-extend Store.write
+    next 1 i+ Lzw.set-next
+    Lzw.next Lzw.width g-pow2 i= Lzw.width 12 i< and [
+      Lzw.width 1 i+ Lzw.set-width
+    ] when
+  ] when
+  run Lzw.set-prior Lzw.out run nabs i+ Lzw.set-out ;
+
+: g-pose ( frame:i32 -- ) +Store +Gif +Lzw !InvalidGif
+  Lzw.reset frame Gif.pixels i* Gif.set-base
+  G-POSES frame Store.read Gif.set-cursor
+  g-byte :> minimum minimum 2 i>= minimum 8 i<= and g-check
+  minimum g-pow2 :> clear clear Lzw.set-clear minimum 1 i+ Lzw.set-width
+  g-code dup clear i= g-check
+  [ dup clear 1 i+ i= not ] [
+    :> code code clear i= [
+      minimum 1 i+ Lzw.set-width clear 2 i+ Lzw.set-next 0 Lzw.set-prior
+    ] [ code g-append ] if
+    g-code
+  ] while max 280000 drop
+  Lzw.out Gif.pixels i= g-check ;
+
+: decode ( World -- World ) +Store +Gif +Lzw
+  Gif.reset Lzw.reset META Store.clear
+  [
+    g-header g-directory
+    G-START 4096 4 Store.alloc G-RUN 4096 4 Store.alloc
+    VOXELS Gif.pixels Gif.count i* 1 Store.alloc
+    Gif.count [ g-pose ] times
+    META 0 Gif.edge Store.write META 1 Gif.columns Gif.edge i/ Store.write
+    META 2 Gif.count Store.write META 3 Gif.colors Store.write
+  ] InvalidGif [ META 8 1 Store.write ] catch ;
+
+# Three 2x2 slices in the second pose. Crossing a slice in the GIF strip
+# advances one square in memory, crossing a row advances two pixels.
+test stacked-pixels { } [
+  Gif.reset 12 Gif.set-base 2 Gif.set-edge 6 Gif.set-columns 4 Gif.set-area
+  0 g-pixel 2 g-pixel 6 g-pixel 11 g-pixel
+] => { 12 16 14 23 } ;
+test transparent-runs { } [ -3 0 g-extend -3 1 g-extend 3 0 g-extend ] => { -4 4 4 } ;

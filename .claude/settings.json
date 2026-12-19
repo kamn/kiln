@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$CLAUDE_PROJECT_DIR/kiln/scripts/kiln-hook.ts\"",
+            "timeout": 60,
+            "statusMessage": "kiln check + test"
+          }
+        ]
+      }
+    ]
+  }
+}

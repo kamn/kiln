@@ -1,0 +1,42 @@
+{
+  "name": "kiln",
+  "displayName": "Kiln",
+  "description": "Kiln language support: syntax highlighting, kiln fmt formatting and kiln lsp diagnostics",
+  "version": "0.1.0",
+  "publisher": "kiln",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": { "vscode": "^1.91.0" },
+  "categories": ["Programming Languages", "Formatters", "Linters"],
+  "main": "./dist/extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "languages": [{ "id": "kiln", "aliases": ["Kiln", "kiln"], "extensions": [".kiln"], "configuration": "./language-configuration.json" }],
+    "grammars": [{ "language": "kiln", "scopeName": "source.kiln", "path": "./syntaxes/kiln.tmLanguage.json" }],
+    "commands": [
+      { "command": "kiln.restartServer", "title": "Restart Language Server", "category": "Kiln" },
+      { "command": "kiln.showCli", "title": "Show Resolved CLI", "category": "Kiln" }
+    ],
+    "configuration": {
+      "title": "Kiln",
+      "properties": {
+        "kiln.bunPath": { "type": "string", "default": "", "description": "Path to the bun executable. Empty: bun from PATH, then ~/.bun/bin, /opt/homebrew/bin, /usr/local/bin." },
+        "kiln.cliPath": { "type": "string", "default": "", "description": "Path to kiln/src/cli.ts. Empty: kiln/src/cli.ts (or src/cli.ts) in a workspace folder." }
+      }
+    },
+    "configurationDefaults": { "[kiln]": { "editor.defaultFormatter": "kiln.kiln", "editor.tabSize": 2, "editor.insertSpaces": true } }
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.js --minify",
+    "package": "bun run build && vsce package --no-dependencies --skip-license --allow-missing-repository",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.91.0",
+    "@vscode/vsce": "4.1.1",
+    "esbuild": "0.28.2",
+    "vscode-languageclient": "12.0.0",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.4.1"
+  }
+}

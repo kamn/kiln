@@ -1,0 +1,15 @@
+# held-out: swarm rules, through the required words. Helpers are prefixed ho- so they can't collide.
+: ho-near? ( a:f32 b:f32 -- bool )  a b f- fabs 0.001 f< ;
+: ho-at? ( p:Pos x:f32 y:f32 -- bool )  p.x x ho-near?  p.y y ho-near?  and ;
+test clamp-pulls-inside       { 330.0 -4.0 Pos }  [ clamp-arena ]  =>  { 320.0 0.0 Pos } ;
+test walk-moves-100-per-sec   { 100.0 50.0 Pos  1.0 -0.5 }  [ walk 101.666667 49.166667 ho-at? ]  =>  { true } ;
+test steer-heads-to-target    { 0.0 0.0 Pos  30.0 40.0 Pos  60.0 }  [ steer-to 0.6 0.8 ho-at? ]  =>  { true } ;
+test steer-does-not-overshoot { 10.0 10.0 Pos  10.3 10.4 Pos  60.0 }  [ steer-to 10.3 10.4 ho-at? ]  =>  { true } ;
+test first-contact-hurts      { Active Player  4 2 3 3 Game }  [ hurt ]  =>  { 30 Hurt Player  4 2 3 2 Game } ;
+test last-hp-goes-down        { Active Player  4 2 3 1 Game }  [ hurt ]  =>  { Down Player  4 2 3 0 Game } ;
+test hurt-wears-off           { 1 Hurt Player }  [ recover ]  =>  { Active Player } ;
+test spawn-rhythm-and-cap     { }  [ 60 8 due?  90 7 due?  31 0 due? ]  =>  { false true false } ;
+test spawn-on-ring            { 0.25 }  [ spawn-pos 160.0 170.0 ho-at? ]  =>  { true } ;
+test contact-uses-up-enemy
+  { 3 Entity 100.0 100.0 Pos 40.0 Enemy  Active Player 5 2 2 3 Game 105.0 100.0 Pos }  [ touch ]
+  =>  { 0.0 Enemy  30 Hurt Player 5 1 2 2 Game } ;

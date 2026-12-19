@@ -1,0 +1,119 @@
+# BROKEN (towers-leak-late): an enemy leaks only once it is past the end (d > 720), one tick late at exact multiples.
+const MAX-ENTITIES 32
+const CELL 40.0
+const COLS 12
+const ROWS 8
+const COST 20
+const RANGE2 3600
+const RELOAD 10
+const LENGTH 720
+const TOTAL 10
+const LIVES 5
+
+component Base  { money:i32 lives:i32 kills:i32 spawned:i32 time:i32 state:i32 towers:i32 alive:i32  cx:i32 cy:i32 want:bool }
+component Enemy { d:i32 hp:i32 speed:i32 id:i32 bounty:i32 live:bool leaked:bool }
+component Tower { cx:i32 cy:i32 cool:i32 best:i32 tid:i32 target:i32 }
+device Cmd { spawn-base ( Base -- )  spawn-enemy ( Enemy -- )  spawn-tower ( Tower -- )  despawn ( Entity -- ) }
+layer Host  Cmd world ;
+input Pad { cursor:point  place:pressed }
+
+: between? ( v:i32 lo:i32 hi:i32 -- bool )  v lo i>=  v hi i<=  and ;
+: playing? ( b:Base -- bool )  b.state 0 i= ;
+
+# ---- the path: waypoints (20,60) (220,60) (220,220) (380,220) (380,100) (460,100); d = distance walked ----
+: path-x ( d:i32 -- i32 )
+  d 200 i<= [ 20 d i+ ] [ d 360 i<= [ 220 ] [ d 520 i<= [ 220 d 360 i- i+ ] [ d 640 i<= [ 380 ] [ 380 d 640 i- i+ ] if ] if ] if ] if ;
+: path-y ( d:i32 -- i32 )
+  d 200 i<= [ 60 ] [ d 360 i<= [ 60 d 200 i- i+ ] [ d 520 i<= [ 220 ] [ d 640 i<= [ 220 d 520 i- i- ] [ 100 ] if ] if ] if ] if ;
+# cells the path runs through
+: path-cell? ( c:i32 r:i32 -- bool )
+  r 1 i=  c 0 5 between?  and
+  c 5 i=  r 1 5 between?  and  or
+  r 5 i=  c 5 9 between?  and  or
+  c 9 i=  r 2 5 between?  and  or
+  r 2 i=  c 9 11 between?  and  or ;
+: in-range? ( t:Tower d:i32 -- bool )
+  d path-x  t.cx 40 i* 20 i+  i- :> dx  d path-y  t.cy 40 i* 20 i+  i- :> dy
+  dx dx i*  dy dy i* i+  RANGE2 i<= ;
+
+# ---- the schedule: wave 1 at 20 40 60 80, wave 2 at 300 315 330 345, wave 3 at 347 362 ----
+: wave-at ( t:i32 -- i32 )
+  t 20 80 between?  t 20 imod 0 i=  and  [ 1 ]
+  [ t 300 345 between?  t 300 i- 15 imod 0 i=  and  [ 2 ]
+    [ t 347 i=  t 362 i=  or  [ 3 ] [ 0 ] if ] if ] if ;
+: enemy-of ( wave:i32 id:i32 -- Enemy )
+  wave 1 i=  [ 0 3 2 id 4 true false Enemy ]
+  [ wave 2 i=  [ 0 6 3 id 6 true false Enemy ]  [ 0 1 4 id 10 true false Enemy ] if ] if ;
+
+# ---- 1. enemies walk; one that reaches the end leaks ----
+system advance ( e:Entity en:Enemy -- Enemy ) +Cmd
+  en.live  [ en.d en.speed i+ :> d
+    d LENGTH i>  [ e Cmd.despawn  en d >>d  false >>live  true >>leaked ]  [ en d >>d ]  if ]  [ en ]  if ;
+pairs leaks ( b:Base & en:Enemy -- Base & Enemy )
+  en.leaked  b playing? and  [ b  b.lives 1 i- >>lives  en false >>leaked ]  [ b en ]  if ;
+
+# ---- 2. towers reload and pick a target, then all shots land, then the dead are removed ----
+system reload ( t:Tower -- Tower )  t  t.cool 1 i-  0 i<  [ 0 ] [ t.cool 1 i- ] if  >>cool  -1 >>best  -1 >>tid  -1 >>target ;
+: better? ( t:Tower en:Enemy -- bool )  en.d t.best i>  en.d t.best i=  en.id t.tid i<  and  or ;
+pairs aim ( t:Tower & e:Entity en:Enemy -- Tower )
+  t.cool 0 i=  en.live and  t en.d in-range? and  t en better? and
+  [ t  en.d >>best  en.id >>tid  e >>target ]  [ t ]  if ;
+pairs shoot ( e:Entity en:Enemy & t:Tower -- Enemy & Tower )
+  t.target e i=  [ en  en.hp 1 i- >>hp  t RELOAD >>cool -1 >>target ]  [ en t ]  if ;
+pairs bury ( b:Base & e:Entity en:Enemy -- Base & Enemy ) +Cmd
+  en.live  en.hp 0 i<=  and  b playing? and
+  [ e Cmd.despawn  b  b.money en.bounty i+ >>money  b.kills 1 i+ >>kills  en false >>live ]  [ b en ]  if ;
+
+# ---- 3. building: the cell under the cursor, if free and affordable ----
+: cell-of ( v:f32 -- i32 )  v CELL f/ ffloor f>i ;
+system choose-cell ( b:Base -- Base ) +Pad
+  Pad.cursor :> p  p.x cell-of :> c  p.y cell-of :> r
+  Pad.place-pressed?  p.x 0.0 f>= and  p.y 0.0 f>= and  c COLS i< and  r ROWS i< and
+  c r path-cell? not and  b.money COST i>= and  b playing? and :> ok
+  b c >>cx r >>cy ok >>want ;
+pairs taken ( b:Base & t:Tower -- Base )  t.cx b.cx i=  t.cy b.cy i=  and  [ b false >>want ]  [ b ]  if ;
+system build ( b:Base -- Base ) +Cmd
+  b.want  [ b.cx b.cy 0 -1 -1 -1 Tower Cmd.spawn-tower  b  b.money COST i- >>money  b.towers 1 i+ >>towers ]  [ b ]  if ;
+
+# ---- 4. spawning, then the end of the game ----
+system spawner ( b:Base -- Base ) +Cmd
+  b.time wave-at :> w
+  w 0 i>  b playing? and  [ w b.spawned enemy-of Cmd.spawn-enemy  b  b.spawned 1 i+ >>spawned ]  [ b ]  if ;
+system judge ( b:Base -- Base )
+  b  b.spawned b.kills i-  LIVES b.lives i- i-  >>alive :> b2
+  b2 playing?  [ b2  b2.lives 0 i<=  [ 2 ] [ b2.spawned TOTAL i=  b2.alive 0 i=  and [ 1 ] [ 0 ] if ] if  >>state ]  [ b2 ]  if ;
+
+# once the game is over only the clock runs: leaks, bury, choose-cell, spawner and judge check playing?
+system clock ( b:Base -- Base )  b  b.time 1 i+ >>time ;
+
+: reset ( World -- World ) +Cmd
+  drop empty-world  60 LIVES 0 0 0 0 0 0  0 0 false Base  Cmd.spawn-base ;
+: tick ( World -- World ) +Cmd +Pad
+  [ clock ] each
+  [ advance ] each  [ leaks ] each-pair
+  [ reload ] each  [ aim ] each-pair  [ shoot ] each-pair  [ bury ] each-pair
+  [ choose-cell ] each  [ taken ] each-pair  [ build ] each
+  [ spawner ] each  [ judge ] each ;
+export reset tick
+
+test path-start      { 0 }    [ path-x ]  =>  { 20 } ;
+test path-corner-2   { 360 }  [ path-y ]  =>  { 220 } ;
+test path-last-leg   { 700 }  [ path-x ]  =>  { 440 } ;
+test path-up-leg     { 560 }  [ path-y ]  =>  { 180 } ;
+test cell-on-path    { 5 3 }  [ path-cell? ]  =>  { true } ;
+test cell-off-path   { 6 3 }  [ path-cell? ]  =>  { false } ;
+test wave-2-third    { 330 }  [ wave-at ]  =>  { 2 } ;
+test wave-gap        { 100 }  [ wave-at ]  =>  { 0 } ;
+test range-edge      { 4 0 0 -1 -1 -1 Tower 120 }  [ in-range? ]  =>  { true } ;
+test better-further  { 0 0 0 50 3 -1 Tower  60 1 2 4 4 true false Enemy }  [ better? ]  =>  { true } ;
+test better-tie-earlier { 0 0 0 50 3 -1 Tower  50 1 2 2 4 true false Enemy }  [ better? ]  =>  { true } ;
+test better-tie-later { 0 0 0 50 3 -1 Tower  50 1 2 5 4 true false Enemy }  [ better? ]  =>  { false } ;
+test reload-ticks    { 0 0 4 9 9 9 Tower }  [ reload ]  =>  { 0 0 3 -1 -1 -1 Tower } ;
+test reload-floor    { 0 0 0 9 9 9 Tower }  [ reload ]  =>  { 0 0 0 -1 -1 -1 Tower } ;
+test advance-walks   { 3 Entity 10 3 2 0 4 true false Enemy }  [ advance ]  =>  { 12 3 2 0 4 true false Enemy } ;
+test shoot-target    { 3 Entity 10 3 2 0 4 true false Enemy  0 0 0 10 0 3 Tower }  [ shoot ]  =>  { 10 2 2 0 4 true false Enemy  0 0 10 10 0 -1 Tower } ;
+test shoot-other     { 4 Entity 10 3 2 0 4 true false Enemy  0 0 0 10 0 3 Tower }  [ shoot ]  =>  { 10 3 2 0 4 true false Enemy  0 0 0 10 0 3 Tower } ;
+test judge-lost      { 60 0 0 10 500 0 0 0 0 0 false Base }  [ judge ]  =>  { 60 0 0 10 500 2 0 5 0 0 false Base } ;
+test judge-won       { 60 2 7 10 500 0 0 0 0 0 false Base }  [ judge ]  =>  { 60 2 7 10 500 1 0 0 0 0 false Base } ;
+test judge-playing   { 60 2 6 10 500 0 0 0 0 0 false Base }  [ judge ]  =>  { 60 2 6 10 500 0 0 1 0 0 false Base } ;
+test enemy-wave-2    { 2 5 }  [ enemy-of ]  =>  { 0 6 3 5 6 true false Enemy } ;

@@ -1,0 +1,87 @@
+use "pixels.kiln"
+layer Solid3 Store3 32 buffers ;
+
+# A closed solid casts from its back faces. Avoids projecting its lit
+# surface onto itself when the light is nearly parallel to a face.
+private : front ( v:View3 a:v3 n:v3 -- bool )
+  v.ortho [ v.forward n v3.dot 0.0 f> ] [ v.eye a v3.sub n v3.dot 0.0 f> ] if ;
+: surface3 ( p:Pass3 a:v3 b:v3 c:v3 rgb:v3 -- ) +Store3
+  b a v3.sub c a v3.sub v3.cross v3.normalize :> n
+  p.view a n front [ n ] [ n -1.0 v3.scale ] if :> normal
+  p.view p.view a camera3 p.view b camera3 p.view c camera3 p normal rgb illuminate clip3 ;
+private : quad ( p:Pass3 a:v3 b:v3 c:v3 d:v3 n:v3 rgb:v3 -- ) +Store3
+  p.view a n front [
+    p.view a camera3 :> s  p.view b camera3 :> t
+    p.view c camera3 :> u  p.view d camera3 :> v
+    p n rgb illuminate :> ink
+    p.view s t u ink clip3  p.view s u v ink clip3
+  ] when ;
+private : panel ( p:Pass3 center:v3 u:v3 v:v3 n:v3 rgb:v3 -- ) +Store3
+  center u v3.sub :> l  center u v3.add :> r
+  p l v v3.sub r v v3.sub r v v3.add l v v3.add n rgb quad ;
+private : sides ( p:Pass3 center:v3 u:v3 v:v3 n:v3 h:f32 rgb:v3 -- ) +Store3
+  n h v3.scale :> delta
+  p center delta v3.add u v n rgb panel
+  p center delta v3.sub u v n -1.0 v3.scale rgb panel ;
+: block3 ( p:Pass3 m:Pose3 h:v3 rgb:v3 -- ) +Store3
+  m.x h.x v3.scale :> x  m.y h.y v3.scale :> y  m.z h.z v3.scale :> z
+  p m.origin x y m.z h.z rgb sides
+  p m.origin z y m.x h.x rgb sides
+  p m.origin x z m.y h.y rgb sides ;
+
+# Revolution around the local Y axis. Each column reuses the previous
+# two vertices. A capsule has a straight section between hemispheres.
+private : around ( m:Pose3 h:v3 angle:f32 -- v3 )
+  m.x angle fcos h.x f* v3.scale m.z angle fsin h.z f* v3.scale v3.add ;
+private : ring ( m:Pose3 r:v3 level:v2 -- v3 )
+  m.origin m.y level.y v3.scale v3.add r level.x v3.scale v3.add ;
+private : band ( p:Pass3 m:Pose3 h:v3 lo:v2 hi:v2 count:i32 rgb:v3 -- ) +Store3
+  m h 0.0 around :> r0
+  m r0 lo ring m r0 hi ring
+  count [ :> i :> b :> a
+    m h i 1 i+ count imod i>f TAU f* count i>f f/ around :> r
+    m r hi ring :> c  m r lo ring :> d
+    c a v3.sub d b v3.sub v3.cross v3.normalize :> n
+    p a b c d n rgb quad
+    d c
+  ] times drop drop ;
+private : latitude ( j:i32 half:i32 sy:f32 length:f32 -- v2 )
+  j half i> :> top
+  j top [ 1 i- ] when half i- i>f 0.5 f* PI f* half i>f f/ :> angle
+  angle fcos 0.0 fmax angle fsin sy f* top [ length ] [ length fneg ] if f+ v2 ;
+private : round-object ( p:Pass3 m:Pose3 h:v3 kind:i32 count:i32 rgb:v3 -- ) +Store3
+  kind 2 i= [ h.x h.y ] [ h.y 0.0 ] if :> length :> sy
+  count 4 i/ :> half
+  half 2 i* 1 i+ [ :> j
+    j half i= length 0.0 f= and not [
+      p m h j half sy length latitude j 1 i+ half sy length latitude count rgb band
+    ] when
+  ] times ;
+private : straight-object ( p:Pass3 m:Pose3 h:v3 kind:i32 count:i32 rgb:v3 -- ) +Store3
+  0.0 h.y fneg v2 :> base  1.0 h.y fneg v2 :> lo
+  0.0 h.y v2 :> tip  1.0 h.y v2 :> hi
+  p m h base lo count rgb band
+  kind 4 i= [ p m h lo tip count rgb band ] [
+    p m h lo hi count rgb band  p m h hi tip count rgb band
+  ] if ;
+
+private : visible3 ( v:View3 q:v3 radius:f32 -- bool )
+  v.ortho [ 1.0 ] [ q.z radius f+ ] if :> depth
+  depth NEAR3 f>=
+  q.x fabs radius f- v.lens f* depth v.width i>f f* 0.5 f* f< and
+  q.y fabs radius f- v.lens f* depth v.height i>f f* 0.5 f* f< and ;
+: solid3 ( p:Pass3 kind:i32 m:Pose3 h:v3 rgb:v3 -- ) +Store3
+  p.view m.origin camera3 :> q
+  kind 2 i= [ h.x h.y f+ ] [ h v3.len ] if :> radius
+  p.view q radius visible3 [
+    kind 0 i= [ p m h rgb block3 ] [
+      p.view.ortho [ 12 ] [
+        radius p.view.lens f* q.z NEAR3 fmax f/ :> pixels
+        pixels 12.0 f< [ 8 ] [ pixels 30.0 f< [ 12 ] [ 20 ] if ] if
+      ] if :> count
+      kind 3 i< [ p m h kind count rgb round-object ] [ p m h kind count rgb straight-object ] if
+    ] if
+  ] when ;
+
+test capsule-length { 0 4 0.5 1.5 latitude 9 4 0.5 1.5 latitude }
+  [ :> b :> a b.y a.y f- ] => { 4.0 } ;

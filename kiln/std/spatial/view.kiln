@@ -1,0 +1,48 @@
+use std.math
+
+# The display and the directional shadow map use the same view basis.
+# A positive Z points into the scene. Projected Z increases towards the
+# viewer (reciprocal distance, or negative distance plus a constant).
+const NEAR3 0.05
+const MAP-SIDE 512
+record View3 { eye:v3 right:v3 up:v3 forward:v3 lens:f32 width:i32 height:i32 ortho:bool }
+record Pass3 { view:View3 sun:v3 ambient:f32 }
+record Pose3 { origin:v3 x:v3 y:v3 z:v3 }
+
+: vertical ( -- v3 )  0.0 1.0 0.0 v3 ;
+: safe-unit ( a:v3 fallback:v3 -- v3 )
+  a v3.len 0.00001 f> [ a v3.normalize ] [ fallback ] if ;
+: basis ( eye:v3 target:v3 lens:f32 w:i32 h:i32 ortho:bool -- View3 )
+  target eye v3.sub 0.0 0.0 -1.0 v3 safe-unit :> f
+  f.y fabs 0.9999 f> [ 0.0 0.0 -1.0 v3 ] [ vertical ] if :> ref
+  f ref v3.cross v3.normalize :> r
+  eye r r f v3.cross f lens w h ortho View3 ;
+: perspective ( eye:v3 target:v3 fov:f32 w:i32 h:i32 -- View3 )
+  fov 5.0 160.0 fclamp 0.5 f* deg>rad :> a
+  eye target h i>f 0.5 f* a fcos f* a fsin f/ w h false basis ;
+: sunlight ( focus:v3 sun:v3 radius:f32 -- View3 )
+  focus sun radius 2.0 f* v3.scale v3.add focus
+  MAP-SIDE i>f 0.5 f* radius f/ MAP-SIDE MAP-SIDE true basis ;
+: direction3 ( v:View3 d:v3 -- v3 )
+  v.right d v3.dot v.up d v3.dot v.forward d v3.dot v3 ;
+: camera3 ( v:View3 p:v3 -- v3 )  v p v.eye v3.sub direction3 ;
+: project3 ( v:View3 p:v3 -- v3 )
+  v.ortho [ v.lens ] [ v.lens p.z f/ ] if :> k
+  v.width i>f 0.5 f* p.x k f* f+
+  v.height i>f 0.5 f* p.y k f* f-
+  v.ortho [ 65536.0 p.z f- ] [ 1.0 p.z f/ ] if v3 ;
+
+# Rodrigues' rotation formula. Rotate a basis once per object.
+: rotate3 ( p:v3 n:v3 c:f32 s:f32 -- v3 )
+  p c v3.scale  n p v3.cross s v3.scale v3.add
+  n n p v3.dot 1.0 c f- f* v3.scale v3.add ;
+: pose3 ( at:v3 angle:f32 axis:v3 -- Pose3 )
+  axis vertical safe-unit :> n  angle fcos :> c  angle fsin :> s
+  at 1.0 0.0 0.0 v3 n c s rotate3  vertical n c s rotate3  0.0 0.0 1.0 v3 n c s rotate3 Pose3 ;
+: transform3 ( m:Pose3 p:v3 -- v3 )
+  m.origin m.x p.x v3.scale v3.add m.y p.y v3.scale v3.add m.z p.z v3.scale v3.add ;
+
+test looking-down { 0.0 3.0 0.0 v3 0.0 0.0 0.0 v3 60.0 320 180 }
+  [ perspective :> v  v v 0.0 1.0 0.0 v3 camera3 project3 ] => { 160.0 90.0 0.5 v3 } ;
+test y-turn { 1.0 0.0 0.0 v3 vertical 0.0 1.0 }
+  [ rotate3 ] => { 0.0 0.0 -1.0 v3 } ;

@@ -1,0 +1,45 @@
+# Shared Box3D interface for new games. Include Physics box3d in the layer.
+# The engine binds these columns by name, once, before the first export.
+component Pos   v3
+component Rot   { angle:f32 axis:v3 }    # Physics.sync writes Pos and Rot from Box3D's pose
+component Body  i32                      # Box3D body id; 0: none
+device Physics {
+  box     ( Pos v3 f32 -- i32 )          # dynamic box: centre, half extents, density -> body id
+  sphere  ( Pos f32 f32 -- i32 )         # dynamic sphere: centre, radius, density
+  capsule ( Pos f32 f32 f32 -- i32 )     # dynamic capsule along y: centre, half height, radius, density
+  remove  ( i32 -- )                     # destroy a body now (a despawn does it at the next step anyway)
+  clear   ( -- )                         # destroy every body: for reset
+  ground  ( f32 -- )                     # static ground slab, top at this height
+  impulse ( i32 v3 -- )                  # a linear impulse at the body's centre, N s
+  hinge-joint    ( i32 i32 v3 v3 -- i32 )      # bodies a b (0: the world), world anchor, world axis -> joint id
+  distance-joint ( i32 i32 v3 v3 -- i32 )      # bodies a b, world points on each: they keep this distance
+  hinge-limits ( i32 f32 f32 -- )        # joint, lower, upper angle (radians)
+  hinge-motor  ( i32 f32 f32 -- )        # joint, speed (rad/s), max torque (N m)
+  distance-spring ( i32 f32 f32 -- )     # joint, frequency (Hz), damping ratio
+  distance-limits ( i32 f32 f32 -- )     # joint, min, max length (m)
+  remove-joint ( i32 -- )                # destroy one joint
+  point   ( v3 -- )                      # queue a point for the next hull / fixed-mesh
+  hull    ( Pos f32 -- i32 )             # convex hull of the queued points: centre, density (0: static)
+  fixed-mesh ( Pos -- i32 )              # static triangle mesh from the queued points, 3 per triangle
+  fixed-box ( Pos v3 f32 v3 -- i32 )   # static box: centre, half extents, angle (radians) about an axis
+  mover   ( Pos f32 f32 -- i32 )         # a character capsule: centre, half height, radius -> mover id
+  mover-body ( i32 -- i32 )              # the body id of a mover's capsule (seen by rays and overlaps)
+  mover-tune ( i32 f32 f32 f32 f32 f32 -- )   # mover, speed, gravity, jump speed, step height, max slope (radians)
+  walk    ( i32 v3 bool -- Pos bool )    # mover, wished velocity (m/s, x z), jump -> new centre, on ground
+  ray     ( v3 v3 -- bool Entity v3 v3 f32 )   # from to -> hit, entity (-1: none), point, normal, fraction
+  overlap-sphere ( v3 f32 -- i32 Entity )      # centre radius -> bodies touching it, lowest entity among them
+  kinematic-box ( Pos v3 -- i32 )        # kinematic box: centre, half extents. Moved by velocity / move-to, pushes bodies
+  velocity ( i32 v3 -- )                 # set a body's linear velocity, m/s
+  move-to ( i32 Pos f32 v3 -- )          # a kinematic body reaches this pose (centre, angle about an axis) by the next step
+  contacts ( -- i32 )                    # how many contact events the last step made
+  contact ( i32 -- i32 Entity Entity f32 )   # event k: kind (0 begin, 1 end, 2 hit), entities a b (-1: none), hit speed
+  step    ( -- )                         # one 1/60 s step
+  sync    ( i32 -- )                     # live entities 0..n: Pos and Rot <- their body's pose
+  spin ( i32 v3 -- )                     # angular velocity in rad/s
+  overlap-box ( v3 v3 -- i32 Entity )    # centre and half extents
+}
+extern handler box3d for Physics
+layer Physics3 Physics box3d ;
+
+: identity3 ( -- Rot )  0.0 0.0 1.0 0.0 v3 Rot ;
+: step3 ( capacity:i32 -- ) +Physics  Physics.step capacity Physics.sync ;

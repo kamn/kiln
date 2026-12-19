@@ -1,0 +1,109 @@
+# BROKEN (platformer-solid-oneway): one-way platforms also stop a rising player.
+const MAX-ENTITIES 4
+const T 16
+const W 10
+const H 14
+const RUN 2
+const MAX-FALL 6
+const JUMP 9
+const COYOTE 6
+const BUFFER 8
+const X0 20
+const Y0 114
+const BOTTOM 160
+
+component Player { x:i32 y:i32 vy:i32 coins:i32 won:bool deaths:i32 }
+component Feel   { coyote:i32 buffer:i32 }
+component Coins  { a:bool b:bool c:bool }
+input Pad { left:held  right:held  jump:pressed }
+
+# ---- the map ----
+: between? ( v:i32 lo:i32 hi:i32 -- bool )  v lo i>=  v hi i<=  and ;
+: solid? ( c:i32 r:i32 -- bool )
+  r 0 i=  c 0 i= or  c 15 i= or
+  r 3 i=  c 11 15 between?  and  or
+  r 4 i=  c 7 10 between?  and  or
+  r 6 7 between?  c 11 12 between?  and  or
+  r 8 9 between?  c 4 i= not  and  or
+  r 0 9 between?  and ;
+: one-way? ( c:i32 r:i32 -- bool )  r 6 i=  c 6 8 between?  and ;
+: cell ( v:i32 -- i32 )  v T i/ ;
+: right-col ( x:i32 -- i32 )  x W i+ 1 i- cell ;
+: bottom-row ( y:i32 -- i32 )  y H i+ 1 i- cell ;
+# the box spans at most 2x2 tiles: columns x cell .. x right-col, rows y cell .. y bottom-row
+: hits? ( x:i32 y:i32 -- bool )
+  x cell :> c0  x right-col :> c1  y cell :> r0  y bottom-row :> r1
+  c0 r0 solid?  c1 r0 solid? or  c0 r1 solid? or  c1 r1 solid? or ;
+: overlaps? ( x:i32 y:i32 c:i32 r:i32 -- bool )
+  x c 1 i+ T i* i<  x W i+ c T i* i>  and  y r 1 i+ T i* i<  and  y H i+ r T i* i>  and ;
+: imin ( a:i32 b:i32 -- i32 )  a b i< [ a ] [ b ] if ;
+: imax ( a:i32 b:i32 -- i32 )  a b i> [ a ] [ b ] if ;
+
+# ---- movement ----
+: run-speed ( l:bool r:bool -- i32 )  r l not and [ RUN ] [ l r not and [ 0 RUN i- ] [ 0 ] if ] if ;
+: move-x ( p:Player vx:i32 -- Player )
+  p.x vx i+ :> x
+  x p.y hits?  [ vx 0 i> [ x right-col T i*  W i- ] [ x cell 1 i+ T i* ] if ] [ x ] if :> x2
+  p x2 >>x ;
+: landing? ( x:i32 y:i32 old-bottom:i32 -- bool )
+  y bottom-row :> rb  x cell :> c0  x right-col :> c1
+  c0 rb solid?  c1 rb solid? or
+  c0 rb one-way?  c1 rb one-way? or  old-bottom rb T i* i<=  and  or ;
+# gravity and the vertical move; also says whether the player landed
+: move-y ( p:Player -- Player bool )
+  p.vy 1 i+ MAX-FALL imin :> vy  p.y vy i+ :> y
+  vy 0 i>  p.x y p.y H i+ landing?  and
+  [ p  y bottom-row T i*  H i- >>y  0 >>vy  true ]
+  [ vy 0 i<  p.x y hits?  p.x cell y cell one-way?  p.x right-col y cell one-way?  or or  and  [ p  y cell 1 i+ T i* >>y  0 >>vy ]  [ p y >>y vy >>vy ] if  false ]  if ;
+
+# ---- buffer, coyote, jump ----
+: buffer ( f:Feel pressed:bool -- Feel )  f  pressed [ BUFFER ] [ f.buffer 1 i- 0 imax ] if  >>buffer ;
+: jump ( p:Player f:Feel -- Player Feel )
+  f.buffer 0 i>  f.coyote 0 i>  and
+  [ p 0 JUMP i- >>vy  f 0 >>buffer 0 >>coyote ]  [ p f ]  if ;
+: coyote ( f:Feel grounded:bool -- Feel )  f  grounded [ COYOTE ] [ f.coyote 1 i- 0 imax ] if  >>coyote ;
+: respawn ( p:Player f:Feel -- Player Feel )
+  p.y BOTTOM i>=
+  [ p X0 >>x Y0 >>y 0 >>vy  p.deaths 1 i+ >>deaths  f 0 >>coyote 0 >>buffer ]  [ p f ]  if ;
+
+# ---- coins and goal: coin a at tile (3, 6), b at (8, 3), c at (4, 8); goal at (14, 2) ----
+: take ( p:Player had:bool c:i32 r:i32 -- Player bool )
+  had not  p.x p.y c r overlaps?  and  [ p p.coins 1 i+ >>coins  true ]  [ p had ]  if ;
+: collect ( p:Player k:Coins -- Player Coins )
+  p k.a 3 6 take :> a :> p1  p1 k.b 8 3 take :> b :> p2  p2 k.c 4 8 take :> c :> p3
+  p3  a b c Coins ;
+: goal ( p:Player -- Player )  p.coins 3 i=  p.x p.y 14 2 overlaps?  and  [ p true >>won ] [ p ] if ;
+
+system play ( p:Player f:Feel k:Coins -- Player Feel Coins ) +Pad
+  f Pad.jump-pressed? buffer :> f1
+  p f1 jump :> f2 :> p1
+  p1 Pad.left? Pad.right? run-speed move-x  move-y :> grounded :> p2
+  p2 f2 grounded coyote respawn :> f3 :> p3
+  p3 k collect :> k2  goal  f3 k2 ;
+system clear ( -- Player Feel Coins )  X0 Y0 0 0 false 0 Player  0 0 Feel  false false false Coins ;
+
+: reset ( World -- World )  [ clear ] each ;
+: tick ( World -- World ) +Pad  [ play ] each ;
+export reset tick
+
+test solid-floor      { 3 8 }  [ solid? ]  =>  { true } ;
+test pit-open         { 4 8 }  [ solid? ]  =>  { false } ;
+test below-map-open   { 3 10 }  [ solid? ]  =>  { false } ;
+test one-way-mid      { 7 6 }  [ one-way? ]  =>  { true } ;
+test wall-stops-right { 164 114 0 0 false 0 Player 4 }  [ move-x ]  =>  { 166 114 0 0 false 0 Player } ;
+test fall-lands      { 20 111 6 0 false 0 Player }  [ move-y ]  =>  { 20 114 0 0 false 0 Player true } ;
+test fall-capped     { 20 50 6 0 false 0 Player }  [ move-y ]  =>  { 20 56 6 0 false 0 Player false } ;
+test bump-snaps      { 150 81 -3 0 false 0 Player }  [ move-y ]  =>  { 150 80 0 0 false 0 Player false } ;
+test oneway-lands    { 98 81 2 0 false 0 Player }  [ move-y ]  =>  { 98 82 0 0 false 0 Player true } ;
+test oneway-from-below { 98 99 -6 0 false 0 Player }  [ move-y ]  =>  { 98 94 -5 0 false 0 Player false } ;
+test buffer-press    { 3 0 Feel true }  [ buffer ]  =>  { 3 8 Feel } ;
+test buffer-runs-out { 3 1 Feel false }  [ buffer ]  =>  { 3 0 Feel } ;
+test jump-coyote     { 20 114 0 0 false 0 Player 1 5 Feel }  [ jump ]  =>  { 20 114 -9 0 false 0 Player 0 0 Feel } ;
+test no-jump-no-coyote { 20 114 0 0 false 0 Player 0 5 Feel }  [ jump ]  =>  { 20 114 0 0 false 0 Player 0 5 Feel } ;
+test coyote-counts-down { 4 0 Feel false }  [ coyote ]  =>  { 3 0 Feel } ;
+test respawn-pit     { 70 165 6 1 false 0 Player 0 3 Feel }  [ respawn ]  =>  { 20 114 0 1 false 1 Player 0 0 Feel } ;
+test coin-a          { 40 100 0 0 false 0 Player false false false Coins }  [ collect ]  =>  { 40 100 0 1 false 0 Player true false false Coins } ;
+test goal-needs-3    { 220 34 0 2 false 0 Player }  [ goal ]  =>  { 220 34 0 2 false 0 Player } ;
+test goal-reached    { 220 34 0 3 false 0 Player }  [ goal ]  =>  { 220 34 0 3 true 0 Player } ;
+test run-both-keys   { true true }  [ run-speed ]  =>  { 0 } ;
+test run-left        { true false }  [ run-speed ]  =>  { -2 } ;

@@ -1,0 +1,225 @@
+# asteroids.kiln: a playable asteroid field.
+# Entities come and go through Cmd (the world handler applies spawns and despawns at the end of each
+# export call). A system runs on the entities that have the components it reads, plus its where filters.
+# The collision pairs detect and emit events (Hit, Crash); readers at the start of the next tick do the
+# consequences: score, deaths, sounds, the split. The score and the rock spawner's state are resources; the
+# host reads them, and the ship's id, from memory.resources. The rock cap is a [ live-rock ] count.
+# Collisions measure distance on the wrapped field, so they work across the edges.
+
+const W 320.0
+const H 180.0
+const CX 160.0
+const CY 90.0
+const UP -1.5707964   # angle of the heading (0, -1)
+const SHIP-R 5.0
+const TURN 4.0
+const ACC 120.0
+const DRAG 0.99
+const SHOT-V 180.0
+const SHOT-LIFE 50
+const RESPAWN 120
+const ROCK-GAP 90     # ticks between new rocks
+const ROCKS 24        # no new rocks while this many are on the field
+const ROCK-V 30.0
+const SPIN 1.2        # rad/s at most
+const SPLIT 0.6       # a shot rock splits into two of 0.6 x its radius ...
+const MIN-R 6.0       # ... unless they would be smaller than this
+const TAU 6.2831855
+
+asset bang  "sounds/bang.wav"     # scripts/make-sounds.ts writes both; the page plays them
+asset boom  "sounds/boom.wav"
+
+# glyph codes in the draw list
+const SHIP 0
+const BULLET 1
+const ROCK 2
+const FLAME 3
+const END -1          # sentinel record: the host can't see the draw-list length
+
+enum ShipState { Flying | Dead { timer:i32 } }
+
+component Pos    v2
+component Vel    v2
+component Angle  f32
+component Ship   ShipState
+component Bullet { life:i32 }
+component Rock   { radius:f32 spin:f32 }
+
+resource Score { points:i32 deaths:i32 }              # what the host shows
+resource Field { rocks:i32 clock:i32 ship:Entity -1 } # rocks on the field, ticks since reset, the ship's id
+
+device Time   { dt ( -- f32 ) }
+device Boot   { seed ( -- i32 ) }
+device Cmd    { spawn-ship ( Pos Vel Angle Ship -- Entity )
+                spawn-bullet ( Pos Vel Bullet -- )  spawn-rock ( Pos Vel Angle Rock -- )
+                despawn ( Entity -- ) }
+device Screen { sprite ( Pos v2 f32 i32 -- ) }
+device Audio  { play ( Asset Pos f32 f32 -- ) }
+# particles are presentation, like sound: a burst says "sparks here, this tick" and is forgotten; the page
+# animates them from their seed and age (src/fx.ts), so they never touch the state or its hash
+record Burst  { count:i32 seed:u32 color:u32 speed:f32 life:f32 gravity:f32 size:f32 }
+device Fx     { burst ( Pos Vel Burst -- ) }
+input  Pad    { thrust:held  fire:pressed  turn:axis }
+
+# what the collision pairs tell the rest of the game; read one tick later, in emission order
+event Hit   { at:v2 vel:v2 radius:f32 } cap 64
+event Crash { at:v2 } cap 4
+
+use std.random   # device Rng, the seeded xorshift32 handler (kiln/std/random.kiln)
+
+layer Host     Time arg  Boot arg  Screen draw-list  Rng 1u seeded  Cmd world  Audio audio-list  Fx fx-list ;
+layer Headless Rng 42u seeded ;   # tests pin the generator with [ ... ] Headless provide
+
+# --- math ---
+: wrap ( x:f32 m:f32 -- f32 )  x m fmod m f+ m fmod ;   # into [0, m)
+: heading ( a:f32 -- v2 )  a fcos  a fsin  v2 ;
+: rand ( -- f32 ) +Rng  Rng.unit 2.0 f* 1.0 f- ;       # uniform in -1..1
+: torus ( d:f32 m:f32 -- f32 )  d fabs m fmod :> a  a  m a f-  fmin ;   # distance along a wrapped axis
+: wrap-dist ( a:Pos b:Pos -- f32 )                       # shortest distance on the wrapped field
+  a.x b.x f- W torus :> dx  a.y b.y f- H torus :> dy  dx dx f*  dy dy f*  f+ fsqrt ;
+
+# --- ship ---
+: thrust ( v:Vel a:f32 -- Vel ) +Pad +Time
+  v  Pad.thrust? [ a heading ACC Time.dt f* v2.scale v2.add ] when ;
+
+system drag ( v:Vel -- Vel )  where with Ship   v DRAG v2.scale ;
+
+system steer ( a:Angle v:Vel s:Ship -- Angle Vel ) +Pad +Time
+  s {
+    Flying [ a Pad.turn TURN f* Time.dt f* f+ :> a2  a2  v a2 thrust ]
+    Dead   [ drop a v ]
+  } match ;
+
+system fire ( p:Pos v:Vel a:Angle s:Ship -- ) +Pad +Cmd
+  s {
+    Flying [ Pad.fire-pressed? [ p  v a heading SHOT-V v2.scale v2.add  SHOT-LIFE Bullet  Cmd.spawn-bullet ] when ]
+    Dead   [ drop ]
+  } match ;
+
+system exhaust ( p:Pos v:Vel a:Angle s:Ship -- ) +Pad +Fx   # thrust: a few sparks a tick out of the tail
+  s {
+    Flying [ Pad.thrust? [ a heading :> h
+             p.x h.x SHIP-R f* f-  p.y h.y SHIP-R f* f-  Pos  v.x h.x 70.0 f* f-  v.y h.y 70.0 f* f-  Vel
+             4 0u 0xff8c57ff 14.0 0.45 0.0 2.6 Burst  Fx.burst ] when ]
+    Dead   [ drop ]
+  } match ;
+
+system respawn ( s:Ship p:Pos v:Vel a:Angle -- Ship Pos Vel Angle )
+  s {
+    Flying [ s p v a ]
+    Dead   [ 1 i- :> t  t 0 i<= [ Flying Ship  CX CY Pos  0.0 0.0 Vel  UP Angle ] [ t Dead Ship  p v a ] if ]
+  } match ;
+
+# --- everything with a velocity moves and wraps; rocks spin; bullets age ---
+system move ( p:Pos v:Vel -- Pos ) +Time
+  p v Time.dt v2.scale v2.add :> q  q  q.x W wrap >>x  q.y H wrap >>y ;
+
+system spin ( a:Angle k:Rock -- Angle ) +Time  a  k.spin Time.dt f*  f+ ;
+
+system age ( e:Entity b:Bullet -- Bullet ) +Cmd
+  b.life 1 i- :> l  l 0 i<= [ e Cmd.despawn ] when  b l >>life ;
+
+# --- rocks ---
+system live-rock ( k:Rock -- bool )  k.radius 0.0 f> ;   # a query: a rock hit this tick is spent (radius 0)
+: rock-vel ( -- Vel ) +Rng  rand ROCK-V f*  rand ROCK-V f*  Vel ;
+: add-rock ( p:Pos v:Vel r:f32 -- ) +Rng +Cmd
+  p v  Rng.unit TAU f* Angle  r rand SPIN f* Rock  Cmd.spawn-rock ;
+: new-rock ( -- ) +Rng +Cmd   # enters on the top edge, which wraps
+  Rng.unit W f* 0.0 Pos  rock-vel  Rng.unit 6.0 f* 7.0 f+  add-rock ;
+: split ( p:Pos v:Vel r:f32 -- ) +Rng +Cmd
+  r SPLIT f* :> s
+  s MIN-R f>= [ p  v rock-vel v2.add  s add-rock  p  v rock-vel v2.add  s add-rock ] when ;
+
+# --- collisions: detect, despawn, emit; the readers below do the rest next tick ---
+# a hit rock's radius and a spent bullet's life drop to 0 at once, so a later pair this tick skips them
+pairs shoot ( r:Entity rp:Pos rv:Vel k:Rock & b:Entity bp:Pos s:Bullet -- Rock & Bullet ) +Cmd +Hit
+  near 16.0 wrap W H
+  k.radius 0.0 f>  s.life 0 i> and  rp bp wrap-dist k.radius f< and
+  [ r Cmd.despawn  b Cmd.despawn  rp rv k.radius Hit.emit  k 0.0 >>radius  s 0 >>life ]
+  [ k s ] if ;
+
+pairs crash ( s:Ship sp:Pos & rp:Pos k:Rock -- Ship ) +Crash
+  near 20.0 wrap W H
+  s {
+    Flying [ sp rp wrap-dist  k.radius SHIP-R f+  f<  k.radius 0.0 f> and
+             [ sp Crash.emit  RESPAWN Dead Ship ] [ s ] if ]
+    Dead   [ drop s ]
+  } match ;
+
+# --- readers ---
+: on-hit ( h:Hit -- ) +Rng +Cmd +Score +Audio +Fx
+  Score.points 1 i+ Score.set-points
+  bang h.at.x h.at.y Pos  0.6 1.0 Audio.play
+  h.at.x h.at.y Pos  h.vel.x h.vel.y Vel  40 0u 0xc9cfd8ff 45.0 0.8 0.0 1.8 Burst  Fx.burst
+  h.at.x h.at.y Pos  h.vel.x h.vel.y Vel  h.radius split ;
+: on-crash ( c:Crash -- ) +Score +Audio +Fx
+  Score.deaths 1 i+ Score.set-deaths  boom c.at.x c.at.y Pos 1.0 1.0 Audio.play
+  c.at.x c.at.y Pos  0.0 0.0 Vel  90 1u 0xff9a4dff 70.0 1.2 0.0 2.4 Burst  Fx.burst ;
+
+# --- rocks arrive over time, while fewer than ROCKS are live ---
+: arrivals ( -- ) +Rng +Cmd +Field +World
+  Field.clock 1 i+ :> c  c Field.set-clock
+  [ live-rock ] count :> n  n Field.set-rocks
+  c ROCK-GAP imod 0 i=  n ROCKS i<  and [ new-rock ] when ;
+
+# --- the tick: order is explicit; last tick's events are read first ---
+: tick ( World -- World ) +Time +Pad +Rng +Cmd +Field +Score +Audio +Hit +Crash +World +Fx
+  [ on-hit ] each-event  [ on-crash ] each-event
+  [ steer ] each  [ drag ] each  [ fire ] each  [ exhaust ] each  [ move ] each  [ spin ] each  [ age ] each
+  [ shoot ] each-pair  [ crash ] each-pair  [ respawn ] each  arrivals ;
+
+# --- drawing: one 24-byte sprite record per entity ( x y hx hy size glyph ) ---
+system draw-rock ( p:Pos a:Angle k:Rock -- ) +Screen  p a heading k.radius ROCK Screen.sprite ;
+system draw-bullet ( p:Pos -- ) +Screen  where with Bullet  p 0.0 0.0 v2 1.0 BULLET Screen.sprite ;
+system draw-ship ( p:Pos a:Angle s:Ship -- ) +Screen +Pad
+  s {
+    Flying [ p a heading SHIP-R  Pad.thrust? [ FLAME ] [ SHIP ] if  Screen.sprite ]
+    Dead   [ drop ]
+  } match ;
+: draw ( World -- World ) +Screen +Pad
+  [ draw-rock ] each  [ draw-bullet ] each  [ draw-ship ] each
+  0.0 0.0 Pos 0.0 0.0 v2 0.0 END Screen.sprite ;
+
+: reset ( World -- World ) +Boot +Rng +Score +Field +Cmd
+  drop empty-world  Boot.seed u32 Rng.reseed  Score.reset  Field.reset
+  CX CY Pos  0.0 0.0 Vel  UP Angle  Flying Ship  Cmd.spawn-ship  Field.set-ship ;
+
+export reset tick draw
+
+# --- tests: Time.dt is 1/60 ---
+test wrap-right    { 321.0 W }  [ wrap ]  => { 1.0 } ;
+test wrap-left     { -2.0 W }   [ wrap ]  => { 318.0 } ;
+test move-wraps    { 319.5 90.0 Pos 60.0 0.0 Vel }  [ move ]  => { 0.5 90.0 Pos } ;
+test heading-up    { UP }  [ heading .y ]  => { -1.0 } ;
+test heading-right { 0.0 }  [ heading ]  => { 1.0 0.0 v2 } ;
+test dead-ship-waits
+  { 5 Dead Ship 5.0 5.0 Pos 1.0 1.0 Vel 0.5 Angle }  [ respawn ]
+  => { 4 Dead Ship 5.0 5.0 Pos 1.0 1.0 Vel 0.5 Angle } ;
+test dead-ship-respawns
+  { 1 Dead Ship 5.0 5.0 Pos 1.0 1.0 Vel 0.5 Angle }  [ respawn ]
+  => { Flying Ship CX CY Pos 0.0 0.0 Vel UP Angle } ;
+test crash-kills
+  { Flying Ship 100.0 50.0 Pos 108.0 50.0 Pos 4.0 0.0 Rock }  [ crash ]  => { RESPAWN Dead Ship }  emits Crash { Crash 100.0 50.0 } ;
+test crash-misses
+  { Flying Ship 100.0 50.0 Pos 110.0 50.0 Pos 4.0 0.0 Rock }  [ crash ]  => { Flying Ship }  emits Crash { } ;
+test crash-across-the-edge
+  { Flying Ship 1.0 178.0 Pos 318.0 2.0 Pos 4.0 0.0 Rock }  [ crash ]  => { RESPAWN Dead Ship }  emits Crash { Crash 1.0 178.0 } ;
+test shot-across-the-edge
+  { 1 Entity 319.0 90.0 Pos 0.0 0.0 Vel 12.0 0.5 Rock  2 Entity 2.0 90.0 Pos 10 Bullet }  [ shoot ]
+  => { 0.0 0.5 Rock 0 Bullet }  emits Hit { Hit 319.0 90.0 0.0 0.0 12.0 } ;
+test shot-misses
+  { 3 Entity 10.0 20.0 Pos 1.0 2.0 Vel 8.0 0.5 Rock  4 Entity 19.0 20.0 Pos 30 Bullet }  [ shoot ]
+  => { 8.0 0.5 Rock  30 Bullet }  emits Hit { } ;
+test spent-rock-ignored
+  { 3 Entity 10.0 20.0 Pos 1.0 2.0 Vel 0.0 0.5 Rock  4 Entity 10.0 20.0 Pos 30 Bullet }  [ shoot ]
+  => { 0.0 0.5 Rock  30 Bullet }  emits Hit { } ;
+test hit-scores-and-bangs
+  { 10.0 20.0 v2 1.0 2.0 v2 8.0 Hit }  [ [ on-hit ] Headless provide  Score.points ]  =>  { 1 }  emits Audio { play bang 10.0 20.0 0.0 0.6 1.0 } ;
+test crash-counts-and-booms
+  { 100.0 50.0 v2 Crash }  [ on-crash Score.deaths ]  =>  { 1 }  emits Audio { play boom 100.0 50.0 0.0 1.0 1.0 } ;
+test no-rocks-in-tests { }  [ [ live-rock ] count ]  =>  { 0 } ;
+test torus-distance   { 2.0 0.0 Pos 318.0 0.0 Pos }  [ wrap-dist ]  => { 4.0 } ;
+test dead-ship-cant-crash
+  { 7 Dead Ship 100.0 50.0 Pos 100.0 50.0 Pos 4.0 0.0 Rock }  [ crash ]  => { 7 Dead Ship } ;
+test bullet-ages      { 0 Entity 9 Bullet }  [ age ]  => { 8 Bullet } ;
+test pinned-rng       { }  [ [ rand ] Headless provide  [ rand ] Headless provide  f= ]  => { true } ;

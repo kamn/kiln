@@ -1,0 +1,117 @@
+{
+ "name": "the first screen: texts, disabled buttons, no focus; the first move focuses the first button; no wrap at the top",
+ "script": [
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "start-money",
+   "at": 0,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 3000
+  },
+  {
+   "label": "start-sort",
+   "at": 0,
+   "column": "Shop.sort",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "texts",
+   "at": 1,
+   "ui": "texts",
+   "value": [
+    "Gold: 30.00",
+    "Bag: empty",
+    "Welcome",
+    "Arrows 0.45 x20",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Bow 12.50 x1",
+    "Sword 12.50 x2",
+    "Lantern 6.00 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "disabled",
+   "at": 1,
+   "ui": "disabled",
+   "value": [
+    "Lantern 6.00 x0",
+    "Sell"
+   ]
+  },
+  {
+   "label": "no-focus",
+   "at": 2,
+   "ui": "focused",
+   "value": null
+  },
+  {
+   "label": "time-2",
+   "at": 2,
+   "column": "Shop.time",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "first-move",
+   "at": 3,
+   "ui": "focused",
+   "value": "Arrows 0.45 x20"
+  },
+  {
+   "label": "up-at-top-stays",
+   "at": 4,
+   "ui": "focused",
+   "value": "Arrows 0.45 x20"
+  },
+  {
+   "label": "still-first",
+   "at": 6,
+   "ui": "focused",
+   "value": "Arrows 0.45 x20"
+  },
+  {
+   "label": "time-7",
+   "at": 7,
+   "column": "Shop.time",
+   "entities": 0,
+   "op": "==",
+   "value": 7
+  }
+ ]
+}

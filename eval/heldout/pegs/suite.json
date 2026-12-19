@@ -1,0 +1,1 @@
+{ "entities": 16, "init": "reset", "per_tick": ["tick"], "critic": { "seeds": 3, "ticks": 600 } }

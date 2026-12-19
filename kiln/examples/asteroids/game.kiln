@@ -1,0 +1,89 @@
+# Keep the original simulation shared with the WebGL page and headless tests.
+# This entry point paints the whole game in portable 2D commands.
+const MAX-ENTITIES 2048
+use "asteroids.kiln"
+use std.canvas
+use std.text
+layer Arcade Time arg Boot arg Canvas draw-list Rng 1u seeded Cmd world Audio audio-list Fx fx-list ;
+
+const ICE 0xb6f7ffffu
+const TEAL 0x45cedfffu
+const EMBER 0xff9955ffu
+const WHITE 0xf9f4dcffu
+: dot ( x:f32 y:f32 ink:u32 -- ) +Canvas  x y v2 1.0 1.0 v2 ink Canvas.rect ;
+: stroke ( a:v2 b:v2 ink:u32 -- ) +Canvas  a b 1.0 ink Canvas.line ;
+: orbit ( p:Pos a:f32 radius:f32 -- v2 )
+  p.x a fcos radius f* f+ p.y a fsin radius f* f+ v2 ;
+
+# Parallax dust uses the clock only, never the simulation's RNG.
+: stars ( -- ) +Canvas +Field
+  W H v2 Canvas.size
+  0.0 0.0 v2 W H v2 0x090e20ffu Canvas.rect
+  124 [ :> j
+    j 109 i* j j i* 19 i* i+ i>f
+    Field.clock i>f j 3 imod 1 i+ i>f 0.019 f* f* f- W wrap :> x
+    j 83 i* j j i* 7 i* i+ i>f H fmod :> y
+    x y j 9 imod 0 i= [ 0x7399baffu ] [ 0x29354fffu ] if dot
+  ] times ;
+
+data rim f32[] { 1.0 0.81 0.92 0.75 1.04 0.84 1.0 0.89 0.77 1.03 }
+: vertex ( p:Pos a:f32 r:f32 j:i32 -- v2 )
+  p a j i>f 0.62831855 f* f+ r rim j 10 imod at f* orbit ;
+system rock-art ( p:Pos a:Angle k:Rock -- ) +Canvas
+  10 [ :> j
+    p a k.radius j vertex p a k.radius j 1 i+ vertex
+    j 3 i< [ 0xc3b9c3ffu ] [ 0x827993ffu ] if stroke
+  ] times
+  p a k.radius 0.55 f* 2 vertex p a k.radius 0.69 f* 3 vertex 0x4b4762ffu stroke
+  p a k.radius 0.69 f* 3 vertex p a k.radius 0.55 f* 4 vertex 0x4b4762ffu stroke ;
+
+system bolt-art ( p:Pos v:Vel -- ) +Canvas where with Bullet
+  p.x v.x 0.018 f* f- p.y v.y 0.018 f* f- v2 p.x p.y v2 EMBER stroke
+  p.x p.y WHITE dot ;
+
+system ship-art ( p:Pos a:Angle s:Ship -- ) +Canvas +Pad +Field
+  s {
+    Flying [
+      p a 6.0 orbit :> nose  p a 2.47 f- 5.5 orbit :> left  p a 2.47 f+ 5.5 orbit :> right
+      p a -2.0 orbit :> rear
+      Pad.thrust? [
+        p a Field.clock 4 imod i>f -8.0 swap f- orbit :> tail
+        rear tail 2.0 EMBER Canvas.line
+        rear p a -6.0 orbit WHITE stroke
+      ] when
+      left nose ICE stroke  nose right ICE stroke
+      right rear TEAL stroke  rear left TEAL stroke
+      rear p a 2.5 orbit TEAL stroke
+    ]
+    Dead [ drop ]
+  } match ;
+
+# Five three-bit rows per digit. The outlined ship and the cross mark
+# the score and lost ships, so the display also works on a small screen.
+data digits i32[] {
+  7 5 5 5 7   2 6 2 2 7   7 1 7 4 7   7 1 7 1 7   5 5 7 1 1
+  7 4 7 1 7   7 4 7 5 7   7 1 2 2 2   7 5 7 5 7   7 5 7 1 7
+}
+: number ( s:Text x:f32 ink:u32 -- ) +Canvas
+  s text-len [ :> i
+    s i text-at 48 i- 5 i* :> start
+    5 [ :> row digits start row i+ at :> bits
+      3 [ :> col
+        bits 0 4u col shr i+ i/ 2 imod 1 i= [
+          x i 5 i* col i+ i>f f+ 7.0 row i>f f+ ink dot
+        ] when
+      ] times
+    ] times
+  ] times ;
+: score-strip ( -- ) +Canvas +Score
+  6.0 12.0 v2 9.0 6.0 v2 TEAL stroke
+  9.0 6.0 v2 12.0 12.0 v2 TEAL stroke
+  Score.points 5 fmt-pad 17.0 ICE number
+  48.0 7.0 v2 52.0 11.0 v2 EMBER stroke
+  52.0 7.0 v2 48.0 11.0 v2 EMBER stroke
+  Score.deaths 3 fmt-pad 57.0 WHITE number ;
+
+: paint ( World -- World ) +Canvas +Pad +Field +Score
+  stars [ rock-art ] each [ bolt-art ] each [ ship-art ] each score-strip ;
+
+export reset tick paint

@@ -1,0 +1,149 @@
+const MAX-ENTITIES 16
+font body "fonts/InstrumentSans.ttf" 14
+input Pad { ui-up:pressed  ui-down:pressed  ui-accept:pressed }
+
+record Item { name:Str price:i32 stock:i32 rank:i32 }
+# rank = position in name order (Arrows Bow Lantern Potion Shield Sword)
+data items Item[] { "Sword" 1250 2 5  "Shield" 900 1 4  "Potion" 155 5 3  "Bow" 1250 1 1  "Arrows" 45 20 0  "Lantern" 600 0 2 }
+
+component Shop { money:i32 bought:i32 bag:i32 sort:i32 time:i32 }
+
+# receipt: rk 0 Welcome, 1 Bag full, 2 Need ramt more, 3 Bought ritem for ramt, 4 Sold ritem for ramt
+resource St { money:i32 3000 bought:i32 sort:i32 time:i32 stock:i32[6] bagi:i32[6] bagp:i32[6] rk:i32 ritem:i32 ramt:i32 }
+
+# ---- pure words ----
+
+: cur-price ( price:i32 bought:i32 -- i32 )
+  bought 3 i>=  [ price  price 10 i/  i- ]  [ price ]  if ;
+
+: money ( c:i32 -- Text )
+  c 100 imod :> r
+  c 100 i/ fmt-int "." concat
+  r 10 i<  [ 48 text-push ]  when
+  r fmt-int concat ;
+
+: sort-key ( k:i32 sort:i32 stock:i32 bought:i32 -- i32 )
+  items k at :> it
+  sort 1 i=  [ it.rank ]
+  [ stock 0 i>  [ it.price bought cur-price 8 i*  it.rank i+ ]  [ 100000000 it.rank i+ ]  if ]  if ;
+
+# item indices in display order: repeatedly pick the smallest key above the previous one (keys are distinct)
+: order ( stock:i32[6] sort:i32 bought:i32 -- i32[6] )
+  i32[6] -1
+  6 [ drop :> prev :> acc
+      -1 2147483647
+      6 [ :> k :> bk :> bi
+          k sort  stock k at  bought sort-key :> key
+          key prev i>  key bk i<  and  [ k key ]  [ bi bk ]  if ] times
+      :> bk :> bi
+      [ acc bi push ] Full [ acc ] catch  bk ] times
+  drop ;
+
+: bag-text ( bagi:i32[6] -- Text )
+  bagi len 0 i=  [ "Bag: empty" ]
+  [ "Bag: "  bagi [ :> it :> i  i 0 i>  [ ", " concat ]  when  items it at .name text concat ] each-in ]  if ;
+
+: receipt ( kind:i32 item:i32 amt:i32 -- Text )
+  kind 0 i=  [ "Welcome" ]
+  [ kind 1 i=  [ "Bag full" ]
+    [ kind 2 i=  [ "Need " amt money concat " more" concat ]
+      [ kind 3 i=  [ "Bought " ]  [ "Sold " ]  if
+        items item at .name text concat " for " concat  amt money concat ]  if ]  if ]  if ;
+
+: item-text ( k:i32 stock:i32 bought:i32 -- Text )
+  items k at :> it
+  it.name text " " concat  it.price bought cur-price money concat
+  " x" concat  stock fmt-int concat ;
+
+# ---- state ----
+
+: fill-stock ( -- ) +St  [ 2 1 5 1 20 0 ] i32[6] St.set-stock ;
+
+: buy ( k:i32 -- ) +St
+  St.bagi len 6 i>=  [ 1 St.set-rk ]
+  [ items k at .price St.bought cur-price :> p
+    St.money p i<
+    [ 2 St.set-rk  p St.money i- St.set-ramt ]
+    [ St.money p i- St.set-money
+      St.stock k  St.stock k at 1 i-  set St.set-stock
+      [ St.bagi k push ] Full [ St.bagi ] catch St.set-bagi
+      [ St.bagp p push ] Full [ St.bagp ] catch St.set-bagp
+      St.bought 1 i+ St.set-bought
+      3 St.set-rk  k St.set-ritem  p St.set-ramt ]  if ]  if ;
+
+: sell ( -- ) +St
+  St.bagi len 0 i>
+  [ [ St.bagi pop ] Empty [ St.bagi 0 ] catch :> k St.set-bagi
+    [ St.bagp pop ] Empty [ St.bagp 0 ] catch :> paid St.set-bagp
+    paid 2 i/ :> back
+    St.money back i+ St.set-money
+    St.stock k  St.stock k at 1 i+  set St.set-stock
+    4 St.set-rk  k St.set-ritem  back St.set-ramt ]  when ;
+
+# fired: -1 none, 0..5 item position, 6 sort, 7 sell
+: apply ( ord:i32[6] f:i32 -- ) +St
+  f 0 i>=  f 6 i<  and  [ ord f at buy ]  when
+  f 6 i=  [ 1 St.sort i- St.set-sort ]  when
+  f 7 i=  [ sell ]  when ;
+
+# ---- UI ----
+
+ui screen ( ord:i32[6] -- i32 ) +Ui +St
+  [ "Gold: " St.money money concat label
+    St.bagi bag-text label
+    St.rk St.ritem St.ramt receipt label
+    -1 6 [ :> i :> acc
+           ord i at :> k  St.stock k at :> s
+           k s St.bought item-text  s 0 i>  button-if  [ i ]  [ acc ]  if ] times
+    St.sort 0 i=  [ "Sort: price" ]  [ "Sort: name" ]  if  button  [ drop 6 ]  when
+    "Sell"  St.bagi len 0 i>  button-if  [ drop 7 ]  when ] panel
+  center 0.0 place ;
+
+system publish ( -- Shop ) +St
+  St.money St.bought St.bagi len St.sort St.time Shop ;
+
+: reset ( World -- World ) +St
+  St.reset fill-stock [ publish ] each ;
+
+: tick ( World -- World ) +Ui +St
+  St.stock St.sort St.bought order :> ord
+  ord screen :> f
+  ord f apply
+  St.time 1 i+ St.set-time
+  [ publish ] each ;
+
+export reset tick
+
+# ---- tests ----
+
+test money-30    { 3000 }  [ money ]  =>  { "30.00" } ;
+test money-1125  { 1125 }  [ money ]  =>  { "11.25" } ;
+test money-36    { 36 }    [ money ]  =>  { "0.36" } ;
+test money-5     { 5 }     [ money ]  =>  { "0.05" } ;
+test money-610   { 610 }   [ money ]  =>  { "6.10" } ;
+test price-full  { 1250 2 }  [ cur-price ]  =>  { 1250 } ;
+test price-disc  { 1250 3 }  [ cur-price ]  =>  { 1125 } ;
+test price-45    { 45 5 }    [ cur-price ]  =>  { 41 } ;
+test price-155   { 155 3 }   [ cur-price ]  =>  { 140 } ;
+test order-price { [ 2 1 5 1 20 0 ] i32[6] 0 0 }  [ order ]  =>  { [ 4 2 1 3 0 5 ] i32[6] } ;
+test order-name  { [ 2 1 5 1 20 0 ] i32[6] 1 0 }  [ order ]  =>  { [ 4 3 5 2 1 0 ] i32[6] } ;
+test order-out   { [ 0 1 5 0 20 1 ] i32[6] 0 0 }  [ order ]  =>  { [ 4 2 5 1 3 0 ] i32[6] } ;
+test bag-empty   { i32[6] }  [ bag-text ]  =>  { "Bag: empty" } ;
+test bag-three   { [ 3 2 2 ] i32[6] }  [ bag-text ]  =>  { "Bag: Bow, Potion, Potion" } ;
+test rc-welcome  { 0 0 0 }  [ receipt ]  =>  { "Welcome" } ;
+test rc-full     { 1 0 0 }  [ receipt ]  =>  { "Bag full" } ;
+test rc-need     { 2 0 350 }  [ receipt ]  =>  { "Need 3.50 more" } ;
+test rc-bought   { 3 3 1250 }  [ receipt ]  =>  { "Bought Bow for 12.50" } ;
+test rc-sold     { 4 3 625 }  [ receipt ]  =>  { "Sold Bow for 6.25" } ;
+test item-arrows { 4 20 0 }  [ item-text ]  =>  { "Arrows 0.45 x20" } ;
+test item-disc   { 0 2 3 }  [ item-text ]  =>  { "Sword 11.25 x2" } ;
+test buy-bow     { }  [ fill-stock 3 buy  St.money St.bought St.stock 3 at St.rk St.ramt St.bagi len ]  =>  { 1750 1 0 3 1250 1 } ;
+test buy-need    { }  [ fill-stock 0 buy 0 buy 0 buy  St.money St.rk St.ramt St.bought ]  =>  { 500 2 750 2 } ;
+test buy-full    { }  [ fill-stock 4 buy 4 buy 4 buy 4 buy 4 buy 4 buy 4 buy  St.rk St.bagi len St.money ]  =>  { 1 6 2742 } ;
+test sell-bow    { }  [ fill-stock 3 buy sell  St.money St.bought St.stock 3 at St.rk St.ramt St.bagi len ]  =>  { 2375 1 1 4 625 0 } ;
+test sell-empty  { }  [ sell St.money St.rk ]  =>  { 3000 0 } ;
+test apply-sort  { }  [ i32[6] 6 apply  St.sort ]  =>  { 1 } ;
+test apply-item  { }  [ fill-stock  [ 4 2 1 3 0 5 ] i32[6] 0 apply  St.bagi 0 at St.money ]  =>  { 4 2955 } ;
+test apply-sell  { }  [ fill-stock 2 buy  i32[6] 7 apply  St.bagi len St.money ]  =>  { 0 2922 } ;
+test apply-none  { }  [ i32[6] -1 apply  St.money St.sort ]  =>  { 3000 0 } ;
+test publish-it  { }  [ publish ]  =>  { 3000 0 0 0 0 Shop } ;

@@ -1,0 +1,338 @@
+{
+ "name": "sorting by name: the Sort button keeps the focus; a sold-out item stays in place, disabled, and hands the focus up; sorting back",
+ "script": [
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "sort-pressed",
+   "at": 10,
+   "column": "Shop.sort",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "receipt-kept",
+   "at": 11,
+   "ui": "texts",
+   "value": [
+    "Gold: 30.00",
+    "Bag: empty",
+    "Welcome",
+    "Arrows 0.45 x20",
+    "Bow 12.50 x1",
+    "Lantern 6.00 x0",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Sword 12.50 x2",
+    "Sort: name",
+    "Sell"
+   ]
+  },
+  {
+   "label": "focus-on-sort-name",
+   "at": 11,
+   "ui": "focused",
+   "value": "Sort: name"
+  },
+  {
+   "label": "focus-bow",
+   "at": 16,
+   "ui": "focused",
+   "value": "Bow 12.50 x1"
+  },
+  {
+   "label": "bow-bought",
+   "at": 17,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 1750
+  },
+  {
+   "label": "bow-disabled-in-place",
+   "at": 18,
+   "ui": "texts",
+   "value": [
+    "Gold: 17.50",
+    "Bag: Bow",
+    "Bought Bow for 12.50",
+    "Arrows 0.45 x20",
+    "Bow 12.50 x0",
+    "Lantern 6.00 x0",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Sword 12.50 x2",
+    "Sort: name",
+    "Sell"
+   ]
+  },
+  {
+   "label": "disabled-by-name",
+   "at": 18,
+   "ui": "disabled",
+   "value": [
+    "Bow 12.50 x0",
+    "Lantern 6.00 x0"
+   ]
+  },
+  {
+   "label": "focus-up-to-arrows",
+   "at": 18,
+   "ui": "focused",
+   "value": "Arrows 0.45 x20"
+  },
+  {
+   "label": "arrows-bought",
+   "at": 20,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 1705
+  },
+  {
+   "label": "sword-at-discount",
+   "at": 27,
+   "ui": "texts",
+   "value": [
+    "Gold: 4.55",
+    "Bag: Bow, Arrows, Sword",
+    "Bought Sword for 12.50",
+    "Arrows 0.41 x19",
+    "Bow 11.25 x0",
+    "Lantern 5.40 x0",
+    "Potion 1.40 x5",
+    "Shield 8.10 x1",
+    "Sword 11.25 x1",
+    "Sort: name",
+    "Sell"
+   ]
+  },
+  {
+   "label": "potion-bought",
+   "at": 31,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 315
+  },
+  {
+   "label": "focus-sort",
+   "at": 36,
+   "ui": "focused",
+   "value": "Sort: name"
+  },
+  {
+   "label": "back-to-price",
+   "at": 37,
+   "column": "Shop.sort",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "price-order-again",
+   "at": 38,
+   "ui": "texts",
+   "value": [
+    "Gold: 3.15",
+    "Bag: Bow, Arrows, Sword, Potion",
+    "Bought Potion for 1.40",
+    "Arrows 0.41 x19",
+    "Potion 1.40 x4",
+    "Shield 8.10 x1",
+    "Sword 11.25 x1",
+    "Bow 11.25 x0",
+    "Lantern 5.40 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "price-disabled",
+   "at": 38,
+   "ui": "disabled",
+   "value": [
+    "Bow 11.25 x0",
+    "Lantern 5.40 x0"
+   ]
+  },
+  {
+   "label": "focus-kept",
+   "at": 38,
+   "ui": "focused",
+   "value": "Sort: price"
+  }
+ ]
+}

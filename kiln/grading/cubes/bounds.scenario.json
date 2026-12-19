@@ -1,0 +1,13 @@
+{
+  "name": "with no input, cubes stay in the box and never fly off",
+  "script": [ { "ticks": 900 } ],
+  "expect": [
+    { "label": "above-floor", "at": 900, "column": "Pos.y", "op": ">=", "value": 0 },
+    { "label": "below-ceiling", "at": 900, "column": "Pos.y", "op": "<=", "value": 60 },
+    { "label": "falling-at-tick-1", "at": 1, "column": "Vel.y", "op": "<", "value": 25 },
+    { "label": "inside-right-wall", "at": 900, "column": "Pos.x", "op": "<=", "value": 40 },
+    { "label": "inside-left-wall", "at": 900, "column": "Pos.x", "op": ">=", "value": -40 },
+    { "label": "inside-back-wall", "at": 900, "column": "Pos.z", "op": "<=", "value": 40 },
+    { "label": "inside-front-wall", "at": 900, "column": "Pos.z", "op": ">=", "value": -40 }
+  ]
+}

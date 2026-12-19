@@ -1,0 +1,239 @@
+use std.math
+use "store.kiln"
+layer Project Store 24 buffers Job arg ;
+
+# Stack horizontal slices around their ankle pivot. The orientation and pose
+# come from Canvas.stack. All geometry and light values live in this module.
+const P-BOUNDS 13
+const P-SHADES 14
+const P-COLOR 15
+const P-DEPTH 16
+const P-DEPTH-SCALE 32768.0
+const P-DEPTH-BREAK 108134  # 3.3 * P-DEPTH-SCALE, rounded to a whole step
+
+record PBox { left:i32 top:i32 right:i32 bottom:i32 }
+: p-include ( b:PBox x:i32 y:i32 -- PBox )
+  b.left x nmin b.top y nmin b.right x nmax b.bottom y nmax PBox ;
+: p-layer-box ( s:i32 index:i32 -- PBox ) +Store
+  s s -1 -1 PBox s [ :> y
+    index s i* y i+ s i* :> row
+    s [ :> x VOXELS row x i+ Store.read 0 i> [ x y p-include ] when ] times
+  ] times ;
+: p-cache-box ( b:PBox base:i32 -- ) +Store
+  P-BOUNDS base b.left Store.write
+  P-BOUNDS base 1 i+ b.top Store.write
+  P-BOUNDS base 2 i+ b.right Store.write
+  P-BOUNDS base 3 i+ b.bottom Store.write ;
+: p-box ( index:i32 -- PBox ) +Store
+  index 4 i* :> base
+  P-BOUNDS base Store.read P-BOUNDS base 1 i+ Store.read
+  P-BOUNDS base 2 i+ Store.read P-BOUNDS base 3 i+ Store.read PBox ;
+
+# Palette rows contain eight lighting levels. Emitters keep their own color.
+# Each level has normal, occluded, hit, and occluded-hit variants in RGBA.
+record Pigment { red:i32 green:i32 blue:i32 }
+data luminance i32[] { 490 660 790 900 1000 1120 1110 1080 }
+: p-unpack ( rgb:i32 -- Pigment )
+  rgb 65536 i/ rgb 256 i/ 256 imod rgb 256 imod Pigment ;
+: p-rgba ( ink:Pigment -- i32 )
+  ink.blue 65536 i* ink.green 256 i* i+ ink.red i+ 16777216 i- ;
+: p-emits? ( rgb:i32 -- bool )
+  rgb 0xffef70 i= rgb 0xfffcac i= or rgb 0xcaff30 i= or rgb 0xff5121 i= or ;
+: p-lit ( c:i32 lum:i32 shadow:i32 cold:i32 hot:i32 -- i32 )
+  c lum i* shadow i+ cold i+ hot i+ 1000 i/ 255 nmin ;
+: p-light ( rgb:i32 tone:i32 -- Pigment )
+  rgb p-unpack :> c
+  rgb p-emits? [ c ] [
+    luminance tone at :> lum
+    1000 lum i- 0 nmax :> dim
+    tone 6 i= [ 1000 ] [ 0 ] if :> edge
+    tone 7 i= [ 1048 ] [ 0 ] if :> rim
+    c.red lum dim 5 i* edge 18 i* rim 84 i* p-lit
+    c.green lum dim 5 i* edge 28 i* rim 46 i* p-lit
+    c.blue lum dim 23 i* edge 29 i* rim 15 i* p-lit Pigment
+  ] if ;
+: p-occlude ( ink:Pigment -- Pigment )
+  ink.red 2 i/ 8 i+ ink.green 2 i/ 6 i+ ink.blue 2 i/ 16 i+ Pigment ;
+: p-tint ( channel:i32 tint:i32 -- i32 )
+  channel 65 i* tint 190 i* i+ 127 i+ 255 i/ ;
+: p-flash ( ink:Pigment -- Pigment )
+  ink.red 255 p-tint ink.green 241 p-tint ink.blue 201 p-tint Pigment ;
+: p-cache-color ( c:Pigment index:i32 -- ) +Store
+  c p-occlude :> shade
+  P-SHADES index c p-rgba Store.write
+  P-SHADES index 1 i+ shade p-rgba Store.write
+  P-SHADES index 2 i+ c p-flash p-rgba Store.write
+  P-SHADES index 3 i+ shade p-flash p-rgba Store.write ;
+
+: prepare ( World -- World ) +Store
+  META 0 Store.read :> s
+  META 1 Store.read META 2 Store.read i* :> layers
+  P-BOUNDS layers 4 i* 4 Store.alloc
+  layers [ :> index s index p-layer-box index 4 i* p-cache-box ] times
+  META 3 Store.read :> count
+  P-SHADES count 32 i* 4 Store.alloc
+  count [ :> id PALETTE id Store.read :> rgb
+    8 [ :> j rgb j p-light id 8 i* j i+ 4 i* p-cache-color ] times
+  ] times
+  16 16 29 Pigment 0 p-cache-color ;
+
+record PView {
+  size:i32 plane:i32 height:i32 width:i32 rows:i32
+  cx:f32 cy:f32 scale:f32 cos:f32 sin:f32 pitch:f32 lift:f32 step:f32
+}
+# A quantized cardinal direction should sit exactly on its source texels.
+: p-cardinal ( n:f32 -- f32 ) n fabs 0.000001 f< [ 0.0 ] [ n ] if ;
+: p-view ( s:i32 h:i32 -- PView ) +Job
+  Job.pitch :> pitch Job.detail :> detail Job.angle :> angle
+  1.0 pitch pitch f* f- fsqrt :> lift
+  s s s i* h 68 detail i* 84 detail i*
+  34 detail i* i>f 54 detail i* i>f detail i>f angle fcos p-cardinal angle fsin p-cardinal
+  pitch lift lift pitch 3.0 f* f/ PView ;
+
+# Rotate the occupied rectangle before scanning. Empty layers cost one lookup.
+: p-footprint ( v:PView b:PBox z:i32 -- PBox )
+  v.size i>f 0.5 f* :> center
+  b.left i>f center f- 0.5 f- :> l
+  b.top i>f center f- 0.5 f- :> t
+  b.right i>f center f- 0.5 f+ :> r
+  b.bottom i>f center f- 0.5 f+ :> d
+  l v.cos f* r v.cos f* fmin t v.sin f* d v.sin f* fmax f- :> left
+  l v.cos f* r v.cos f* fmax t v.sin f* d v.sin f* fmin f- :> right
+  l v.sin f* r v.sin f* fmin t v.cos f* d v.cos f* fmin f+ :> top
+  l v.sin f* r v.sin f* fmax t v.cos f* d v.cos f* fmax f+ :> bottom
+  left v.scale f* ffloor v.cx f+ f>i 0 nmax
+  top v.pitch f* z i>f 0.5 f+ v.lift f* f- v.scale f* ffloor v.cy f+ f>i 0 nmax
+  right v.scale f* ceil f>i v.cx f>i i+ v.width 1 i- nmin
+  bottom v.pitch f* z i>f 0.5 f- v.lift f* f- v.scale f* ceil f>i v.cy f>i i+ v.rows 1 i- nmin PBox ;
+
+# Estimate the surface normal from neighboring cells. Upper faces receive
+# moonlight, exposed sides are warmer, and overhangs cast a short shadow.
+: p-solid ( i:i32 -- i32 ) +Store VOXELS i Store.read 0 i> [ 1 ] [ 0 ] if ;
+: p-slope ( at:i32 axis:i32 size:i32 step:i32 -- f32 ) +Store
+  axis 0 i> [ at step i- p-solid ] [ 0 ] if
+  axis 1 i+ size i< [ at step i+ p-solid ] [ 0 ] if i- i>f ;
+: p-overhead? ( v:PView at:i32 z:i32 offset:i32 -- bool ) +Store
+  z offset i+ v.height i< [ at v.plane offset i* i+ p-solid 0 i> ] [ false ] if ;
+: p-shade ( v:PView at:i32 x:i32 y:i32 z:i32 first:bool -- i32 ) +Store
+  at x v.size 1 p-slope :> nx
+  at y v.size v.size p-slope :> ny
+  nx v.cos f* ny v.sin f* f- :> side
+  first v at z 1 p-overhead? not and [
+    nx v.sin f* ny v.cos f* f+ :> face
+    side -0.2 f< [ 6 ] [ face -0.3 f< [ 7 ] [ side 0.2 f> [ 4 ] [ 5 ] if ] if ] if
+  ] [
+    v at z 2 p-overhead? v at z 3 p-overhead? or :> covered
+    side -0.35 f< [ covered [ 3 ] [ 4 ] if ] [
+      side 0.55 f> [ covered [ 0 ] [ 1 ] if ] [ covered [ 1 ] [ 2 ] if ] if
+    ] if
+  ] if ;
+
+# Sample the front edge and top of each slice so steep sides stay continuous.
+# Bias fixed-point depth away from zero, the value used for the empty sky.
+: p-ray ( v:PView base:i32 z:i32 dst:i32 col:f32 front:f32 -- ) +Store
+  v.size i>f 0.5 f* 0.5 f+ :> origin
+  origin col v.cos f* f+ :> u
+  origin col v.sin f* f- :> w
+  false 4 [
+    :> sample :> found
+    found [ true ] [
+      front sample i>f v.step f* f- :> sy
+      u sy v.sin f* f+ f>i :> x
+      w sy v.cos f* f+ f>i :> y
+      x 0 i>= x v.size i< and y 0 i>= and y v.size i< and [
+        base y v.size i* i+ x i+ :> at
+        VOXELS at Store.read :> id
+        id 0 i= [ false ] [
+          id 8 i* v at x y z sample 0 i= p-shade i+ :> code
+          P-COLOR dst code Store.write
+          P-DEPTH dst sy v.lift f* z i>f v.pitch f* f+ 128.0 f+ P-DEPTH-SCALE f* f>i Store.write
+          true
+        ] if
+      ] [ false ] if
+    ] if
+  ] times drop ;
+: p-blit ( area:PBox v:PView index:i32 z:i32 -- PBox ) +Store
+  index p-box :> b
+  b.left b.right i<= [
+    v b z p-footprint :> region
+    index v.plane i* :> base
+    region.bottom region.top i- 1 i+ [
+      region.top i+ :> y
+      y i>f v.cy f- v.scale f/ z i>f 0.5 f+ v.lift f* f+ v.pitch f/ :> front
+      region.right region.left i- 1 i+ [
+        region.left i+ :> x
+        y v.width i* x i+ :> dst
+        P-COLOR dst Store.read 0 i= [
+          v base z dst x i>f v.cx f- v.scale f/ front p-ray
+        ] when
+      ] times
+    ] times
+    area region.left region.top p-include region.right region.bottom p-include
+  ] [ area ] if ;
+
+# The outer ink line touches a solid neighbor. Inside the shape, darken the
+# farther pixel where the depth changes by more than 3.3 world units.
+: p-edge? ( i:i32 stride:i32 -- bool ) +Store
+  P-COLOR i 1 i- Store.read P-COLOR i 1 i+ Store.read i+
+  P-COLOR i stride i- Store.read i+ P-COLOR i stride i+ Store.read i+ 0 i> ;
+: p-recess? ( i:i32 stride:i32 -- bool ) +Store
+  P-DEPTH i Store.read P-DEPTH-BREAK i+ :> threshold
+  P-DEPTH i stride i- Store.read threshold i>
+  P-DEPTH i 1 i- Store.read threshold i> or
+  P-DEPTH i 1 i+ Store.read threshold i> or ;
+: p-outline ( area:PBox v:PView tint:i32 -- PBox ) +Store
+  # Only inspect projected slices and their one-pixel margin.
+  area.left 1 i- 1 nmax :> left
+  area.top 1 i- 1 nmax :> top
+  area.right 1 i+ v.width 2 i- nmin :> right
+  area.bottom 1 i+ v.rows 2 i- nmin :> bottom
+  v.width v.rows -1 -1 PBox
+  bottom top i- 1 i+ [
+    top i+ :> y
+    right left i- 1 i+ [
+      left i+ :> x y v.width i* x i+ :> i
+      P-COLOR i Store.read :> code
+      code 0 i= [ i v.width p-edge? ] [ true ] if [
+        code 0 i= [ tint ] [
+          code 4 i* tint i+ i v.width p-recess? [ 1 i+ ] when
+        ] if :> variant
+        OUTPUT i P-SHADES variant Store.read Store.write
+        x y p-include
+      ] when
+    ] times
+  ] times ;
+: p-blank ( slot:i32 count:i32 -- ) +Store
+  slot Store.length count i= [ slot Store.clear ] [ slot count 4 Store.alloc ] if ;
+: p-result ( v:PView b:PBox -- ) +Store
+  META 4 b.left Store.write META 5 b.top Store.write
+  META 6 b.right Store.write META 7 b.bottom Store.write
+  META 9 v.width Store.write META 10 v.rows Store.write
+  META 11 v.cx f>i Store.write META 12 v.cy f>i Store.write ;
+
+: compose ( World -- World ) +Store +Job
+  META 0 Store.read META 1 Store.read p-view :> v
+  v.width v.rows i* :> n
+  OUTPUT n p-blank P-COLOR n p-blank P-DEPTH n p-blank
+  Job.frame v.height i* :> first
+  v.width v.rows -1 -1 PBox
+  # Start at the top. A ray that has hit a surface can skip every lower slice.
+  v.height [ :> layer v.height 1 i- layer i- :> z v first z i+ z p-blit ] times
+  v Job.bright 0 i= [ 0 ] [ 2 ] if p-outline :> box
+  v box.right 0 i< [ 0 0 0 0 PBox ] [ box ] if p-result ;
+
+test projection-crop { 56 56 -1 -1 PBox } [ 5 9 p-include 3 17 p-include ] => { 3 9 5 17 PBox } ;
+test projection-shadow { 0x123456 0 } [ p-light ] => { 11 28 53 Pigment } ;
+test projection-rim { 0x123456 7 } [ p-light ] => { 107 104 108 Pigment } ;
+test projection-emitter { 0xffef70 0 } [ p-light ] => { 255 239 112 Pigment } ;
+test projection-occlusion { 18 52 86 Pigment } [ p-occlude ] => { 17 32 59 Pigment } ;
+test projection-flash { 0 0 0 Pigment } [ p-flash ] => { 190 180 150 Pigment } ;
+test projection-outline { 16 16 29 Pigment } [ p-rgba ] => { -14872560 } ;
+test projection-cardinal { -0.00000009 } [ p-cardinal ] => { 0.0 } ;
+test projection-pivot {
+  56 3136 44 68 84 34.0 54.0 1.0 1.0 0.0 0.6 0.8 0.444 PView
+  28 28 28 28 PBox 0
+} [ p-footprint ] => { 33 53 35 55 PBox } ;
+test projection-rotation {
+  56 3136 44 68 84 34.0 54.0 1.0 0.0 1.0 0.6 0.8 0.444 PView
+  32 24 33 26 PBox 4
+} [ p-footprint ] => { 35 52 39 55 PBox } ;

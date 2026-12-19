@@ -1,0 +1,82 @@
+# garden: four plots in a row. Point at a plot to plant, water or harvest it; a crop grows one step per
+# watered tick, ripens after 180, and withers after 300 dry ticks in a row.
+const MAX-ENTITIES 16
+const PLOT-W 240.0
+const WATER 120
+const RIPE 180
+const WITHER 300
+const POINTS 10
+
+# kiln prove: moisture is a Moisture everywhere (every word that takes a Crop may assume it and every word that
+# makes one proves it; the world invariant refine-Crop is inductive), and growth-bounded below is a theorem about grow
+refine Moisture i32 [ :> m  m 0 i>=  m WATER i<=  and ]
+component Plot { planted:bool ripe:bool score:i32 }
+component Crop { growth:i32 moisture:Moisture dry:i32 }
+input Pad { aim:point  plant:pressed  water:pressed  harvest:pressed }
+
+: in-plot? ( i:i32 a:v2 -- bool )
+  i i>f PLOT-W f* :> left  a.x left f>=  a.x left PLOT-W f+ f<  and ;
+
+: plant ( p:Plot c:Crop -- Plot Crop )
+  p.planted  [ p c ]  [ p true >>planted  0 0 0 Crop ]  if ;
+: water ( p:Plot c:Crop -- Plot Crop )
+  p.planted p.ripe not and  [ p  c WATER >>moisture ]  [ p c ]  if ;
+: harvest ( p:Plot c:Crop -- Plot Crop )
+  p.ripe [ p.score POINTS i+ ] [ p.score ] if :> s
+  p.planted  [ false false s Plot c ]  [ p c ]  if ;
+
+: watered ( p:Plot c:Crop -- Plot Crop )  requires [ c.moisture 0 i> ]
+  c  c.moisture 1 i- >>moisture  c.growth 1 i+ >>growth  0 >>dry :> c2
+  p  c2.growth RIPE i>= >>ripe  c2 ;
+: parched ( p:Plot c:Crop -- Plot Crop )
+  c  c.dry 1 i+ >>dry :> c2
+  c2.dry WITHER i>=  [ p false >>planted ]  [ p ]  if  c2 ;
+: grow ( p:Plot c:Crop -- Plot Crop )
+  p.planted p.ripe not and
+  [ p c  c.moisture 0 i>  [ watered ]  [ parched ]  if ]  [ p c ]  if ;
+
+system act ( e:Entity p:Plot c:Crop -- Plot Crop ) +Pad
+  p c  e Pad.aim in-plot?
+  [ Pad.plant-pressed? [ plant ] when
+    Pad.water-pressed? [ water ] when
+    Pad.harvest-pressed? [ harvest ] when ]  when ;
+system grow-all ( p:Plot c:Crop -- Plot Crop )  p c grow ;
+system clear ( -- Plot Crop )  false false 0 Plot  0 0 0 Crop ;
+
+: reset ( World -- World )  [ clear ] each ;
+: tick ( World -- World ) +Pad  [ act ] each  [ grow-all ] each ;
+export reset tick
+
+# kiln prove: both hold right after reset and every tick keeps them (inductive), so they hold in every reachable state
+system bad-moisture? ( c:Crop -- bool )  c.moisture 0 i<  c.moisture WATER i>  or ;
+system ripe-unplanted? ( p:Plot -- bool )  p.ripe  p.planted not  and ;
+invariant moisture-in-range [ [ bad-moisture? ] count 0 i= ]
+invariant ripe-is-planted [ [ ripe-unplanted? ] count 0 i= ]
+
+# k ticks of grow, and a theorem by induction on k: a crop's growth rises by at most one a tick
+ghost : grow-n ( p:Plot c:Crop k:i32 -- Plot Crop ) decreases [ k ]
+  k 0 i<=  [ p c ]  [ p c grow :> c2 :> p2  p2 c2 k 1 i- grow-n ]  if ;
+lemma growth-bounded ( p:Plot c:Crop k:i32 -- )
+  requires [ k 0 i>=  k 1000000 i<= and  c.growth 0 i>= and  c.growth 1000000 i<= and  c.growth k i+ 1000000 i<= and ]
+  ensures [ p c k grow-n :> c3 drop  c3.growth c.growth k i+ i<=  c3.growth c.growth i>= and ]
+  decreases [ k ]
+  k 0 i>  [ p c grow :> c2 :> p2  p2 c2 k 1 i- growth-bounded ]  when ;
+
+test in-plot-edge     { 1 240.0 5.0 v2 }  [ in-plot? ]  =>  { true } ;
+test in-plot-left     { 1 239.5 5.0 v2 }  [ in-plot? ]  =>  { false } ;
+test in-plot-right    { 1 480.0 5.0 v2 }  [ in-plot? ]  =>  { false } ;
+test plant-empty      { false false 3 Plot  7 7 7 Crop }  [ plant ]  =>  { true false 3 Plot  0 0 0 Crop } ;
+test plant-planted    { true false 3 Plot  7 7 7 Crop }  [ plant ]  =>  { true false 3 Plot  7 7 7 Crop } ;
+test water-sets       { true false 0 Plot  5 40 2 Crop }  [ water ]  =>  { true false 0 Plot  5 120 2 Crop } ;
+test water-empty      { false false 0 Plot  5 40 2 Crop }  [ water ]  =>  { false false 0 Plot  5 40 2 Crop } ;
+test harvest-ripe     { true true 20 Plot  180 3 0 Crop }  [ harvest ]  =>  { false false 30 Plot  180 3 0 Crop } ;
+test harvest-unripe   { true false 20 Plot  90 3 0 Crop }  [ harvest ]  =>  { false false 20 Plot  90 3 0 Crop } ;
+test harvest-empty    { false false 20 Plot  0 0 0 Crop }  [ harvest ]  =>  { false false 20 Plot  0 0 0 Crop } ;
+test grow-watered     { true false 0 Plot  178 5 4 Crop }  [ grow ]  =>  { true false 0 Plot  179 4 0 Crop } ;
+test grow-ripens      { true false 0 Plot  179 5 4 Crop }  [ grow ]  =>  { true true 0 Plot  180 4 0 Crop } ;
+test grow-dry         { true false 0 Plot  10 0 4 Crop }  [ grow ]  =>  { true false 0 Plot  10 0 5 Crop } ;
+test grow-withers     { true false 0 Plot  10 0 299 Crop }  [ grow ]  =>  { false false 0 Plot  10 0 300 Crop } ;
+test grow-ripe-rests  { true true 0 Plot  180 9 0 Crop }  [ grow ]  =>  { true true 0 Plot  180 9 0 Crop } ;
+test act-idle         { 2 Entity  false false 0 Plot  0 0 0 Crop }  [ act ]  =>  { false false 0 Plot  0 0 0 Crop } ;
+test grow-all-dry     { true false 0 Plot  10 0 4 Crop }  [ grow-all ]  =>  { true false 0 Plot  10 0 5 Crop } ;
+test clear-empties    { }  [ clear ]  =>  { false false 0 Plot  0 0 0 Crop } ;

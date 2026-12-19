@@ -1,0 +1,8 @@
+{
+  "name": "under random input every ball stays inside the floor and walls",
+  "script": [ { "ticks": 900, "random": 3 } ],
+  "expect": [
+    { "label": "above-floor", "at": 900, "column": "Pos.y", "op": ">=", "value": 0 },
+    { "label": "inside-left", "at": 900, "column": "Pos.x", "op": ">=", "value": 0 }
+  ]
+}

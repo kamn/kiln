@@ -1,0 +1,100 @@
+# std.tween: easing curves and a small tween record.
+#   use std.tween
+# Every ease-* word is ( t:f32 -- f32 ): t runs 0..1 and every curve maps 0 to 0 and 1 to 1
+# (back and elastic overshoot in between). Formulas: easings.net. f32 arithmetic and the built-in
+# fsin only, so the results are the same bits on every host.
+
+: ease-linear ( t:f32 -- f32 )  t ;
+: ease-quad-in ( t:f32 -- f32 )  t t f* ;
+: ease-quad-out ( t:f32 -- f32 )  1.0 t f- :> u   1.0  u u f*  f- ;
+: ease-quad-in-out ( t:f32 -- f32 )
+  t 0.5 f<  [ 2.0 t f* t f* ]  [ -2.0 t f* 2.0 f+ :> u   1.0  u u f* 2.0 f/  f- ]  if ;
+: ease-cubic-in ( t:f32 -- f32 )  t t f* t f* ;
+: ease-cubic-out ( t:f32 -- f32 )  1.0 t f- :> u   1.0  u u f* u f*  f- ;
+: ease-cubic-in-out ( t:f32 -- f32 )
+  t 0.5 f<  [ 4.0 t f* t f* t f* ]  [ -2.0 t f* 2.0 f+ :> u   1.0  u u f* u f* 2.0 f/  f- ]  if ;
+
+# back: overshoots by about 10% (c1 = 1.70158)
+const EASE-C1 1.70158
+const EASE-C2 2.5949095          # c1 * 1.525
+: ease-back-in ( t:f32 -- f32 )  EASE-C1 1.0 f+ t f* t f* t f*   EASE-C1 t f* t f*  f- ;
+: ease-back-out ( t:f32 -- f32 )  1.0 t f- ease-back-in :> u   1.0 u f- ;
+: ease-back-in-out ( t:f32 -- f32 )
+  t 0.5 f<
+  [ 2.0 t f* :> u   u u f*  EASE-C2 1.0 f+ u f*  EASE-C2 f-  f*  2.0 f/ ]
+  [ 2.0 t f* 2.0 f- :> u   u u f*  EASE-C2 1.0 f+ u f*  EASE-C2 f+  f*  2.0 f+  2.0 f/ ]  if ;
+
+# elastic: a decaying spring, 2^(-10t) sin((10t - 0.75) 2pi/3) + 1
+# tween-exp2: 2^x for x <= 0 (2^floor(x) by halving, 2^frac by a 7-term series; relative error < 2e-7)
+private : tween-halve ( v:f32 k:i32 -- f32 )  k 0 i>  [ v 0.5 f*  k 1 i- tween-halve ]  [ v ]  if ;
+private : tween-exp2 ( x:f32 -- f32 )
+  x ffloor :> k   x k f-  0.6931472 f* :> y
+  y 0.0001984127 f*  0.0013888889 f+  y f*  0.008333334 f+  y f*  0.041666668 f+  y f*  0.16666667 f+  y f*  0.5 f+  y f*  1.0 f+  y f*  1.0 f+
+  k fneg f>i tween-halve ;
+const EASE-C4 2.0943952          # 2pi/3
+: ease-elastic-out ( t:f32 -- f32 )
+  t 0.0 f<=  [ 0.0 ]  [ t 1.0 f>=  [ 1.0 ]  [ -10.0 t f* tween-exp2   10.0 t f* 0.75 f- EASE-C4 f* fsin  f*  1.0 f+ ]  if ]  if ;
+: ease-elastic-in ( t:f32 -- f32 )  1.0  1.0 t f- ease-elastic-out  f- ;
+
+# bounce: four parabolic hops settling at 1
+: ease-bounce-out ( t:f32 -- f32 )
+  t 1.0 2.75 f/ f<  [ 7.5625 t f* t f* ]
+  [ t 2.0 2.75 f/ f<  [ t 1.5 2.75 f/ f- :> u  7.5625 u f* u f* 0.75 f+ ]
+    [ t 2.5 2.75 f/ f<  [ t 2.25 2.75 f/ f- :> u  7.5625 u f* u f* 0.9375 f+ ]
+      [ t 2.625 2.75 f/ f- :> u  7.5625 u f* u f* 0.984375 f+ ]  if ]  if ]  if ;
+: ease-bounce-in ( t:f32 -- f32 )  1.0  1.0 t f- ease-bounce-out  f- ;
+
+# ---- a tween: from -> to over duration seconds, shaped by an Ease ----
+enum Ease { Linear | QuadIn | QuadOut | QuadInOut | CubicIn | CubicOut | CubicInOut | BackIn | BackOut | BackInOut | ElasticIn | ElasticOut | BounceIn | BounceOut }
+record Tween { from:f32 to:f32 time:f32 duration:f32 ease:Ease }
+
+: ease ( t:f32 e:Ease -- f32 )
+  t e {
+    Linear [ ease-linear ]  QuadIn [ ease-quad-in ]  QuadOut [ ease-quad-out ]  QuadInOut [ ease-quad-in-out ]
+    CubicIn [ ease-cubic-in ]  CubicOut [ ease-cubic-out ]  CubicInOut [ ease-cubic-in-out ]
+    BackIn [ ease-back-in ]  BackOut [ ease-back-out ]  BackInOut [ ease-back-in-out ]
+    ElasticIn [ ease-elastic-in ]  ElasticOut [ ease-elastic-out ]  BounceIn [ ease-bounce-in ]  BounceOut [ ease-bounce-out ]
+  } match ;
+: tween ( from:f32 to:f32 duration:f32 e:Ease -- Tween )  from to 0.0 duration e Tween ;    # starts at time 0
+: tween-progress ( tw:Tween -- f32 )  tw.duration 0.0 f>  [ tw.time tw.duration f/ ]  [ 1.0 ]  if  0.0 1.0 fclamp ;
+: tween-value ( tw:Tween -- f32 )  tw tween-progress tw.ease ease :> k   tw.to tw.from f-  k f*  tw.from f+ ;
+: tween-done? ( tw:Tween -- bool )  tw.time tw.duration f>= ;
+# advance by dt seconds; time stops at duration
+: tween-step ( tw:Tween dt:f32 -- Tween )  tw  tw.time dt f+ tw.duration fmin  >>time ;
+
+# ---- tests: bun run src/cli.ts test std/tween.kiln ----
+test ends-linear     { }  [ 0.0 ease-linear  1.0 ease-linear ]  =>  { 0.0 1.0 } ;
+test ends-quad       { }  [ 0.0 ease-quad-in-out  1.0 ease-quad-in-out  1.0 ease-quad-in  1.0 ease-quad-out ]  =>  { 0.0 1.0 1.0 1.0 } ;
+test ends-cubic      { }  [ 0.0 ease-cubic-in-out  1.0 ease-cubic-in-out  0.0 ease-cubic-out ]  =>  { 0.0 1.0 0.0 } ;
+test ends-back       { }  [ 0.0 ease-back-in  1.0 ease-back-out  0.0 ease-back-in-out  1.0 ease-back-in-out ]  =>  { 0.0 1.0 0.0 1.0 } ;
+test ends-elastic    { }  [ 0.0 ease-elastic-out  1.0 ease-elastic-out  0.0 ease-elastic-in  1.0 ease-elastic-in ]  =>  { 0.0 1.0 0.0 1.0 } ;
+test ends-bounce     { }  [ 0.0 ease-bounce-out  1.0 ease-bounce-out  0.0 ease-bounce-in  1.0 ease-bounce-in ]  =>  { 0.0 1.0 0.0 1.0 } ;
+test quad-in-q       { 0.25 }  [ ease-quad-in ]  =>  { 0.0625 } ;
+test quad-out-q      { 0.25 }  [ ease-quad-out ]  =>  { 0.4375 } ;
+test quad-io-q       { 0.25 }  [ ease-quad-in-out ]  =>  { 0.125 } ;
+test quad-io-3q      { 0.75 }  [ ease-quad-in-out ]  =>  { 0.875 } ;
+test cubic-in-h      { 0.5 }  [ ease-cubic-in ]  =>  { 0.125 } ;
+test cubic-out-h     { 0.5 }  [ ease-cubic-out ]  =>  { 0.875 } ;
+test cubic-io-q      { 0.25 }  [ ease-cubic-in-out ]  =>  { 0.0625 } ;
+test cubic-io-3q     { 0.75 }  [ ease-cubic-in-out ]  =>  { 0.9375 } ;
+test back-in-dips    { 0.25 }  [ ease-back-in ]  =>  { -0.064136565 } ;
+test back-out-over   { 0.75 }  [ ease-back-out ]  =>  { 1.0641365 } ;
+test back-io-q       { 0.25 }  [ ease-back-in-out ]  =>  { -0.09968184 } ;
+test back-io-3q      { 0.75 }  [ ease-back-in-out ]  =>  { 1.0996819 } ;
+test exp2-neg        { -2.5 }  [ tween-exp2 ]  =>  { 0.17677669 } ;
+test exp2-zero       { 0.0 }  [ tween-exp2 ]  =>  { 1.0 } ;
+test elastic-out-q   { 0.25 }  [ ease-elastic-out ]  =>  { 0.9116116 } ;
+test elastic-in-3q   { 0.75 }  [ ease-elastic-in ]  =>  { 0.08838838 } ;
+test bounce-out-1    { 0.2 }  [ ease-bounce-out ]  =>  { 0.3025 } ;
+test bounce-out-2    { 0.5 }  [ ease-bounce-out ]  =>  { 0.765625 } ;
+test bounce-out-3    { 0.8 }  [ ease-bounce-out ]  =>  { 0.94 } ;
+test bounce-out-4    { 0.95 }  [ ease-bounce-out ]  =>  { 0.9845312 } ;
+test bounce-in-h     { 0.5 }  [ ease-bounce-in ]  =>  { 0.234375 } ;
+test ease-dispatch   { 0.25 QuadOut }  [ ease ]  =>  { 0.4375 } ;
+test ease-bounce     { 0.5 BounceOut }  [ ease ]  =>  { 0.765625 } ;
+test tween-start     { 10.0 20.0 2.0 Linear tween }  [ tween-value ]  =>  { 10.0 } ;
+test tween-half      { 10.0 20.0 2.0 Linear tween }  [ 1.0 tween-step tween-value ]  =>  { 15.0 } ;
+test tween-eased     { 10.0 20.0 2.0 QuadIn tween }  [ 1.0 tween-step tween-value ]  =>  { 12.5 } ;
+test tween-stops     { 10.0 20.0 2.0 Linear tween }  [ 5.0 tween-step :> tw  tw.time  tw tween-value  tw tween-done? ]  =>  { 2.0 20.0 true } ;
+test tween-not-done  { 0.0 1.0 2.0 Linear tween }  [ 1.0 tween-step tween-done? ]  =>  { false } ;
+test tween-zero-dur  { 3.0 7.0 0.0 Linear tween }  [ tween-value ]  =>  { 7.0 } ;

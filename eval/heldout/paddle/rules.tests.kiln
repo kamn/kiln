@@ -1,0 +1,16 @@
+# held-out: paddle rules, through the required words. Helpers are prefixed ho- so they can't collide.
+: ho-near? ( a:f32 b:f32 -- bool )  a b f- fabs 0.001 f< ;
+test paddle-slides-left       { 100.0 Paddle -0.5 }  [ paddle-step 98.0 ho-near? ]  =>  { true } ;
+test paddle-stops-at-left     { 21.0 Paddle -1.0 }  [ paddle-step ]  =>  { 20.0 Paddle } ;
+test left-wall-sends-right    { -1.0 50.0 BallPos  -60.0 5.0 BallVel }  [ walls ]  =>  { 0.0 50.0 BallPos  60.0 5.0 BallVel } ;
+test ceiling-sends-down       { 50.0 302.0 BallPos  60.0 90.0 BallVel }  [ walls ]  =>  { 50.0 300.0 BallPos  60.0 -90.0 BallVel } ;
+test hit-kicks-and-scores
+  { 90.0 4.0 BallPos  -60.0 -150.0 BallVel  100.0 Paddle  5 2 Game }  [ paddle-hit ]
+  =>  { 90.0 10.0 BallPos  -60.0 160.0 BallVel  6 2 Game } ;
+test hit-at-paddle-edge
+  { 120.0 9.0 BallPos  60.0 -120.0 BallVel  100.0 Paddle  0 3 Game }  [ paddle-hit drop :> v drop  v.y ]  =>  { 130.0 } ;
+test rising-ball-not-hit      { 100.0 8.0 BallPos  60.0 120.0 BallVel  100.0 Paddle }  [ hit? ]  =>  { false } ;
+test miss-costs-a-life-and-reserves
+  { 30.0 -0.5 BallPos  -60.0 -130.0 BallVel  7 3 Game }  [ miss ]
+  =>  { 100.0 150.0 BallPos  60.0 -120.0 BallVel  7 2 Game } ;
+test no-lives-is-over         { 9 0 Game }  [ play-next ]  =>  { Over } ;

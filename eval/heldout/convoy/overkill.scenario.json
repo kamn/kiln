@@ -1,0 +1,168 @@
+{
+ "name": "turrets pick their targets together: two may shoot the same raider on one tick",
+ "script": [
+  {
+   "ticks": 12,
+   "input": {
+    "cursor": [
+     463.4223309159279,
+     372.08284463267773
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 24,
+   "input": {
+    "cursor": [
+     440.90673565864563,
+     165.08674110285938
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 14,
+   "input": {
+    "cursor": [
+     567.2403178364038,
+     203.31711460836232
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 22,
+   "input": {
+    "cursor": [
+     231.85699380934238,
+     233.2515379646793
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 7,
+   "input": {
+    "cursor": [
+     128.344690522179,
+     210.88717116974294
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 12,
+   "input": {
+    "cursor": [
+     919.6684949845076,
+     160.09252520743757
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 6,
+   "input": {
+    "cursor": [
+     136.39077326096594,
+     199.21154879964888
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 23,
+   "input": {
+    "cursor": [
+     138.53817090578377,
+     87.20622440800071
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 23,
+   "input": {
+    "cursor": [
+     177.58756526187062,
+     211.51096735149622
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 3,
+   "input": {
+    "cursor": [
+     183.82091335579753,
+     205.19605377689004
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 23,
+   "input": {
+    "cursor": [
+     185.34076602943242,
+     115.36806412041187
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 13,
+   "input": {
+    "cursor": [
+     42.29668825864792,
+     198.1606255285442
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 3,
+   "input": {
+    "cursor": [
+     216.41689057648182,
+     210.98213667981327
+    ],
+    "build": false
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "shots-on-171",
+   "at": 171,
+   "event": "Shot",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "shots-171",
+   "at": 171,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "shots-177",
+   "at": 177,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "money-185",
+   "at": 185,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 10
+  }
+ ]
+}

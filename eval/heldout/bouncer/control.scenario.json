@@ -1,0 +1,9 @@
+{
+  "name": "a settled ball jumps on jump; move pushes every ball right until the wall",
+  "script": [ { "ticks": 300 }, { "ticks": 1, "input": { "jump": true } }, { "ticks": 20 }, { "ticks": 300, "input": { "move": 1.0 } } ],
+  "expect": [
+    { "label": "jump-launches", "at": 301, "column": "Vel.y", "op": ">", "value": 250 },
+    { "label": "move-pushes-right", "at": 360, "column": "Pos.x", "entities": 0, "op": ">", "value": 30 },
+    { "label": "wall-holds", "at": 621, "column": "Pos.x", "op": "<=", "value": 320 }
+  ]
+}

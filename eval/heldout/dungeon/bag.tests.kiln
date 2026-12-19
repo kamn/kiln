@@ -1,0 +1,12 @@
+# held-out tests of lib/bag.kiln's fixed words (eval/tasks/dungeon/spec.md), compiled with the candidate
+test ho-add-empty      { Item[4] Bag Key }  [ bag-add ]  =>  { [ Key ] Item[4] Bag true } ;
+test ho-add-appends    { [ Potion Key ] Item[4] Bag Sword }  [ bag-add ]  =>  { [ Potion Key Sword ] Item[4] Bag true } ;
+test ho-add-full       { [ Potion Key Sword Potion ] Item[4] Bag Key }  [ bag-add ]  =>  { [ Potion Key Sword Potion ] Item[4] Bag false } ;
+test ho-add-fourth     { [ Potion Potion Potion ] Item[4] Bag Potion }  [ bag-add ]  =>  { [ Potion Potion Potion Potion ] Item[4] Bag true } ;
+test ho-take-first     { [ Potion Key Potion Sword ] Item[4] Bag Potion }  [ bag-take ]  =>  { [ Key Potion Sword ] Item[4] Bag true } ;
+test ho-take-keeps-order { [ Sword Key Potion Key ] Item[4] Bag Key }  [ bag-take ]  =>  { [ Sword Potion Key ] Item[4] Bag true } ;
+test ho-take-last      { [ Potion Key ] Item[4] Bag Key }  [ bag-take ]  =>  { [ Potion ] Item[4] Bag true } ;
+test ho-take-missing   { [ Potion Potion ] Item[4] Bag Sword }  [ bag-take ]  =>  { [ Potion Potion ] Item[4] Bag false } ;
+test ho-take-empty     { Item[4] Bag Key }  [ bag-take ]  =>  { Item[4] Bag false } ;
+test ho-has            { [ Potion Sword ] Item[4] Bag }  [ :> b  b Sword bag-has?  b Key bag-has? ]  =>  { true false } ;
+test ho-count          { [ Potion Key Potion Potion ] Item[4] Bag }  [ :> b  b Potion bag-count  b Key bag-count  b Sword bag-count ]  =>  { 3 1 0 } ;

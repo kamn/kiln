@@ -1,0 +1,100 @@
+use "view.kiln"
+use "../raster/span.kiln"
+
+# Slot zero is the RGBA8 image presented by the host. All the other
+# buffers are private to this renderer, including both depth buffers.
+const PIXELS 0
+const DEPTH 1
+const LIST3 2
+const LAYOUT3 3
+const SHADOW 4
+const MODELS 5
+device Store3 {
+  read ( i32 i32 -- i32 )  write ( i32 i32 i32 -- )
+  read-f32 ( i32 i32 -- f32 )  write-f32 ( i32 i32 f32 -- )
+  alloc ( i32 i32 i32 -- )  clear ( i32 -- )  length ( i32 -- i32 )
+}
+layer Pixels3 Store3 32 buffers ;
+
+: channel3 ( x:f32 -- i32 )  x 0.0 255.0 fclamp 0.5 f+ f>i ;
+: rgb3 ( ink:i32 -- v3 )
+  ink u32 24 shr i>f  ink u32 16 shr 256 imod i>f  ink u32 8 shr 256 imod i>f v3 ;
+: rgba3 ( rgb:v3 -- i32 )
+  rgb.x channel3 rgb.y channel3 256 i* i+ rgb.z channel3 65536 i* i+ -16777216 i+ ;
+: illuminate ( pass:Pass3 n:v3 rgb:v3 -- i32 )
+  n pass.sun v3.dot 0.0 fmax :> day
+  pass.ambient 1.0 pass.ambient f- day f* f+ :> k
+  n.y 1.0 f+ 0.5 f* :> sky
+  rgb.x k f* day 9.0 f* f+
+  rgb.y k f* sky 5.0 f* f+
+  rgb.z k f* 1.0 day f- 13.0 f* f+ v3 rgba3 ;
+: background3 ( w:i32 h:i32 top:i32 bottom:i32 -- ) +Store3
+  DEPTH Store3.clear
+  top rgb3 :> a bottom rgb3 :> b
+  h [ :> row
+    row w i* :> base  a b row i>f h i>f f/ v3.lerp rgba3 :> ink
+    w [ :> x PIXELS base x i+ ink Store3.write ] times
+  ] times ;
+
+# Bilinear shadow samples can lie one texel away in each direction.
+# Bias the caster by that plane's maximum depth change over the filter
+# footprint to avoid dark stripes on grazing, two-sided mesh faces.
+private : shadow-bias ( dx:f32 dy:f32 -- f32 )  dx fabs dy fabs f+ ;
+
+# Reciprocal Z is affine in screen space. Interpolate from the plane
+# equation at pixel centres, then depth-test before writing the colour.
+: fill3 ( v:View3 a:v3 b:v3 c:v3 ink:i32 -- ) +Store3
+  b a v3.sub c a v3.sub v3.cross :> n
+  n.z fabs 0.00001 f> [
+    a.x a.y v2 b.x b.y v2 c.x c.y v2 order-edges :> edges
+    edges.a.y edge-pixel 0 nmax :> top
+    edges.c.y edge-pixel v.height nmin :> bottom
+    n.x fneg n.z f/ :> dx  n.y fneg n.z f/ :> dy
+    v.ortho [ SHADOW a.z dx dy shadow-bias f- ] [ DEPTH a.z ] if :> z-base :> slot
+    bottom top i- [ top i+ :> y
+      edges y span-at v.width nmin :> last 0 nmax :> first
+      y v.width i* first i+ :> base
+      z-base y i>f 0.5 f+ a.y f- dy f* f+ first i>f 0.5 f+ a.x f- dx f* f+ :> z0
+      last first i- [ :> k
+        base k i+ :> i  z0 k i>f dx f* f+ :> z
+        z slot i Store3.read-f32 f> [
+          slot i z Store3.write-f32
+          v.ortho not [ PIXELS i ink Store3.write ] when
+        ] when
+      ] times
+    ] times
+  ] when ;
+
+# Clip in camera space before the perspective divide. A triangle
+# straddling the near plane contributes either one or two triangles.
+private : project-face ( v:View3 a:v3 b:v3 c:v3 ink:i32 -- ) +Store3
+  v v a project3 v b project3 v c project3 ink fill3 ;
+private : intercept ( p:v3 q:v3 -- v3 )
+  p q NEAR3 p.z f- q.z p.z f- f/ v3.lerp NEAR3 >>z ;
+private : sorted ( a:v3 b:v3 c:v3 -- v3 v3 v3 )
+  a.z b.z f< [ b a ] [ a b ] if :> q :> p
+  c.z p.z f> [ c p q ] [ c.z q.z f> [ p c q ] [ p q c ] if ] if ;
+: clip3 ( v:View3 a:v3 b:v3 c:v3 ink:i32 -- ) +Store3
+  v.ortho a.z b.z fmin c.z fmin NEAR3 f>= or [
+    v a b c ink project-face
+  ] [
+    a b c sorted :> r :> q :> p
+    p.z NEAR3 f>= [
+      p r intercept :> pr
+      q.z NEAR3 f>= [
+        q r intercept :> qr
+        v p q qr ink project-face  v p qr pr ink project-face
+      ] [ v p p q intercept pr ink project-face ] if
+    ] when
+  ] if ;
+
+test rgb-packing { 0xf43b12ffu } [ rgb3 rgba3 ] => { -15582220 } ;
+test slope-bias { -0.25 0.125 } [ shadow-bias ] => { 0.375 } ;
+test clipped-edge { 0.0 0.0 0.0 v3 2.0 4.0 0.1 v3 } [ intercept ] => { 1.0 2.0 0.05 v3 } ;
+test depth-visible { } [
+  PIXELS 16 4 Store3.alloc  DEPTH 16 4 Store3.alloc
+  0.0 0.0 0.0 v3 0.0 0.0 -1.0 v3 60.0 4 4 perspective :> v
+  v 0.0 0.0 1.0 v3 4.0 0.0 1.0 v3 0.0 4.0 1.0 v3 17 fill3
+  v 0.0 0.0 0.2 v3 4.0 0.0 0.2 v3 0.0 4.0 0.2 v3 42 fill3
+  PIXELS 0 Store3.read PIXELS 15 Store3.read
+] => { 17 0 } ;

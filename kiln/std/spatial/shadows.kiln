@@ -1,0 +1,43 @@
+use "pixels.kiln"
+layer Resolve3 Store3 32 buffers ;
+
+# Resolve the directional shadow map after the depth test. Along each
+# screen row only the ray direction changes. Work in light coordinates
+# so one reciprocal reconstructs a visible pixel's world position.
+private : light-delta ( light:View3 p:v3 -- v3 )
+  light p direction3 :> v  v.x light.lens f* v.y light.lens f* fneg v.z fneg v3 ;
+private : blocked ( at:i32 z:f32 -- f32 ) +Store3
+  SHADOW at Store3.read-f32 z f> [ 1.0 ] [ 0.0 ] if ;
+private : coverage ( x:f32 y:f32 z:f32 -- f32 ) +Store3
+  x 0.0 f>= y 0.0 f>= and x 511.0 f< and y 511.0 f< and [
+    x f>i :> ix  y f>i :> iy  x ix i>f f- :> dx  y iy i>f f- :> dy
+    iy MAP-SIDE i* ix i+ :> i  i MAP-SIDE i+ :> j
+    i z blocked i 1 i+ z blocked dx lerp j z blocked j 1 i+ z blocked dx lerp dy lerp
+  ] [ 0.0 ] if ;
+private : darken ( pixel:i32 alpha:f32 -- i32 )
+  pixel u32 24 shl 24 shr i>f  pixel u32 8 shr 256 imod i>f  pixel u32 16 shr 256 imod i>f v3 :> rgb
+  rgb 1.0 alpha 0.5 f* f- v3.scale 0.0 2.0 10.0 v3 alpha v3.scale v3.add rgba3 ;
+: resolve-shadows ( v:View3 light:View3 -- ) +Store3
+  light light v.eye camera3 project3 :> origin
+  light v.right 1.0 v.lens f/ v3.scale light-delta :> dx
+  light v.up -1.0 v.lens f/ v3.scale light-delta :> dy
+  light v.forward light-delta :> forward
+  # The slope bias is in the shadow map. Leave a small allowance for
+  # floating-point rounding when reconstructing the receiver's position.
+  0.25 light.lens f/ 0.008 fmax :> bias
+  v.height [ :> row
+    row v.width i* :> base
+    forward dy row i>f 0.5 f+ v.height i>f 0.5 f* f- v3.scale v3.add :> along
+    v.width [ :> x
+      base x i+ :> i  DEPTH i Store3.read-f32 :> inv
+      inv 0.0 f> [
+        along dx x i>f 0.5 f+ v.width i>f 0.5 f* f- v3.scale v3.add :> ray
+        origin ray 1.0 inv f/ v3.scale v3.add :> q
+        q.x 0.5 f- q.y 0.5 f- q.z bias f+ coverage :> k
+        k 0.0 f> [ PIXELS i PIXELS i Store3.read k darken Store3.write ] when
+      ] when
+    ] times
+  ] times ;
+
+test out-of-light { -1.0 0.0 1.0 } [ coverage ] => { 0.0 } ;
+test darken-off { -15582220 0.0 } [ darken ] => { -15582220 } ;

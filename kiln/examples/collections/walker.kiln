@@ -1,0 +1,80 @@
+# walker.kiln: data-driven content. A walker follows waypoints from a JSON table, slows down on mud
+# (a Tiled tile layer), and picks up the coins and slimes placed on a Tiled object layer into a
+# fixed-capacity bag (an array component). The level is made by make-level.ts; edit it in Tiled.
+const MAX-ENTITIES 16
+const TILE 16
+const MUD 2
+const SPEED 40.0
+
+enum Kind { Coin | Slime }
+record Spawn { pos:v2 kind:Kind name:Str hp:i32 }     # pos from x/y, kind from the object's type, hp a custom property
+
+data ground i32[]   tiled "levels/meadow.tmj" "ground"   # row-major gids, plus ground-width and ground-height
+data spawns Spawn[] tiled "levels/meadow.tmj" "spawns"
+data path   v2[]    "levels/path.json"
+
+component Pos    v2
+component Walker { leg:i32 }                  # index of the waypoint it walks to
+component Bag    Kind[4]                      # columns Bag.len Bag.0 .. Bag.3
+component Pickup { kind:Kind row:i32 }        # row: its spawns row; -1 once taken
+device Time { dt ( -- f32 ) }
+device Cmd  { spawn-walker ( Pos Walker Bag -- )  spawn-pickup ( Pos Pickup -- )  despawn ( Entity -- ) }
+layer Host  Time arg  Cmd world ;
+
+# the tile under a point: a gid, 0 off the map
+: tile ( p:v2 -- i32 )
+  p.x TILE i>f f/ ffloor f>i :> tx  p.y TILE i>f f/ ffloor f>i :> ty
+  tx 0 i>=  tx ground-width i<  and  ty 0 i>=  and  ty ground-height i<  and
+  [ ground  ty ground-width i* tx i+  at ]  [ 0 ]  if ;
+: speed ( p:v2 -- f32 )  p tile MUD i=  [ SPEED 0.5 f* ]  [ SPEED ]  if ;
+
+# one step toward t: the new point, and whether it got there
+: toward ( p:v2 t:v2 step:f32 -- v2 bool )
+  t p v2.sub :> d  d v2.len :> len
+  len step f<=  [ t true ]  [ p  d step len f/ v2.scale  v2.add  false ]  if ;
+
+system walk ( p:Pos w:Walker -- Pos Walker ) +Time  requires [ w.leg 0 i>=  w.leg path len i<  and ]
+  p  path w.leg at  p speed Time.dt f*  toward :> arrived :> q
+  q.x q.y Pos
+  w  arrived [ w.leg 1 i+  path len imod ] [ w.leg ] if  >>leg ;
+
+# a full bag keeps what it has
+: stash ( b:Bag k:Kind -- Bag )  [ b k push ] Full [ b ] catch ;
+
+pairs collect ( w:Entity wp:Pos b:Bag & k:Entity kp:Pos c:Pickup -- Bag & Pickup ) +Cmd
+  near 12.0
+  c.row 0 i>=  [ k Cmd.despawn  b c.kind stash  c -1 >>row ]  [ b c ]  if ;
+
+: tick ( World -- World ) +Time +Cmd  [ walk ] each  [ collect ] each-pair ;
+: reset ( World -- World ) +Cmd
+  drop empty-world
+  path 0 at :> start  start.x start.y Pos  0 Walker  Kind[4] Bag  Cmd.spawn-walker
+  spawns [ :> s :> i  s.pos.x s.pos.y Pos  s.kind i Pickup  Cmd.spawn-pickup ] each-in ;
+export reset tick
+
+test tile-mud      { 8.0 8.0 v2 }     [ tile ]  =>  { 2 } ;
+test tile-stone    { 40.0 40.0 v2 }   [ tile ]  =>  { 3 } ;
+test tile-edge     { 191.0 127.0 v2 } [ tile ]  =>  { 1 } ;
+test tile-off-x    { 192.0 8.0 v2 }   [ tile ]  =>  { 0 } ;
+test tile-off-y    { 8.0 128.0 v2 }   [ tile ]  =>  { 0 } ;
+test tile-left     { -1.0 8.0 v2 }    [ tile ]  =>  { 0 } ;
+test tile-above    { 8.0 -1.0 v2 }    [ tile ]  =>  { 0 } ;
+test speed-mud     { 8.0 8.0 v2 }     [ speed ] =>  { 20.0 } ;
+test speed-stone   { 40.0 40.0 v2 }   [ speed ] =>  { 40.0 } ;
+test toward-snap   { 0.0 0.0 v2  3.0 4.0 v2  10.0 }  [ toward ]  =>  { 3.0 4.0 v2 true } ;
+test toward-edge   { 0.0 0.0 v2  3.0 4.0 v2  5.0 }   [ toward ]  =>  { 3.0 4.0 v2 true } ;
+test toward-step   { 0.0 0.0 v2  0.0 8.0 v2  2.0 }   [ toward ]  =>  { 0.0 2.0 v2 false } ;
+test walk-arrives  { 8.0 40.0 Pos 0 Walker }   [ walk ]  =>  { 8.0 40.0 Pos 1 Walker } ;
+test walk-wraps    { 24.0 40.0 Pos 4 Walker }  [ walk ]  =>  { 24.0 40.0 Pos 0 Walker } ;
+test walk-moves    { 152.0 50.0 Pos 2 Walker } [ walk swap drop .leg ]  =>  { 2 } ;
+test stash-adds    { [ Coin ] Kind[4] Bag  Slime }  [ stash ]  =>  { [ Coin Slime ] Kind[4] Bag } ;
+test stash-full    { [ Coin Coin Coin Coin ] Kind[4] Bag  Slime }  [ stash ]  =>  { [ Coin Coin Coin Coin ] Kind[4] Bag } ;
+test collect-takes { 0 Entity 40.0 40.0 Pos Kind[4] Bag  1 Entity 41.0 40.0 Pos Slime 3 Pickup }  [ collect ]
+                   =>  { [ Slime ] Kind[4] Bag  Slime -1 Pickup } ;
+test collect-row0  { 0 Entity 40.0 40.0 Pos Kind[4] Bag  1 Entity 41.0 40.0 Pos Coin 0 Pickup }  [ collect ]
+                   =>  { [ Coin ] Kind[4] Bag  Coin -1 Pickup } ;
+test collect-once  { 0 Entity 40.0 40.0 Pos Kind[4] Bag  1 Entity 41.0 40.0 Pos Coin -1 Pickup }  [ collect ]
+                   =>  { Kind[4] Bag  Coin -1 Pickup } ;
+test level-size    { }  [ ground len  ground-width ground-height i* ]  =>  { 96 96 } ;
+test slime-hp      { spawns 3 at }  [ .hp ]  =>  { 3 } ;
+test path-start    { path 0 at }  [ .y ]  =>  { 40.0 } ;

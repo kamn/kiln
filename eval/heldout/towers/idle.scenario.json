@@ -1,0 +1,146 @@
+{
+ "name": "no towers: every enemy leaks; lost on the tick lives reach 0; then only the clock runs",
+ "script": [
+  {
+   "ticks": 620
+  }
+ ],
+ "expect": [
+  {
+   "label": "start-money",
+   "at": 0,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 60
+  },
+  {
+   "label": "start-lives",
+   "at": 0,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "nothing-before-20",
+   "at": 19,
+   "column": "Base.spawned",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "first-spawn-20",
+   "at": 20,
+   "column": "Base.spawned",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "alive-after-spawn",
+   "at": 20,
+   "column": "Base.alive",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "wave-1-spawned",
+   "at": 80,
+   "column": "Base.spawned",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "all-spawned",
+   "at": 370,
+   "column": "Base.spawned",
+   "entities": 0,
+   "op": "==",
+   "value": 10
+  },
+  {
+   "label": "no-leak-at-379",
+   "at": 379,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "leak-at-380",
+   "at": 380,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "wave-1-leaked",
+   "at": 440,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "still-playing-526",
+   "at": 526,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "lost-at-527",
+   "at": 527,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "lives-at-527",
+   "at": 527,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "alive-at-527",
+   "at": 527,
+   "column": "Base.alive",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "frozen-lives",
+   "at": 620,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "frozen-alive",
+   "at": 620,
+   "column": "Base.alive",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "clock-runs",
+   "at": 620,
+   "column": "Base.time",
+   "entities": 0,
+   "op": "==",
+   "value": 620
+  }
+ ]
+}

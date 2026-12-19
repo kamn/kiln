@@ -1,0 +1,174 @@
+# convoy: two trucks drive right, raiders come from the right, turrets (children of trucks) shoot.
+const MAX-ENTITIES 16
+
+component Pos    v2
+component Parent Entity
+component Local  v2
+component Base   { money:i32 kills:i32 lost:i32 trucks:i32 turrets:i32 raiders:i32 shots:i32 refused:i32 state:i32 time:i32 }
+component Truck  { hp:i32 turrets:i32 }
+component Turret { reload:i32 best:i32 bestd:i32 bestnum:i32 }
+component Raider { num:i32 hp:i32 }
+
+event Shot { turret:Entity target:i32 } cap 32
+
+resource G { money:i32 40 kills:i32 lost:i32 trucks:i32 2 turrets:i32 2 raiders:i32 shots:i32 refused:i32 state:i32 time:i32 }
+
+input Pad { cursor:point  build:pressed }
+
+device Cmd {
+  spawn-base   ( Base -- )
+  spawn-truck  ( Pos Truck -- Entity )
+  spawn-turret ( Pos Parent Local Turret -- Entity )
+  spawn-raider ( Pos Raider -- Entity )
+  despawn      ( Entity -- )
+}
+layer Host  Cmd world ;
+
+# ---- helpers ----
+
+: in-box? ( a:v2 t:v2 -- bool )  a.x t.x f- fabs 16.0 f<=  a.y t.y f- fabs 16.0 f<=  and ;
+: dist2 ( a:v2 b:v2 -- i32 )  b.x a.x f- f>i :> dx  b.y a.y f- f>i :> dy  dx dx i*  dy dy i*  i+ ;
+: fresh-turret ( -- Turret )  0 -1 10001 0 Turret ;
+: snapshot ( -- Base ) +G
+  G.money G.kills G.lost G.trucks G.turrets G.raiders G.shots G.refused G.state G.time Base ;
+private : refuse ( -- )  G.refused 1 i+ G.set-refused ;
+
+# ---- systems ----
+
+system drive ( p:Pos k:Truck -- Pos )  p  p.x 1.0 f+  >>x ;
+system advance ( p:Pos r:Raider -- Pos )  p  p.x 3.0 f-  >>x ;
+
+system prep ( t:Turret -- Turret )
+  t.reload 0 i>  [ t.reload 1 i- ]  [ 0 ]  if :> r
+  t r >>reload  -1 >>best  10001 >>bestd  0 >>bestnum ;
+
+# a closer raider (or an equally close one with a lower number) becomes the target
+pairs aim ( t:Turret tp:Pos & re:Entity rp:Pos r:Raider -- Turret )
+  tp rp dist2 :> d
+  d t.bestd i<  d t.bestd i=  r.num t.bestnum i<  and  or :> better
+  t.reload 0 i=  better and
+  [ t re >>best  d >>bestd  r.num >>bestnum ]  [ t ]  if ;
+
+system fire ( e:Entity t:Turret -- Turret ) +Shot +G
+  t.best 0 i>=
+  [ e t.best Shot.emit  G.shots 1 i+ G.set-shots  t 15 >>reload ]
+  [ t ]  if ;
+
+pairs land ( re:Entity r:Raider & t:Turret -- Raider )
+  r  t.best re i=  [ r.hp 1 i- >>hp ] when ;
+
+system kill ( e:Entity r:Raider -- ) +Cmd +G
+  r.hp 0 i<=
+  [ e Cmd.despawn
+    G.money 5 i+ G.set-money  G.kills 1 i+ G.set-kills  G.raiders 1 i- G.set-raiders ]  when ;
+
+pairs ram ( re:Entity rp:Pos r:Raider & te:Entity tp:Pos k:Truck -- Raider & Truck ) +Cmd +G  where alive
+  rp tp in-box?
+  [ re Cmd.despawn  G.lost 1 i+ G.set-lost  G.raiders 1 i- G.set-raiders
+    k  k.hp 1 i- >>hp :> k2
+    k2.hp 0 i<=
+    [ te Cmd.despawn  G.trucks 1 i- G.set-trucks  G.turrets k2.turrets i- G.set-turrets ]  when
+    r k2 ]
+  [ r k ]  if ;
+
+: try-build ( e:Entity p:Pos k:Truck c:v2 -- Truck ) +Cmd +G
+  c.x ffloor p.x f- :> lx  c.y ffloor p.y f- :> ly
+  p.x lx f+  p.y ly f+ Pos  e Parent  lx ly Local  fresh-turret  Cmd.spawn-turret :> id
+  id 0 i<
+  [ refuse k ]
+  [ G.money 20 i- G.set-money  G.turrets 1 i+ G.set-turrets  k  k.turrets 1 i+ >>turrets ]  if ;
+
+: can-build? ( pressed:bool c:v2 p:Pos k:Truck money:i32 -- bool )
+  pressed  c p in-box? and  k.turrets 3 i< and  money 20 i>= and ;
+
+system build ( e:Entity p:Pos k:Truck -- Truck ) +Pad +Cmd +G  where alive
+  Pad.build-pressed? Pad.cursor p k G.money can-build?
+  [ e p k Pad.cursor try-build ]  [ k ]  if ;
+
+: raider-at ( k:i32 -- Pos Raider )
+  k 2 imod 0 i=  [ 90.0 ]  [ 210.0 ]  if :> y
+  700.0 y Pos  k 3 Raider ;
+
+# raider number due on tick t, or -1
+: due ( t:i32 -- i32 )
+  t 20 i- :> s
+  s 0 i>=  s 20 imod 0 i= and  s 20 i/ 16 i<= and  [ s 20 i/ ]  [ -1 ]  if ;
+
+: spawn-wave ( -- ) +Cmd +G
+  G.time due :> k
+  k 0 i>=
+  [ k raider-at Cmd.spawn-raider :> id
+    id 0 i<  [ refuse ]  [ G.raiders 1 i+ G.set-raiders ]  if ]  when ;
+
+system truck-x ( p:Pos k:Truck -- f32 )  where alive  p.x ;
+
+: end-check ( -- ) +G +World
+  G.trucks 0 i=
+  [ 2 G.set-state ]
+  [ [ truck-x ] max 400.0 f>=  [ 1 G.set-state ] when ]  if ;
+
+system publish ( b:Base -- Base ) +G  snapshot ;
+
+# ---- exports ----
+
+: play ( World -- World ) +Cmd +Shot +Pad +G +World
+  [ drive ] each  follow-parents
+  [ advance ] each
+  [ prep ] each  [ aim ] each-pair  [ fire ] each  [ land ] each-pair  [ kill ] each
+  [ ram ] each-pair
+  [ build ] each
+  spawn-wave
+  end-check ;
+
+: tick ( World -- World ) +Cmd +Shot +Pad +G +World
+  G.time 1 i+ G.set-time
+  G.state 0 i=  [ play ]  when
+  [ publish ] each ;
+
+: reset ( World -- World ) +Cmd +G
+  drop empty-world  G.reset
+  snapshot Cmd.spawn-base
+  40.0 100.0 Pos  3 1 Truck  Cmd.spawn-truck :> a
+  40.0 200.0 Pos  3 1 Truck  Cmd.spawn-truck :> b
+  40.0 88.0 Pos  a Parent  0.0 -12.0 Local  fresh-turret  Cmd.spawn-turret drop
+  40.0 212.0 Pos  b Parent  0.0 12.0 Local  fresh-turret  Cmd.spawn-turret drop ;
+
+export reset tick
+
+# ---- tests ----
+
+test box-edge      { 56.0 116.0 v2  40.0 100.0 v2 }  [ in-box? ]  =>  { true } ;
+test box-out       { 56.5 100.0 v2  40.0 100.0 v2 }  [ in-box? ]  =>  { false } ;
+test dist2-it      { 0.0 0.0 v2  60.0 80.0 v2 }  [ dist2 ]  =>  { 10000 } ;
+test drive-it      { 40.0 100.0 Pos  3 1 Truck }  [ drive ]  =>  { 41.0 100.0 Pos } ;
+test advance-it    { 700.0 90.0 Pos  0 3 Raider }  [ advance ]  =>  { 697.0 90.0 Pos } ;
+test prep-reload   { 5 2 7 1 Turret }  [ prep ]  =>  { 4 -1 10001 0 Turret } ;
+test prep-zero     { 0 2 7 1 Turret }  [ prep ]  =>  { 0 -1 10001 0 Turret } ;
+test aim-in-range  { fresh-turret 0.0 0.0 Pos  5 Entity 60.0 80.0 Pos 2 3 Raider }  [ aim ]  =>  { 0 5 10000 2 Turret } ;
+test aim-out       { fresh-turret 0.0 0.0 Pos  5 Entity 61.0 80.0 Pos 2 3 Raider }  [ aim ]  =>  { fresh-turret } ;
+test aim-reloading { 3 -1 10001 0 Turret 0.0 0.0 Pos  5 Entity 1.0 0.0 Pos 2 3 Raider }  [ aim ]  =>  { 3 -1 10001 0 Turret } ;
+test aim-closer    { 0 4 100 1 Turret 0.0 0.0 Pos  5 Entity 3.0 0.0 Pos 2 3 Raider }  [ aim ]  =>  { 0 5 9 2 Turret } ;
+test aim-tie-low   { 0 4 9 3 Turret 0.0 0.0 Pos  5 Entity 3.0 0.0 Pos 2 3 Raider }  [ aim ]  =>  { 0 5 9 2 Turret } ;
+test aim-tie-high  { 0 4 9 1 Turret 0.0 0.0 Pos  5 Entity 3.0 0.0 Pos 2 3 Raider }  [ aim ]  =>  { 0 4 9 1 Turret } ;
+test fire-shoots   { 3 Entity 0 7 9 1 Turret }  [ fire G.shots ]  =>  { 15 7 9 1 Turret 1 }  emits Shot { Shot 3 7 } ;
+test fire-idle     { 3 Entity fresh-turret }  [ fire G.shots ]  =>  { fresh-turret 0 }  emits Shot { } ;
+test land-hit      { 7 Entity 0 3 Raider  0 7 9 0 Turret }  [ land ]  =>  { 0 2 Raider } ;
+test land-miss     { 7 Entity 0 3 Raider  0 6 9 0 Turret }  [ land ]  =>  { 0 3 Raider } ;
+test kill-dead     { 7 Entity 0 0 Raider }  [ kill G.money G.kills G.raiders ]  =>  { 45 1 -1 } ;
+test kill-alive    { 7 Entity 0 1 Raider }  [ kill G.money G.kills ]  =>  { 40 0 } ;
+test ram-hit       { 7 Entity 50.0 90.0 Pos 0 3 Raider  1 Entity 40.0 100.0 Pos 3 1 Truck }  [ ram G.lost G.trucks ]  =>  { 0 3 Raider 2 1 Truck 1 2 } ;
+test ram-destroy   { 7 Entity 50.0 90.0 Pos 0 3 Raider  1 Entity 40.0 100.0 Pos 1 2 Truck }  [ ram G.trucks G.turrets ]  =>  { 0 3 Raider 0 2 Truck 1 0 } ;
+test ram-miss      { 7 Entity 60.0 90.0 Pos 0 3 Raider  1 Entity 40.0 100.0 Pos 3 1 Truck }  [ ram G.lost ]  =>  { 0 3 Raider 3 1 Truck 0 } ;
+test can-build-ok  { true 45.5 95.9 v2 40.0 100.0 Pos 3 1 Truck 20 }  [ can-build? ]  =>  { true } ;
+test can-build-poor { true 45.5 95.9 v2 40.0 100.0 Pos 3 1 Truck 19 }  [ can-build? ]  =>  { false } ;
+test can-build-full { true 45.5 95.9 v2 40.0 100.0 Pos 3 3 Truck 40 }  [ can-build? ]  =>  { false } ;
+test can-build-idle { false 45.5 95.9 v2 40.0 100.0 Pos 3 1 Truck 40 }  [ can-build? ]  =>  { false } ;
+test try-build-ok  { 1 Entity 40.0 100.0 Pos 3 1 Truck 45.5 95.9 v2 }  [ try-build G.money G.turrets ]  =>  { 3 2 Truck 20 3 } ;
+test due-first     { 20 }  [ due ]  =>  { 0 } ;
+test due-last      { 340 }  [ due ]  =>  { 16 } ;
+test due-after     { 360 }  [ due ]  =>  { -1 } ;
+test due-between   { 21 }  [ due ]  =>  { -1 } ;
+test due-early     { 0 }  [ due ]  =>  { -1 } ;
+test raider-odd    { 3 }  [ raider-at ]  =>  { 700.0 210.0 Pos 3 3 Raider } ;
+test raider-even   { 4 }  [ raider-at ]  =>  { 700.0 90.0 Pos 4 3 Raider } ;
+test snapshot-init { }  [ snapshot ]  =>  { 40 0 0 2 2 0 0 0 0 0 Base } ;

@@ -1,0 +1,10 @@
+# held-out: cube physics, through the systems (fall drift burst steer) and nothing smaller
+test fall-pulls-down       { 0.0 10.0 0.0 Pos  0.0 0.0 0.0 Vel }   [ fall :> v drop  v.y 0.0 f< ]  =>  { true } ;
+test fall-moves-down       { 0.0 10.0 0.0 Pos  0.0 0.0 0.0 Vel }   [ fall drop .y 10.0 f< ]  =>  { true } ;
+test floor-sends-up        { 0.0 0.1 0.0 Pos   0.0 -30.0 0.0 Vel } [ fall :> v :> p  p.y 0.0 f>=  v.y 0.0 f>  and ]  =>  { true } ;
+test right-wall-sends-left { 39.9 5.0 0.0 Pos  30.0 0.0 0.0 Vel }  [ drift :> v :> p  p.x 40.0 f<=  v.x 0.0 f<  and ]  =>  { true } ;
+test left-wall-sends-right { -39.9 5.0 0.0 Pos -30.0 0.0 0.0 Vel } [ drift :> v :> p  p.x -40.0 f>=  v.x 0.0 f>  and ]  =>  { true } ;
+test back-wall-sends-front { 0.0 5.0 39.9 Pos  0.0 0.0 30.0 Vel }  [ drift :> v :> p  p.z 40.0 f<=  v.z 0.0 f<  and ]  =>  { true } ;
+test inside-keeps-velocity { 0.0 5.0 0.0 Pos   3.0 0.0 -2.0 Vel }  [ drift swap drop ]  =>  { 3.0 0.0 -2.0 Vel } ;
+test burst-lifts-slow      { 0.0 -5.0 0.0 Vel }  [ burst .y 22.0 f>= ]  =>  { true } ;
+test burst-keeps-fast      { 1.0 50.0 2.0 Vel }  [ burst ]  =>  { 1.0 50.0 2.0 Vel } ;

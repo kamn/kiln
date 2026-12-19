@@ -1,0 +1,76 @@
+{
+ "name": "two towers shoot the same furthest enemy on the same tick: the second shot is wasted",
+ "script": [
+  {
+   "ticks": 99
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     260,
+     60
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 8
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     180,
+     20
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 60
+  }
+ ],
+ "expect": [
+  {
+   "label": "one-kill-at-120",
+   "at": 120,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "kills-at-130",
+   "at": 130,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "money-at-130",
+   "at": 130,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 24
+  },
+  {
+   "label": "alive-at-130",
+   "at": 130,
+   "column": "Base.alive",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "kills-at-150",
+   "at": 150,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  }
+ ]
+}

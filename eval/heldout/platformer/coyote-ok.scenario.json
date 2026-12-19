@@ -1,0 +1,58 @@
+{
+ "name": "run off the edge into the pit, jump on the 6th tick after the last grounded tick",
+ "script": [
+  {
+   "ticks": 26,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "right": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "walks-off-edge",
+   "at": 22,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 115
+  },
+  {
+   "label": "coyote-jump",
+   "at": 27,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": -8
+  },
+  {
+   "label": "coyote-jump-rises",
+   "at": 27,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 121
+  },
+  {
+   "label": "survives",
+   "at": 47,
+   "column": "Player.deaths",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  }
+ ]
+}

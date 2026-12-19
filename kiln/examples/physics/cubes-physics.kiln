@@ -1,0 +1,127 @@
+# cubes-physics.kiln: cubes that fall, collide and stack on a ground slab, simulated by Box3D.
+# Physics is an extern handler: its ports compile to wasm imports ("Physics", port name) that the host
+# wires to Box3D's exports (kiln/src/physics.ts). Both modules share one memory; Box3D lives above 16 MB.
+const MAX-ENTITIES 20480   # Box3D's fixed 160 MB fits about 20,000 cubes (measured: a trap at 21,000)
+
+# columns: Pos.x Pos.y Pos.z Rot.angle Rot.axis.x/y/z Body Tint. Physics.sync writes Pos and Rot.
+component Pos  v3
+component Rot  { angle:f32 axis:v3 }   # the cube renderer's angle + axis, converted from Box3D's quaternion
+component Body i32                     # Box3D body id; 0 until the tick after the host spawns the cube
+component Tint f32
+
+device Screen { cube ( Pos f32 v3 f32 -- ) }
+device Physics {
+  box     ( Pos v3 f32 -- i32 )   # a dynamic box: position, half extents, density -> body id (1, 2, ...)
+  ground  ( f32 -- )              # a static ground slab whose top is at this height; calling it again is free
+  impulse ( i32 v3 -- )           # a linear impulse at the body's centre, N s
+  step    ( -- )                  # b3World_Step(1/60, 4)
+  sync    ( i32 -- )              # entities 0..n: Pos and Rot <- their body's pose
+}
+extern handler box3d for Physics
+
+# random bursts: a seeded generator written in Kiln. Its state is in the snapshot state block, so the
+# "random" section and kicks are part of the hashed state and replay exactly.
+device Chaos {
+  pick ( -- )        # choose a new random section of the pile
+  cx   ( -- f32 )    # the section's centre, x
+  cz   ( -- f32 )    # the section's centre, z
+  unit ( -- f32 )    # the next random number in [0, 1)
+}
+
+# xorshift32 (Marsaglia): x ^= x<<13; x ^= x>>17; x ^= x<<5
+: xorshift32 ( x:u32 -- u32 )
+  x  x 13 shl xor :> a
+  a  a 17 shr xor :> b
+  b  b 5 shl xor ;
+
+const AREA  9.0    # section centres fall within ±AREA m of the middle of the pile
+const ZONE2 16.0   # section radius squared: 4 m
+const KICK  6.0    # random impulse scale, N s
+
+handler zone for Chaos ( seed:u32 )
+  state s u32 seed
+  state x f32 0.0
+  state z f32 0.0
+  : unit ( -- f32 )  s xorshift32 dup set-s  u32>unit ;
+  : pick ( -- )
+    s xorshift32 dup set-s  u32>unit 2.0 f* 1.0 f-  AREA f*  set-x
+    s xorshift32 dup set-s  u32>unit 2.0 f* 1.0 f-  AREA f*  set-z ;
+  : cx ( -- f32 )  x ;
+  : cz ( -- f32 )  z ;
+;
+
+# input: u32 held bits (none), u32 edge bits (burst, ui-click, scatter), f32 wind, f32 drift, f32 x2 ui-point
+input Pad { burst:pressed  wind:axis  drift:axis  ui-point:point  ui-click:pressed  scatter:pressed }
+
+font body "fonts/InstrumentSans.ttf" 14
+theme Hud
+  panel         bg 0x101214d9  radius 6  pad 12  gap 6
+  hbox          gap 10
+  label         fg 0x9aa1a8ff  font body
+  number        fg 0xe4e6e1ff
+  button        bg 0x2a47c9ff  fg 0xffffffff  radius 4  pad 6 14  font body
+  button:hover  bg 0x3a57d9ff
+;
+
+layer Host
+  Screen  draw-list
+  Physics box3d
+  Chaos   7u zone
+;
+
+const HALF  0.5    # cube half extent, m
+const BURST 7.0    # upward impulse, N s: a 1 kg cube leaves at 7 m/s
+const PUSH  0.4    # sideways impulse per tick at full wind, N s
+
+system make-body ( p:Pos b:Body -- Body ) +Physics
+  b 0 i=  [ p  HALF HALF HALF v3  1.0  Physics.box  Body ]  [ b ]  if ;
+
+system burst ( b:Body -- ) +Physics  b  0.0 BURST 0.0 v3  Physics.impulse ;
+
+: windy? ( w:f32 d:f32 -- bool )  w fabs  d fabs  f+  0.0 f> ;
+: gust ( w:f32 d:f32 -- v3 )  w PUSH f*  0.0  d PUSH f*  v3 ;
+
+# an impulse wakes a sleeping body, so calm ticks apply none
+system blow ( b:Body -- ) +Physics +Pad  b  Pad.wind Pad.drift gust  Physics.impulse ;
+
+# a random burst: every cube within 4 m of the chosen centre gets its own random kick, up and sideways
+: spread ( -- f32 ) +Chaos  Chaos.unit 2.0 f* 1.0 f-  KICK f* ;     # -KICK .. KICK
+: lift   ( -- f32 ) +Chaos  Chaos.unit KICK f*  KICK f+ ;           # KICK .. 2 KICK
+: in-zone? ( p:Pos -- bool ) +Chaos
+  p.x Chaos.cx f- :> dx   p.z Chaos.cz f- :> dz
+  dx dx f*  dz dz f*  f+  ZONE2 f< ;
+system kick ( p:Pos b:Body -- ) +Physics +Chaos
+  p in-zone?  [ b  spread lift spread v3  Physics.impulse ] when ;
+
+system draw-cube ( p:Pos r:Rot t:Tint -- ) +Screen
+  p r.angle r.axis t Screen.cube ;
+
+ui hud ( -- bool bool ) +Ui
+  [ [ "Cubes" label  entity-count number ] hbox
+    [ "Tick"  label  ui-frame number ] hbox
+    [ "Burst" button  "Random burst" button ] hbox ] panel
+  top-left 16.0 place ;
+
+# the host spawns a cube by writing its Pos and Tint and raising n; its body is made on the next tick
+: tick ( World -- World ) +Physics +Pad +Ui +Chaos
+  0.0 Physics.ground
+  [ make-body ] each
+  hud  Pad.scatter-pressed?  or :> random   Pad.burst-pressed?  or  [ [ burst ] each ] when
+  random  [ Chaos.pick  [ kick ] each ] when
+  Pad.wind Pad.drift windy?  [ [ blow ] each ] when
+  Physics.step
+  entity-count Physics.sync ;
+: draw ( World -- World ) +Screen  [ draw-cube ] each ;
+
+export tick draw
+
+# Kiln tests run without Box3D (a port call would trap), so they cover the words around the ports
+test calm        { 0.0 0.0 }    [ windy? ]  =>  { false } ;
+test breeze      { 0.0 -0.25 }  [ windy? ]  =>  { true } ;
+test gust-scales { 1.0 -0.5 }   [ gust ]    =>  { 0.4 0.0 -0.2 v3 } ;
+# the section starts centred at 0, 0 (before the first pick)
+test zone-inside  { 1.0 0.5 -2.0 Pos }   [ in-zone? ]  =>  { true } ;
+test zone-edge    { 4.0 0.5 0.0 Pos }    [ in-zone? ]  =>  { false } ;
+test zone-far     { 10.0 0.5 10.0 Pos }  [ in-zone? ]  =>  { false } ;
+test spread-range { }  [ spread fabs KICK f<= ]  =>  { true } ;
+test lift-range   { }  [ lift :> l  l KICK f>=  l KICK 2.0 f* f<  and ]  =>  { true } ;

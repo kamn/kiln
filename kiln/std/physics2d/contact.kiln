@@ -1,0 +1,109 @@
+# Circles and oriented rectangles in metres and radians. A zero mass
+# means infinite resistance to impulses. Give it a velocity to move it.
+use std.geom
+
+component Body2 { pos:v2 velocity:v2 angle:f32 spin:f32 }
+component Collider2 {
+  half:v2 disk:bool inv-mass:f32 inv-inertia:f32
+  bounce:f32 friction:f32 sensor:bool group:i32
+}
+
+: body2 ( pos:v2 -- Body2 )  pos 0.0 0.0 v2 0.0 0.0 Body2 ;
+private : inverse ( mass:f32 -- f32 )  mass 0.0 f> [ 1.0 mass f/ ] [ 0.0 ] if ;
+: circle2 ( radius:f32 mass:f32 -- Collider2 )
+  radius fabs :> r  r r v2 true mass inverse mass 0.5 f* r f* r f* inverse 0.1 0.5 false 0 Collider2 ;
+: box2 ( half:v2 mass:f32 -- Collider2 )
+  half.x fabs half.y fabs v2 false mass inverse mass half v2.len-sq f* 3.0 f/ inverse 0.1 0.5 false 0 Collider2 ;
+
+# The normal points from A to B. A negative depth means no contact.
+# A face resting on a face can have two points, each carrying an impulse.
+record Contact2 { normal:v2 depth:f32 point:v2 other:v2 paired:bool }
+private : single ( n:v2 d:f32 p:v2 -- Contact2 )  n d p p false Contact2 ;
+private : miss ( -- Contact2 )  0.0 0.0 v2 -1.0 0.0 0.0 v2 single ;
+private : flip ( h:Contact2 -- Contact2 )  h h.normal v2.neg >>normal ;
+private : unit ( x:f32 -- f32 )  x 0.0 f< [ -1.0 ] [ 1.0 ] if ;
+private : disks ( a:v2 ar:f32 b:v2 br:f32 -- Contact2 )
+  b a v2.sub :> d  d v2.len :> len-d
+  len-d 0.000001 f> [ d 1.0 len-d f/ v2.scale ] [ 1.0 0.0 v2 ] if :> n
+  ar br f+ len-d f- :> depth
+  n depth a n ar depth 0.5 f* f- v2.scale v2.add single ;
+
+# Disk against a box. If the centre is inside, use the nearest exit
+# face. Clamping alone would give a zero normal in that case.
+private : box-disk ( a:Body2 h:v2 c:v2 r:f32 -- Contact2 )
+  c a.pos v2.sub a.angle fneg v2.rotate :> q
+  q.x h.x fneg h.x fclamp q.y h.y fneg h.y fclamp v2 :> local
+  q local v2.sub :> d  d v2.len :> len-d
+  len-d 0.000001 f> [
+    d 1.0 len-d f/ v2.scale r len-d f-
+  ] [
+    h.x q.x fabs f- :> dx  h.y q.y fabs f- :> dy
+    dx dy f< [ q.x unit 0.0 v2 r dx f+ ] [ 0.0 q.y unit v2 r dy f+ ] if
+  ] if :> depth  a.angle v2.rotate :> n
+  n depth c n depth 0.5 f* r f- v2.scale v2.add single ;
+
+# Each box supplies two candidate separating axes. Keep the face with
+# least penetration and clip the opposite edge to its two side planes.
+private record Face { n:v2 depth:f32 extent:f32 span:f32 }
+private : face ( u:v2 extent:f32 span:f32 d:v2 v:v2 h:v2 -- Face )
+  d u v2.dot :> x
+  u v v2.dot fabs h.x f*  u v v2.cross fabs h.y f* f+ :> radius
+  u x unit v2.scale extent radius f+ x fabs f- extent span Face ;
+private : best-face ( u:v2 h:v2 d:v2 v:v2 j:v2 -- Face )
+  u h.x h.y d v j face :> x
+  u v2.perp h.y h.x d v j face :> y
+  x.depth y.depth f<= [ x ] [ y ] if ;
+private : edge ( c:v2 u:v2 h:v2 normal:v2 -- v2 v2 )
+  u v2.perp :> v  u normal v2.dot :> x  v normal v2.dot :> y
+  x fabs y fabs f> [
+    c u h.x x unit f* v2.scale v2.sub  v h.y v2.scale
+  ] [
+    c v h.y y unit f* v2.scale v2.sub  u h.x v2.scale
+  ] if ;
+private : clip-face ( ref:v2 f:Face inc:v2 u:v2 h:v2 -- Contact2 )
+  inc u h f.n edge :> half :> c
+  f.n v2.perp :> t   c ref v2.sub t v2.dot :> offset
+  half t v2.dot :> k
+  # The incident edge is the one most parallel to this face.
+  k fabs 0.000001 f< [ f.n f.depth c single ] [
+    f.span fneg offset f- k f/ :> a  f.span offset f- k f/ :> b
+    c half a b fmin -1.0 fmax v2.scale v2.add :> p
+    c half a b fmax 1.0 fmin v2.scale v2.add :> q
+    f.extent p ref v2.sub f.n v2.dot f- :> dp
+    f.extent q ref v2.sub f.n v2.dot f- :> dq
+    dp -0.0001 f< [ f.n f.depth q single ] [
+      dq -0.0001 f< [ f.n f.depth p single ] [
+        f.n f.depth p q p q v2.dist-sq 0.0000001 f> Contact2
+      ] if
+    ] if
+  ] if ;
+private : boxes ( a:Body2 h:v2 b:Body2 j:v2 -- Contact2 )
+  a.angle v2.from-angle :> u  b.angle v2.from-angle :> v
+  b.pos a.pos v2.sub :> d
+  u h d v j best-face :> fa  v j d v2.neg u h best-face :> fb
+  fa.depth fb.depth fmin 0.0 f< [ miss ] [
+    fa.depth fb.depth f<= [ a.pos fa b.pos v j clip-face ]
+                          [ b.pos fb a.pos u h clip-face flip ] if
+  ] if ;
+
+: contact2 ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 -- Contact2 )
+  a.pos b.pos v2.dist-sq  sa.half v2.len-sq sb.half v2.len-sq f+ 2.0 f* f> [ miss ] [
+    sa.disk [
+      sb.disk [ a.pos sa.half.x b.pos sb.half.x disks ]
+              [ b sb.half a.pos sa.half.x box-disk flip ] if
+    ] [
+      sb.disk [ a sa.half b.pos sb.half.x box-disk ]
+              [ a sa.half b sb.half boxes ] if
+    ] if
+  ] if ;
+: overlap2? ( a:Body2 sa:Collider2 b:Body2 sb:Collider2 -- bool )
+  a sa b sb contact2 .depth 0.0 f>= ;
+
+test disk-touch { 0.0 0.0 v2 body2 1.0 1.0 circle2 2.0 0.0 v2 body2 1.0 1.0 circle2 }
+  [ overlap2? ] => { true } ;
+test centre-inside { 0.0 0.0 v2 body2 2.0 1.0 v2 0.0 box2 0.0 -0.75 v2 body2 0.5 1.0 circle2 }
+  [ contact2 :> h h.normal h.depth ] => { 0.0 -1.0 v2 0.75 } ;
+test box-on-box { 0.0 0.0 v2 body2 1.0 1.0 v2 0.0 box2 0.5 1.75 v2 body2 1.0 1.0 v2 1.0 box2 }
+  [ contact2 :> h h.normal h.depth h.paired ] => { 0.0 1.0 v2 0.25 true } ;
+test rotated-gap { 0.0 0.0 v2 body2 1.5707964 >>angle 2.0 0.25 v2 1.0 box2 1.0 0.0 v2 body2 0.2 0.2 v2 1.0 box2 }
+  [ overlap2? ] => { false } ;

@@ -1,0 +1,9 @@
+{
+  "name": "holding slide right parks the paddle at 180, where it returns the first serve",
+  "script": [ { "ticks": 1, "input": { "serve": true } }, { "ticks": 600, "input": { "slide": 1.0 } } ],
+  "expect": [
+    { "label": "paddle-clamps", "at": 60, "column": "Paddle", "op": "==", "value": 180 },
+    { "label": "first-return-scores", "mark": "hit", "column": "Game.score", "op": "==", "value": 1 },
+    { "label": "return-goes-up", "after": "hit", "at": 0, "column": "BallVel.y", "op": "==", "value": 130 }
+  ]
+}

@@ -1,0 +1,130 @@
+const MAX-ENTITIES 4
+
+input Pad { left:held  right:held  jump:pressed }
+
+component Player { x:i32 y:i32 vy:i32 coins:i32 won:bool deaths:i32 coyote:i32 buffer:i32 g0:bool g1:bool g2:bool }
+
+# 0 empty, 1 solid, 2 one-way, 3/4/5 coins, 6 goal
+data level i32[] {
+  1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+  1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+  1 0 0 0 0 0 0 0 0 0 0 0 0 0 6 1
+  1 0 0 0 0 0 0 0 3 0 0 1 1 1 1 1
+  1 0 0 0 0 0 0 1 1 1 1 0 0 0 0 1
+  1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+  1 0 0 4 0 0 2 2 2 0 0 1 1 0 0 1
+  1 0 0 0 0 0 0 0 0 0 0 1 1 0 0 1
+  1 1 1 1 5 1 1 1 1 1 1 1 1 1 1 1
+  1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1
+}
+
+: fl16 ( v:i32 -- i32 )  v 0 i<  [ v 15 i- 16 i/ ]  [ v 16 i/ ]  if ;
+
+: tile ( c:i32 r:i32 -- i32 )
+  c 0 i<  c 15 i>  or  r 0 i<  or  r 9 i>  or
+  [ 0 ]  [ level  r 16 i* c i+  at ]  if ;
+
+: solid? ( c:i32 r:i32 -- bool )  c r tile 1 i= ;
+
+# leading column c blocked over rows r0..r1
+: solid-col? ( c:i32 r0:i32 r1:i32 -- bool )  c r0 solid?  c r1 solid?  or ;
+
+: run-x ( x:i32 y:i32 vx:i32 -- i32 )
+  x vx i+ :> nx
+  y fl16 :> r0  y 13 i+ fl16 :> r1
+  vx 0 i>
+  [ nx 9 i+ fl16 :> c  c r0 r1 solid-col?  [ c 16 i* 10 i- ]  [ nx ]  if ]
+  [ vx 0 i<
+    [ nx fl16 :> c  c r0 r1 solid-col?  [ c 16 i* 16 i+ ]  [ nx ]  if ]
+    [ nx ]  if ]
+  if ;
+
+# can the box land on tile (c, r) whose top is crossed this step
+: lands? ( c:i32 r:i32 oldb:i32 -- bool )
+  c r tile :> k
+  k 1 i=  k 2 i=  oldb r 16 i* i<=  and  or ;
+
+# -- new y, new vy, grounded
+: move-y ( x:i32 y:i32 vy:i32 -- i32 i32 bool )
+  y vy i+ :> ny
+  x fl16 :> c0  x 9 i+ fl16 :> c1
+  vy 0 i>
+  [ ny 13 i+ fl16 :> rb
+    c0 rb y 14 i+ lands?  c1 rb y 14 i+ lands?  or
+    [ rb 16 i* 14 i-  0  true ]  [ ny vy false ]  if ]
+  [ vy 0 i<
+    [ ny fl16 :> rt
+      c0 rt solid?  c1 rt solid?  or
+      [ rt 16 i* 16 i+  0  false ]  [ ny vy false ]  if ]
+    [ ny vy false ]  if ]
+  if ;
+
+# does the box at (x, y) overlap a tile of kind k
+: touches? ( x:i32 y:i32 k:i32 -- bool )
+  x fl16 :> c0  x 9 i+ fl16 :> c1  y fl16 :> r0  y 13 i+ fl16 :> r1
+  c0 r0 tile k i=  c1 r0 tile k i=  or  c0 r1 tile k i=  or  c1 r1 tile k i=  or ;
+
+: start ( -- Player )  20 114 0 0 false 0 0 0 false false false Player ;
+
+: buffer-step ( p:Player jump:bool -- Player )
+  jump  [ p 8 >>buffer ]  [ p  p.buffer 0 i> [ p.buffer 1 i- ] [ 0 ] if  >>buffer ]  if ;
+
+: jump-step ( p:Player -- Player )
+  p.buffer 0 i>  p.coyote 0 i>  and  [ p -9 >>vy  0 >>buffer  0 >>coyote ]  [ p ]  if ;
+
+: run-step ( p:Player left:bool right:bool -- Player )
+  right left not and  [ 2 ]  [ left right not and [ -2 ] [ 0 ] if ]  if :> vx
+  p  p.x p.y vx run-x  >>x ;
+
+: fall-step ( p:Player -- Player )
+  p.vy 1 i+ 6 :> cap :> v  v cap i> [ cap ] [ v ] if :> vy
+  p.x p.y vy move-y :> g :> nvy :> ny
+  p ny >>y nvy >>vy
+  g [ 6 ] [ p.coyote 0 i> [ p.coyote 1 i- ] [ 0 ] if ] if  >>coyote ;
+
+: pit-step ( p:Player -- Player )
+  p.y 160 i>=
+  [ p  p.deaths 1 i+ >>deaths  20 >>x  114 >>y  0 >>vy  0 >>coyote  0 >>buffer ]
+  [ p ]  if ;
+
+: coin-step ( p:Player -- Player )
+  p
+  p.g0 not  p.x p.y 3 touches?  and  [ true >>g0  dup .coins 1 i+ >>coins ] when
+  p.g1 not  p.x p.y 4 touches?  and  [ true >>g1  dup .coins 1 i+ >>coins ] when
+  p.g2 not  p.x p.y 5 touches?  and  [ true >>g2  dup .coins 1 i+ >>coins ] when ;
+
+: goal-step ( p:Player -- Player )
+  p  p.x p.y 6 touches?  p.coins 3 i=  and  [ true >>won ] when ;
+
+: step ( p:Player left:bool right:bool jump:bool -- Player )
+  p jump buffer-step  jump-step  left right run-step  fall-step  pit-step  coin-step  goal-step ;
+
+system spawn ( -- Player )  start ;
+system play ( p:Player -- Player ) +Pad  p Pad.left? Pad.right? Pad.jump-pressed? step ;
+
+: reset ( World -- World )  [ spawn ] each ;
+: tick ( World -- World ) +Pad  [ play ] each ;
+export reset tick
+
+# --- tests ---
+: step-left ( p:Player -- Player )  p true false false step  true false false step  true false false step ;
+test tile-wall    { 0 5 }  [ tile ]  =>  { 1 } ;
+test tile-oneway  { 7 6 }  [ tile ]  =>  { 2 } ;
+test tile-off     { 4 12 }  [ tile ]  =>  { 0 } ;
+test fl16-neg     { -1 }  [ fl16 ]  =>  { -1 } ;
+test stand-still  { start false false false }  [ step :> p  p.x p.y p.vy p.coyote ]  =>  { 20 114 0 6 } ;
+test run-right    { start false true false }  [ step .x ]  =>  { 22 } ;
+test wall-left    { start true false false }  [ step step-left .x ]  =>  { 16 } ;
+test jump-up      { start false false false }  [ step false false true step :> p  p.y p.vy ]  =>  { 106 -8 } ;
+test no-air-jump  { start false false true }  [ step .vy ]  =>  { 0 } ;
+test oneway-pass  { 100 105 -3 }  [ move-y ]  =>  { 102 -3 false } ;
+test oneway-land  { 100 81 4 }  [ move-y ]  =>  { 82 0 true } ;
+test ceiling      { 20 18 -4 }  [ move-y ]  =>  { 16 0 false } ;
+test pit-respawn  { start 66 >>x 158 >>y 5 >>vy  false false false }  [ step :> p  p.x p.y p.deaths p.coins ]  =>  { 20 114 1 0 } ;
+test coin-once    { start 50 >>x 96 >>y }  [ coin-step coin-step .coins ]  =>  { 1 } ;
+test goal-needs-3 { start 226 >>x 32 >>y }  [ goal-step .won ]  =>  { false } ;
+test goal-won     { start 226 >>x 32 >>y 3 >>coins }  [ goal-step .won ]  =>  { true } ;
+test buffer-later { start 100 >>y }  [ false false true step  false false false step .buffer ]  =>  { 7 } ;
+
+test spawn-start  { }  [ spawn :> p  p.x p.y p.deaths ]  =>  { 20 114 0 } ;
+test play-idle    { start }  [ play :> p  p.x p.y p.vy ]  =>  { 20 114 0 } ;

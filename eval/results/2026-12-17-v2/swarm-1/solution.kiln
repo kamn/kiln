@@ -1,0 +1,167 @@
+# swarm: enemies spawn on a ring and chase the player
+
+const MAX-ENTITIES 64
+const TAU 6.2831855
+const ARENA-W 320.0
+const ARENA-H 180.0
+const WALK 100.0
+const RING 80.0
+const TOUCH 8.0
+const PERIOD 30
+const CAP 8
+const HURT-TIME 30
+const START-HP 3
+
+enum PlayerState { Active | Hurt { timer:i32 } | Down }
+
+component Pos    v2
+component Enemy  { speed:f32 }
+component Player PlayerState
+component Game   { clock:i32 alive:i32 spawned:i32 hp:i32 }
+
+device Time { dt ( -- f32 ) }
+device Rng  { unit ( -- f32 ) }
+device Cmd  { spawn-player ( Pos Player Game -- )  spawn-enemy ( Pos Enemy -- )  despawn ( Entity -- ) }
+input Pad { move-x:axis  move-y:axis }
+
+: xorshift32 ( x:u32 -- u32 )
+  x  x 13 shl xor :> a
+  a  a 17 shr xor :> b
+  b  b 5 shl xor ;
+
+handler xs for Rng ( seed:u32 )
+  state s u32 seed
+  : unit ( -- f32 )  s xorshift32 dup set-s  u32>unit ;
+;
+
+layer Host  Time arg  Rng 2024u xs  Cmd world ;
+
+# ---- pure words ----
+
+: in-arena ( p:Pos -- bool )
+  p.x 0.0 f>=  p.x ARENA-W f<= and  p.y 0.0 f>= and  p.y ARENA-H f<= and ;
+
+: clamp-arena ( p:Pos -- Pos )
+  ensures in-arena
+  p.x 0.0 ARENA-W fclamp  p.y 0.0 ARENA-H fclamp  Pos ;
+
+: walk ( p:Pos ax:f32 ay:f32 -- Pos ) +Time
+  p.x  ax WALK f* Time.dt f*  f+
+  p.y  ay WALK f* Time.dt f*  f+  Pos  clamp-arena ;
+
+: steer-to ( from:Pos to:Pos speed:f32 -- Pos ) +Time
+  requires [ drop drop drop  speed 0.0 f>= ]
+  speed Time.dt f* :> step
+  from to v2.dist :> d
+  d step f<=  [ to ]  [ from  to from v2.sub  step d f/ v2.scale  v2.add ]  if ;
+
+: hurt ( s:Player g:Game -- Player Game )
+  s {
+    Active [ g.hp 1 i- :> h
+             h 0 i<= [ Down ] [ HURT-TIME Hurt ] if Player
+             g h >>hp ]
+    Hurt   [ drop s g ]
+    Down   [ s g ]
+  } match ;
+
+: down? ( s:PlayerState -- bool )
+  s { Active [ false ] Hurt [ drop false ] Down [ true ] } match ;
+
+: due? ( clock:i32 alive:i32 -- bool )
+  clock PERIOD imod 0 i=  alive CAP i<  and ;
+
+: spawn-pos ( u:f32 -- Pos )
+  u TAU f* :> a
+  160.0  RING a fcos f* f+
+  90.0   RING a fsin f* f+  Pos ;
+
+: enemy-speed ( u:f32 -- f32 )  20.0  40.0 u f*  f+ ;
+
+# ---- systems ----
+
+system move-player ( p:Pos s:Player -- Pos ) +Pad +Time
+  s down?  [ p ]  [ p Pad.move-x Pad.move-y walk ]  if ;
+
+system recover ( s:Player -- Player )
+  s {
+    Active [ s ]
+    Hurt   [ 1 i- :> t  t 0 i<= [ Active ] [ t Hurt ] if Player ]
+    Down   [ s ]
+  } match ;
+
+pairs chase ( ep:Pos k:Enemy & pp:Pos s:Player -- Pos ) +Time
+  ep pp k.speed steer-to ;
+
+pairs touch ( e:Entity ep:Pos k:Enemy & s:Player g:Game pp:Pos -- Enemy & Player Game ) +Cmd
+  k.speed 0.0 f>  ep pp v2.dist TOUCH f<  and
+  [ e Cmd.despawn  k 0.0 >>speed  s  g g.alive 1 i- >>alive  hurt ]
+  [ k s g ]  if ;
+
+: spawn-enemy ( g:Game -- Game ) +Rng +Cmd
+  Rng.unit :> u1  Rng.unit :> u2
+  u1 spawn-pos  u2 enemy-speed Enemy  Cmd.spawn-enemy
+  g g.alive 1 i+ >>alive :> g2
+  g2 g2.spawned 1 i+ >>spawned ;
+
+system spawn ( s:Player g:Game -- Game ) +Rng +Cmd
+  g g.clock 1 i+ >>clock :> g2
+  s down? not  g2.clock g2.alive due?  and
+  [ g2 spawn-enemy ]  [ g2 ]  if ;
+
+# ---- exports ----
+
+: reset ( World -- World ) +Cmd
+  drop empty-world
+  160.0 90.0 Pos  Active Player  0 0 0 START-HP Game  Cmd.spawn-player ;
+
+: tick ( World -- World ) +Pad +Time +Rng +Cmd
+  [ move-player ] each
+  [ recover ] each
+  [ chase ] each-pair
+  [ touch ] each-pair
+  [ spawn ] each ;
+
+export reset tick
+
+# ---- tests ----
+
+test clamp-low     { -5.0 200.0 Pos }  [ clamp-arena ]  =>  { 0.0 180.0 Pos } ;
+test clamp-high    { 330.0 -1.0 Pos }  [ clamp-arena ]  =>  { 320.0 0.0 Pos } ;
+test clamp-inside  { 10.0 20.0 Pos }   [ clamp-arena ]  =>  { 10.0 20.0 Pos } ;
+test walk-right    { 10.0 20.0 Pos 1.0 -0.5 }  [ walk ]
+  =>  { 10.0  1.0 100.0 f* 1/60 f* f+  20.0  -0.5 100.0 f* 1/60 f* f+  Pos } ;
+test walk-wall     { 320.0 0.0 Pos 1.0 -1.0 }  [ walk ]  =>  { 320.0 0.0 Pos } ;
+test steer-snap    { 0.0 0.0 Pos  0.3 0.4 Pos  60.0 }  [ steer-to ]  =>  { 0.3 0.4 Pos } ;
+test steer-step    { 0.0 0.0 Pos  0.0 80.0 Pos  60.0 }  [ steer-to ]  =>  { 0.0  0.0 80.0 60.0 1/60 f* 80.0 f/ f* f+ Pos } ;
+test steer-x       { 10.0 0.0 Pos  0.0 0.0 Pos  120.0 }  [ steer-to ]  =>  { 10.0  -10.0 120.0 1/60 f* 10.0 f/ f* f+  0.0 Pos } ;
+test hurt-active   { Active Player  5 2 7 3 Game }  [ hurt ]  =>  { 30 Hurt Player  5 2 7 2 Game } ;
+test hurt-last     { Active Player  5 2 7 1 Game }  [ hurt ]  =>  { Down Player  5 2 7 0 Game } ;
+test hurt-hurt     { 4 Hurt Player  5 2 7 2 Game }  [ hurt ]  =>  { 4 Hurt Player  5 2 7 2 Game } ;
+test hurt-down     { Down Player  5 2 7 0 Game }    [ hurt ]  =>  { Down Player  5 2 7 0 Game } ;
+test recover-tick  { 5 Hurt Player }  [ recover ]  =>  { 4 Hurt Player } ;
+test recover-done  { 1 Hurt Player }  [ recover ]  =>  { Active Player } ;
+test recover-act   { Active Player }  [ recover ]  =>  { Active Player } ;
+test recover-down  { Down Player }    [ recover ]  =>  { Down Player } ;
+test due-yes       { 30 7 }  [ due? ]  =>  { true } ;
+test due-full      { 30 8 }  [ due? ]  =>  { false } ;
+test due-off       { 31 0 }  [ due? ]  =>  { false } ;
+test due-zero      { 0 0 }   [ due? ]  =>  { true } ;
+test spawn-pos-0   { 0.0 }   [ spawn-pos ]  =>  { 240.0 90.0 Pos } ;
+test spawn-pos-q   { 0.25 }  [ spawn-pos .x 160.0 f- fabs 0.001 f< ]  =>  { true } ;
+test speed-half    { 0.5 }   [ enemy-speed ]  =>  { 40.0 } ;
+test speed-zero    { 0.0 }   [ enemy-speed ]  =>  { 20.0 } ;
+test touch-hit     { 1 Entity 163.0 90.0 Pos 30.0 Enemy  Active Player 5 2 2 3 Game 160.0 90.0 Pos }  [ touch ]
+  =>  { 0.0 Enemy  30 Hurt Player  5 1 2 2 Game } ;
+test touch-far     { 1 Entity 168.0 90.0 Pos 30.0 Enemy  Active Player 5 2 2 3 Game 160.0 90.0 Pos }  [ touch ]
+  =>  { 30.0 Enemy  Active Player  5 2 2 3 Game } ;
+test touch-spent   { 1 Entity 160.0 90.0 Pos 0.0 Enemy  Active Player 5 2 2 3 Game 160.0 90.0 Pos }  [ touch ]
+  =>  { 0.0 Enemy  Active Player  5 2 2 3 Game } ;
+test touch-iframe  { 1 Entity 161.0 90.0 Pos 30.0 Enemy  9 Hurt Player 5 2 2 2 Game 160.0 90.0 Pos }  [ touch ]
+  =>  { 0.0 Enemy  9 Hurt Player  5 1 2 2 Game } ;
+test spawn-tick-1  { Active Player 0 0 0 3 Game }  [ spawn ]  =>  { 1 0 0 3 Game } ;
+test spawn-due     { Active Player 29 2 4 3 Game }  [ spawn ]  =>  { 30 3 5 3 Game } ;
+test spawn-down    { Down Player 29 2 4 0 Game }    [ spawn ]  =>  { 30 2 4 0 Game } ;
+test spawn-full    { Active Player 29 8 9 3 Game }  [ spawn ]  =>  { 30 8 9 3 Game } ;
+test rng-first     { }  [ Rng.unit ]  =>  { 2024u xorshift32 u32>unit } ;
+test move-down     { 5.0 6.0 Pos Down Player }  [ move-player ]  =>  { 5.0 6.0 Pos } ;
+test chase-it      { 0.0 0.0 Pos 120.0 Enemy  10.0 0.0 Pos Active Player }  [ chase ]  =>  { 0.0  10.0 120.0 1/60 f* 10.0 f/ f* f+  0.0 Pos } ;

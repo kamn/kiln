@@ -1,0 +1,33 @@
+{
+  "name": "keyboard only: Settings from the title, raise Speed twice, Back to the title (kiln test examples/ui/menu.kiln runs it)",
+  "entities": 1,
+  "script": [
+    { "ticks": 2 },
+    { "ticks": 1, "input": { "ui-down": true } },
+    { "ticks": 1, "input": { "ui-down": true } },
+    { "ticks": 1, "input": { "ui-accept": true } },
+    { "ticks": 1 },
+    { "ticks": 1, "input": { "ui-down": true } },
+    { "ticks": 1, "input": { "ui-accept": true } },
+    { "ticks": 1, "input": { "ui-accept": true } },
+    { "ticks": 1 },
+    { "ticks": 1, "input": { "back": true } },
+    { "ticks": 2 }
+  ],
+  "expect": [
+    { "label": "title-first", "at": 1, "scene": "Title" },
+    { "label": "nothing-focused", "at": 2, "ui": "focused", "value": null },
+    { "label": "quit-disabled", "at": 2, "ui": "disabled", "value": ["Quit"] },
+    { "label": "down-focuses-settings", "at": 4, "ui": "focused", "value": "Settings" },
+    { "label": "accept-opens-settings", "at": 5, "scene": "Settings" },
+    { "label": "settings-screen", "at": 6, "ui": "texts", "value": ["Settings", "Size", "Speed", "Orbit", "-", "-", "-", "+", "+", "+", "Back"] },
+    { "label": "focus-keeps-its-index", "at": 6, "ui": "focused", "value": "-" },
+    { "label": "down-to-speed-plus", "at": 7, "ui": "focused", "value": "+" },
+    { "label": "speed-starts-at-3", "at": 6, "column": "Prefs.speed", "op": "==", "value": 3 },
+    { "label": "two-accepts-raise-speed", "at": 10, "column": "Prefs.speed", "op": "==", "value": 5 },
+    { "label": "size-untouched", "at": 10, "column": "Prefs.size", "op": "==", "value": 4 },
+    { "label": "orbit-untouched", "at": 10, "column": "Prefs.orbit", "op": "==", "value": 6 },
+    { "label": "back-to-title", "at": 11, "scene": "Title" },
+    { "label": "orb-only-moves-in-play", "never": true, "column": "Orb", "op": "!=", "value": 0 }
+  ]
+}

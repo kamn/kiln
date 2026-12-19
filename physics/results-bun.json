@@ -1,0 +1,375 @@
+{
+  "bun": "1.4.2",
+  "platform": "darwin-arm64",
+  "warmup": 60,
+  "steps": 600,
+  "sizes": {
+    "box3d-simd": {
+      "raw": 484074,
+      "gzip": 192546
+    },
+    "box3d-scalar": {
+      "raw": 500191,
+      "gzip": 215705
+    },
+    "rapier-compat": {
+      "raw": 3082103,
+      "gzip": 1170526
+    },
+    "rapier-simd-compat": {
+      "raw": 3292228,
+      "gzip": 1147471
+    },
+    "rapier-deterministic-compat": {
+      "raw": 3105893,
+      "gzip": 1174800
+    }
+  },
+  "results": [
+    {
+      "variant": "box3d-simd",
+      "n": 1000,
+      "hashes": {
+        "60": "12b6db8d",
+        "300": "01ba0a01",
+        "600": "7e6ef0bd"
+      },
+      "chain600": "8384c223",
+      "step": {
+        "median": 1.011,
+        "p95": 1.481,
+        "mean": 1.078
+      },
+      "sync": {
+        "median": 0.008,
+        "p95": 0.011,
+        "mean": 0.009
+      },
+      "resting": 1000,
+      "minY": 0.4989793002605438,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "box3d-scalar",
+      "n": 1000,
+      "hashes": {
+        "60": "12b6db8d",
+        "300": "01ba0a01",
+        "600": "7e6ef0bd"
+      },
+      "chain600": "8384c223",
+      "step": {
+        "median": 5.058,
+        "p95": 5.729,
+        "mean": 5.126
+      },
+      "sync": {
+        "median": 0.01,
+        "p95": 0.015,
+        "mean": 0.011
+      },
+      "resting": 1000,
+      "minY": 0.4989793002605438,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-compat",
+      "n": 1000,
+      "hashes": {
+        "60": "76495363",
+        "300": "f3987827",
+        "600": "d9aad595"
+      },
+      "chain600": "f921103e",
+      "step": {
+        "median": 4.711,
+        "p95": 5.416,
+        "mean": 4.393
+      },
+      "sync": {
+        "median": 0.069,
+        "p95": 0.09,
+        "mean": 0.073
+      },
+      "resting": 1000,
+      "minY": 0.49924081563949585,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-simd-compat",
+      "n": 1000,
+      "hashes": {
+        "60": "cc4393d1",
+        "300": "e18ae223",
+        "600": "78ffd642"
+      },
+      "chain600": "6b8722be",
+      "step": {
+        "median": 2.287,
+        "p95": 3.081,
+        "mean": 2.385
+      },
+      "sync": {
+        "median": 0.069,
+        "p95": 0.088,
+        "mean": 0.073
+      },
+      "resting": 993,
+      "minY": 0.49921852350234985,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-deterministic-compat",
+      "n": 1000,
+      "hashes": {
+        "60": "76495363",
+        "300": "f3987827",
+        "600": "d9aad595"
+      },
+      "chain600": "f921103e",
+      "step": {
+        "median": 4.975,
+        "p95": 6.049,
+        "mean": 4.76
+      },
+      "sync": {
+        "median": 0.067,
+        "p95": 0.09,
+        "mean": 0.072
+      },
+      "resting": 1000,
+      "minY": 0.49924081563949585,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "box3d-simd",
+      "n": 5000,
+      "hashes": {
+        "60": "6746c19e",
+        "300": "32d8ea45",
+        "600": "f0999c3e"
+      },
+      "chain600": "f4b2d7ec",
+      "step": {
+        "median": 7.392,
+        "p95": 12.142,
+        "mean": 8.055
+      },
+      "sync": {
+        "median": 0.047,
+        "p95": 0.075,
+        "mean": 0.051
+      },
+      "resting": 4995,
+      "minY": 0.4986720681190491,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "box3d-scalar",
+      "n": 5000,
+      "hashes": {
+        "60": "6746c19e",
+        "300": "32d8ea45",
+        "600": "f0999c3e"
+      },
+      "chain600": "f4b2d7ec",
+      "step": {
+        "median": 32.799,
+        "p95": 36.391,
+        "mean": 33.312
+      },
+      "sync": {
+        "median": 0.051,
+        "p95": 0.064,
+        "mean": 0.052
+      },
+      "resting": 4995,
+      "minY": 0.4986720681190491,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-compat",
+      "n": 5000,
+      "hashes": {
+        "60": "233948a5",
+        "300": "be14170d",
+        "600": "5cb06d62"
+      },
+      "chain600": "4475ecff",
+      "step": {
+        "median": 32.708,
+        "p95": 35.319,
+        "mean": 31.658
+      },
+      "sync": {
+        "median": 0.368,
+        "p95": 0.529,
+        "mean": 0.398
+      },
+      "resting": 5000,
+      "minY": 0.4988113045692444,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-simd-compat",
+      "n": 5000,
+      "hashes": {
+        "60": "3e1de55e",
+        "300": "aa3485e1",
+        "600": "8e4ad918"
+      },
+      "chain600": "3f019933",
+      "step": {
+        "median": 18.149,
+        "p95": 20.941,
+        "mean": 18.388
+      },
+      "sync": {
+        "median": 0.372,
+        "p95": 0.59,
+        "mean": 0.415
+      },
+      "resting": 5000,
+      "minY": 0.4987582266330719,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-deterministic-compat",
+      "n": 5000,
+      "hashes": {
+        "60": "233948a5",
+        "300": "be14170d",
+        "600": "5cb06d62"
+      },
+      "chain600": "4475ecff",
+      "step": {
+        "median": 34.806,
+        "p95": 53.57,
+        "mean": 36.469
+      },
+      "sync": {
+        "median": 0.439,
+        "p95": 1.188,
+        "mean": 0.684
+      },
+      "resting": 5000,
+      "minY": 0.4988113045692444,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "box3d-simd",
+      "n": 20000,
+      "hashes": {
+        "60": "9bb54bd8",
+        "300": "8e605b91",
+        "600": "5b2fe743"
+      },
+      "chain600": "5f3bab11",
+      "step": {
+        "median": 39.489,
+        "p95": 63.662,
+        "mean": 42.677
+      },
+      "sync": {
+        "median": 0.225,
+        "p95": 0.349,
+        "mean": 0.252
+      },
+      "resting": 19981,
+      "minY": 0.49869412183761597,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "box3d-scalar",
+      "n": 20000,
+      "hashes": {
+        "60": "9bb54bd8",
+        "300": "8e605b91",
+        "600": "5b2fe743"
+      },
+      "chain600": "5f3bab11",
+      "step": {
+        "median": 156.102,
+        "p95": 175.946,
+        "mean": 158.857
+      },
+      "sync": {
+        "median": 0.228,
+        "p95": 0.35,
+        "mean": 0.252
+      },
+      "resting": 19981,
+      "minY": 0.49869412183761597,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-compat",
+      "n": 20000,
+      "hashes": {
+        "60": "a301b526",
+        "300": "ec23f2b2",
+        "600": "8beca527"
+      },
+      "chain600": "8dcb784c",
+      "step": {
+        "median": 164.219,
+        "p95": 200.849,
+        "mean": 169.349
+      },
+      "sync": {
+        "median": 3.286,
+        "p95": 7.332,
+        "mean": 3.859
+      },
+      "resting": 19972,
+      "minY": 0.4987601935863495,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-simd-compat",
+      "n": 20000,
+      "hashes": {
+        "60": "92b231c4",
+        "300": "b840d0bd",
+        "600": "3fc03efe"
+      },
+      "chain600": "8defcdcf",
+      "step": {
+        "median": 85.343,
+        "p95": 113.625,
+        "mean": 89.248
+      },
+      "sync": {
+        "median": 2.46,
+        "p95": 5.104,
+        "mean": 2.94
+      },
+      "resting": 19951,
+      "minY": -209.1570587158203,
+      "deterministicInBun": true
+    },
+    {
+      "variant": "rapier-deterministic-compat",
+      "n": 20000,
+      "hashes": {
+        "60": "a301b526",
+        "300": "ec23f2b2",
+        "600": "8beca527"
+      },
+      "chain600": "8dcb784c",
+      "step": {
+        "median": 151.95,
+        "p95": 162.899,
+        "mean": 152.679
+      },
+      "sync": {
+        "median": 2.14,
+        "p95": 4.345,
+        "mean": 2.496
+      },
+      "resting": 19972,
+      "minY": 0.4987601935863495,
+      "deterministicInBun": true
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "reset lines the balls up at y 100; they fall, land on the floor and settle there",
+  "script": [ { "ticks": 300 } ],
+  "expect": [
+    { "label": "reset-first-x", "at": 0, "column": "Pos.x", "entities": 0, "op": "==", "value": 20 },
+    { "label": "reset-y", "at": 0, "column": "Pos.y", "op": "==", "value": 100 },
+    { "label": "falling-after-10", "at": 10, "column": "Pos.y", "op": "<", "value": 100 },
+    { "label": "lands", "mark": "landed", "column": "Vel.y", "entities": 0, "op": ">", "value": 0 },
+    { "label": "settled", "at": 300, "column": "Pos.y", "op": "<=", "value": 0.5 }
+  ]
+}

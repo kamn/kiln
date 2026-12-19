@@ -1,0 +1,99 @@
+# platformer-tiles: eval/reference/platformer.kiln with its hand-rolled tile collision replaced by std.tiles:
+# the map is a data table, tile-at reads it, and tile-move does the x then y move and slide (solid tiles,
+# one-way platforms). Positions stay i32 in Player; tile-move works in f32, exact for these integer values.
+use std.tiles
+const MAX-ENTITIES 4
+const T 16
+const W 10
+const H 14
+const RUN 2
+const MAX-FALL 6
+const JUMP 9
+const COYOTE 6
+const BUFFER 8
+const X0 20
+const Y0 114
+const BOTTOM 160
+
+component Player { x:i32 y:i32 vy:i32 coins:i32 won:bool deaths:i32 }
+component Feel   { coyote:i32 buffer:i32 }
+component Coins  { a:bool b:bool c:bool }
+input Pad { left:held  right:held  jump:pressed }
+
+# ---- the map: 1 solid, 2 one-way ----
+data level i32[] {
+  1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+  1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+  1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+  1 0 0 0 0 0 0 0 0 0 0 1 1 1 1 1
+  1 0 0 0 0 0 0 1 1 1 1 0 0 0 0 1
+  1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+  1 0 0 0 0 0 2 2 2 0 0 1 1 0 0 1
+  1 0 0 0 0 0 0 0 0 0 0 1 1 0 0 1
+  1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1
+  1 1 1 1 0 1 1 1 1 1 1 1 1 1 1 1 }
+: kind ( c:i32 r:i32 -- TileKind )
+  level 16 c r tile-at :> g  g 1 i=  [ Solid ]  [ g 2 i= [ OneWay ] [ Open ] if ]  if ;
+: overlaps? ( x:i32 y:i32 c:i32 r:i32 -- bool )
+  x c 1 i+ T i* i<  x W i+ c T i* i>  and  y r 1 i+ T i* i<  and  y H i+ r T i* i>  and ;
+: imin ( a:i32 b:i32 -- i32 )  a b i< [ a ] [ b ] if ;
+: imax ( a:i32 b:i32 -- i32 )  a b i> [ a ] [ b ] if ;
+
+# ---- movement: run, gravity, then one tile-move (x first, then y); grounded = it landed ----
+: run-speed ( l:bool r:bool -- i32 )  r l not and [ RUN ] [ l r not and [ 0 RUN i- ] [ 0 ] if ] if ;
+: move ( p:Player vx:i32 -- Player bool )
+  p.vy 1 i+ MAX-FALL imin :> vy
+  p.x i>f p.y i>f v2  W i>f H i>f v2  vx i>f vy i>f v2  T i>f  [ kind ]  tile-move :> hits :> v :> q
+  p  q.x f>i >>x  q.y f>i >>y  v.y f>i >>vy  hits tile-grounded? ;
+
+# ---- buffer, coyote, jump ----
+: buffer ( f:Feel pressed:bool -- Feel )  f  pressed [ BUFFER ] [ f.buffer 1 i- 0 imax ] if  >>buffer ;
+: jump ( p:Player f:Feel -- Player Feel )
+  f.buffer 0 i>  f.coyote 0 i>  and
+  [ p 0 JUMP i- >>vy  f 0 >>buffer 0 >>coyote ]  [ p f ]  if ;
+: coyote ( f:Feel grounded:bool -- Feel )  f  grounded [ COYOTE ] [ f.coyote 1 i- 0 imax ] if  >>coyote ;
+: respawn ( p:Player f:Feel -- Player Feel )
+  p.y BOTTOM i>=
+  [ p X0 >>x Y0 >>y 0 >>vy  p.deaths 1 i+ >>deaths  f 0 >>coyote 0 >>buffer ]  [ p f ]  if ;
+
+# ---- coins and goal: coin a at tile (3, 6), b at (8, 3), c at (4, 8); goal at (14, 2) ----
+: take ( p:Player had:bool c:i32 r:i32 -- Player bool )
+  had not  p.x p.y c r overlaps?  and  [ p p.coins 1 i+ >>coins  true ]  [ p had ]  if ;
+: collect ( p:Player k:Coins -- Player Coins )
+  p k.a 3 6 take :> a :> p1  p1 k.b 8 3 take :> b :> p2  p2 k.c 4 8 take :> c :> p3
+  p3  a b c Coins ;
+: goal ( p:Player -- Player )  p.coins 3 i=  p.x p.y 14 2 overlaps?  and  [ p true >>won ] [ p ] if ;
+
+system play ( p:Player f:Feel k:Coins -- Player Feel Coins ) +Pad
+  f Pad.jump-pressed? buffer :> f1
+  p f1 jump :> f2 :> p1
+  p1 Pad.left? Pad.right? run-speed move :> grounded :> p2
+  p2 f2 grounded coyote respawn :> f3 :> p3
+  p3 k collect :> k2  goal  f3 k2 ;
+system clear ( -- Player Feel Coins )  X0 Y0 0 0 false 0 Player  0 0 Feel  false false false Coins ;
+
+: reset ( World -- World )  [ clear ] each ;
+: tick ( World -- World ) +Pad  [ play ] each ;
+export reset tick
+
+test solid-floor      { 3 8 }  [ kind ]  =>  { Solid } ;
+test pit-open         { 4 8 }  [ kind ]  =>  { Open } ;
+test below-map-open   { 3 10 }  [ kind ]  =>  { Open } ;
+test one-way-mid      { 7 6 }  [ kind ]  =>  { OneWay } ;
+test wall-stops-right { 164 114 0 0 false 0 Player 4 }  [ move ]  =>  { 166 114 0 0 false 0 Player true } ;
+test fall-lands       { 20 111 6 0 false 0 Player 0 }  [ move ]  =>  { 20 114 0 0 false 0 Player true } ;
+test fall-capped      { 20 50 6 0 false 0 Player 0 }  [ move ]  =>  { 20 56 6 0 false 0 Player false } ;
+test bump-snaps       { 150 81 -4 0 false 0 Player 0 }  [ move ]  =>  { 150 80 0 0 false 0 Player false } ;
+test oneway-lands     { 98 81 1 0 false 0 Player 0 }  [ move ]  =>  { 98 82 0 0 false 0 Player true } ;
+test oneway-from-below { 98 99 -7 0 false 0 Player 0 }  [ move ]  =>  { 98 93 -6 0 false 0 Player false } ;
+test buffer-press    { 3 0 Feel true }  [ buffer ]  =>  { 3 8 Feel } ;
+test buffer-runs-out { 3 1 Feel false }  [ buffer ]  =>  { 3 0 Feel } ;
+test jump-coyote     { 20 114 0 0 false 0 Player 1 5 Feel }  [ jump ]  =>  { 20 114 -9 0 false 0 Player 0 0 Feel } ;
+test no-jump-no-coyote { 20 114 0 0 false 0 Player 0 5 Feel }  [ jump ]  =>  { 20 114 0 0 false 0 Player 0 5 Feel } ;
+test coyote-counts-down { 4 0 Feel false }  [ coyote ]  =>  { 3 0 Feel } ;
+test respawn-pit     { 70 165 6 1 false 0 Player 0 3 Feel }  [ respawn ]  =>  { 20 114 0 1 false 1 Player 0 0 Feel } ;
+test coin-a          { 40 100 0 0 false 0 Player false false false Coins }  [ collect ]  =>  { 40 100 0 1 false 0 Player true false false Coins } ;
+test goal-needs-3    { 220 34 0 2 false 0 Player }  [ goal ]  =>  { 220 34 0 2 false 0 Player } ;
+test goal-reached    { 220 34 0 3 false 0 Player }  [ goal ]  =>  { 220 34 0 3 true 0 Player } ;
+test run-both-keys   { true true }  [ run-speed ]  =>  { 0 } ;
+test run-left        { true false }  [ run-speed ]  =>  { -2 } ;

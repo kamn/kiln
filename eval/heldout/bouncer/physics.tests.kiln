@@ -1,0 +1,12 @@
+# held-out: bouncer rules, through the required words. Helpers are prefixed ho- so they can't collide.
+: ho-near? ( a:f32 b:f32 -- bool )  a b f- fabs 0.001 f< ;
+test gravity-adds-10-down     { 3.0 -5.0 Vel }  [ gravity :> v  v.y -15.0 ho-near?  v.x 3.0 f=  and ]  =>  { true } ;
+test move-integrates          { 10.0 20.0 Pos  60.0 -30.0 Vel }  [ move :> p  p.x 11.0 ho-near?  p.y 19.5 ho-near?  and ]  =>  { true } ;
+test floor-clamps-and-halves  { 50.0 -1.0 Pos  7.0 -40.0 Vel }  [ bounce ]  =>  { 50.0 0.0 Pos  7.0 20.0 Vel } ;
+test floor-at-zero-no-bounce  { 50.0 0.0 Pos  7.0 -40.0 Vel }  [ bounce ]  =>  { 50.0 0.0 Pos  7.0 -40.0 Vel } ;
+test left-wall-sends-right    { -2.0 30.0 Pos  -30.0 4.0 Vel }  [ bounce ]  =>  { 0.0 30.0 Pos  15.0 4.0 Vel } ;
+test right-wall-sends-left    { 322.0 30.0 Pos  40.0 4.0 Vel }  [ bounce ]  =>  { 320.0 30.0 Pos  -20.0 4.0 Vel } ;
+test jump-when-grounded       { true 30.0 0.4 Pos  12.0 -3.0 Vel }  [ jump-vel ]  =>  { 12.0 300.0 Vel } ;
+test no-jump-in-air           { true 30.0 0.6 Pos  12.0 -3.0 Vel }  [ jump-vel ]  =>  { 12.0 -3.0 Vel } ;
+test steer-accelerates        { 1.0 10.0 5.0 Vel }  [ steer-vel :> v  v.x 16.666666 ho-near?  v.y 5.0 f=  and ]  =>  { true } ;
+test steer-caps-speed         { -1.0 -199.0 0.0 Vel }  [ steer-vel ]  =>  { -200.0 0.0 Vel } ;

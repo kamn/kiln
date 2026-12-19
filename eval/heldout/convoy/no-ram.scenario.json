@@ -1,0 +1,179 @@
+{
+ "name": "a raider shot dead this tick doesn't ram",
+ "script": [
+  {
+   "ticks": 21,
+   "input": {
+    "cursor": [
+     41.80489763058722,
+     181.87578605487943
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 14,
+   "input": {
+    "cursor": [
+     245.0841761380434,
+     187.95548021793365
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 22,
+   "input": {
+    "cursor": [
+     75.38176047988236,
+     212.68381759524345
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 19,
+   "input": {
+    "cursor": [
+     549.2917319387197,
+     447.1917476132512
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 4,
+   "input": {
+    "cursor": [
+     682.2772458940744,
+     132.6091416645795
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 6,
+   "input": {
+    "cursor": [
+     695.2978554368019,
+     25.213390071876347
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 24,
+   "input": {
+    "cursor": [
+     127.82076429389417,
+     212.35203988850117
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 18,
+   "input": {
+    "cursor": [
+     667.4953651428223,
+     421.72813082579523
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 10,
+   "input": {
+    "cursor": [
+     158.14959163405,
+     99.81335557997227
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 19,
+   "input": {
+    "cursor": [
+     866.0601545870304,
+     238.3981411345303
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 7,
+   "input": {
+    "cursor": [
+     180.54182867705822,
+     206.44217425026
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 6,
+   "input": {
+    "cursor": [
+     15.229064226150513,
+     534.3535696528852
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 4,
+   "input": {
+    "cursor": [
+     579.7252587229013,
+     307.0986540103331
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 16,
+   "input": {
+    "cursor": [
+     208.44565547071397,
+     92.2861076425761
+    ],
+    "build": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "kills-176",
+   "at": 176,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "lost-176",
+   "at": 176,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "lost-180",
+   "at": 180,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "raiders-176",
+   "at": 176,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 7
+  }
+ ]
+}

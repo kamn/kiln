@@ -1,0 +1,126 @@
+# std.tiles: tile lookups and AABB-vs-tilemap movement (move and slide), written in Kiln.
+#   use std.tiles
+# Tile space: cell (c, r) covers c*ts <= x < (c+1)*ts and r*ts <= y < (r+1)*ts; y grows downwards (Tiled's
+# convention). A box is its top-left corner pos and its size; it overlaps a tile when they share area (edges
+# that only touch don't overlap). Distances under TILE-EPS (1/64 unit) count as touching, so a box resting on
+# a floor after f32 rounding still rests on it.
+#
+# The map is yours: tile-move asks a quotation kind ( c:i32 r:i32 -- TileKind ) what each cell is, so it works
+# with a data table (tile-at + a per-gid table from the tileset), a mutable array, or plain code.
+#
+# tile-move resolves x first (rows the box covers at its old y), then y (columns at its new x). Each axis is a
+# sweep: every column (row) the leading edge enters this call is checked in order, and the box stops at the
+# first blocking one. So nothing tunnels at any speed up to TILE-SWEEP tiles per axis per call (a longer move is
+# cut to that). A cell the box already overlaps never blocks, so a box spawned inside a wall can walk out.
+# OneWay blocks only a box moving down whose bottom was at or above the tile's top before the move.
+enum TileKind { Open | Solid | OneWay }
+
+const TILE-HIT-LEFT 1                                           # tile-move's hit flags, added together
+const TILE-HIT-RIGHT 2
+const TILE-HIT-UP 4
+const TILE-HIT-DOWN 8
+const TILE-SWEEP 16                                             # most tiles one axis moves per call
+const TILE-EPS 0.015625                                         # 1/64: closer than this is touching
+const TILE-FLIP-H 0x80000000                                    # Tiled's flip bits, for gids you draw
+const TILE-FLIP-V 0x40000000
+const TILE-FLIP-D 0x20000000
+
+# the gid at cell (c, r) of a row-major layer w cells wide; 0 (empty) outside it
+: tile-at ( map:i32[] w:i32 c:i32 r:i32 -- i32 )
+  c 0 i>=  c w i<  and  r 0 i>=  and  r w i* c i+  map len i<  and
+  [ map  r w i* c i+  at ]  [ 0 ]  if ;
+# the cell a coordinate falls in
+: tile-cell ( x:f32 ts:f32 -- i32 )  x ts f/ ffloor f>i ;
+private : tile-ceil ( x:f32 -- i32 )  x fneg ffloor fneg f>i ;
+# the cells a box covers on one axis: first and last (a box of size 0 covers none: last < first)
+: tile-span ( p:f32 size:f32 ts:f32 -- i32 i32 )
+  p TILE-EPS f+ ts tile-cell   p size f+ TILE-EPS f- ts f/ tile-ceil 1 i- ;
+# does a tile of this kind stop a box? down: the box is moving down
+: tile-blocks? ( k:TileKind down:bool -- bool )  k { Open [ false ] Solid [ true ] OneWay [ down ] } match ;
+
+# hit flags
+: tile-grounded? ( flags:i32 -- bool )  flags 8 i/ 2 imod 1 i= ;
+: tile-bumped? ( flags:i32 -- bool )  flags 4 i/ 2 imod 1 i= ;
+: tile-walled? ( flags:i32 -- bool )  flags 4 imod 0 i> ;
+
+# one line of cells across the sweep: line j, cross cells lo..hi; vertical: j is a row (else a column)
+private : tile-line? ( j:i32 lo:i32 hi:i32 vertical:bool down:bool kind:[ i32 i32 -- TileKind ] -- bool )
+  false  hi lo i- 1 i+  [ lo i+ :> k  vertical [ k j ] [ j k ] if  kind call  down tile-blocks?  or ] times ;
+# lines first, first+dir, ... (n of them): whether one blocks, and the first that does
+private : tile-scan ( first:i32 n:i32 dir:i32 lo:i32 hi:i32 vertical:bool down:bool kind:[ i32 i32 -- TileKind ] -- bool i32 )
+  false 0  n [ :> k :> line :> found
+    first k dir i* i+ :> j
+    found  [ found line ]  [ j lo hi vertical down kind tile-line?  [ true j ]  [ false line ]  if ]  if ] times ;
+# one axis: the box's near side p, its size, the move d, the cross cells lo..hi; the new p and whether it hit
+private : tile-axis ( p:f32 size:f32 d:f32 lo:i32 hi:i32 ts:f32 vertical:bool kind:[ i32 i32 -- TileKind ] -- f32 bool )
+  d 0.0 f>
+  [ p size f+ TILE-EPS f- ts f/ tile-ceil :> first
+    p size f+ d f+ TILE-EPS f- ts f/ tile-ceil 1 i- :> last
+    first  last first i- 1 i+ 0 nmax  1  lo hi vertical vertical kind tile-scan :> c :> hit
+    hit  [ c i>f ts f* size f-  true ]  [ p d f+  false ]  if ]
+  [ d 0.0 f<
+    [ p TILE-EPS f+ ts tile-cell 1 i- :> first
+      p d f+ TILE-EPS f+ ts tile-cell :> last
+      first  first last i- 1 i+ 0 nmax  -1  lo hi vertical false kind tile-scan :> c :> hit
+      hit  [ c 1 i+ i>f ts f*  true ]  [ p d f+  false ]  if ]
+    [ p false ]  if ]  if ;
+private : tile-clamp ( d:f32 ts:f32 -- f32 )  TILE-SWEEP i>f ts f* :> m  d m fneg m fclamp ;
+
+# move a box by vel (this call's displacement) through the tiles, x then y; returns the new pos, vel with the
+# blocked components zeroed, and hit flags (TILE-HIT-LEFT/RIGHT/UP/DOWN added together)
+: tile-move ( pos:v2 size:v2 vel:v2 ts:f32 kind:[ i32 i32 -- TileKind ] -- v2 v2 i32 )
+  vel.x ts tile-clamp :> dx   vel.y ts tile-clamp :> dy
+  pos.y size.y ts tile-span :> r1 :> r0
+  pos.x size.x dx r0 r1 ts false kind tile-axis :> hx :> x
+  x size.x ts tile-span :> c1 :> c0
+  pos.y size.y dy c0 c1 ts true kind tile-axis :> hy :> y
+  x y v2
+  hx [ 0.0 ] [ vel.x ] if  hy [ 0.0 ] [ vel.y ] if  v2
+  hx [ dx 0.0 f> [ TILE-HIT-RIGHT ] [ TILE-HIT-LEFT ] if ] [ 0 ] if
+  hy [ dy 0.0 f> [ TILE-HIT-DOWN ] [ TILE-HIT-UP ] if ] [ 0 ] if  i+ ;
+
+# ---- tests: a 6 x 5 map of 16-pixel tiles, # solid, = one-way ----
+#   c: 012345
+#   r0 ######
+#   r1 #....#
+#   r2 #.==.#
+#   r3 #....#
+#   r4 ######
+data tile-test-map i32[] { 1 1 1 1 1 1  1 0 0 0 0 1  1 0 2 2 0 1  1 0 0 0 0 1  1 1 1 1 1 1 }
+private : tile-test-kind ( c:i32 r:i32 -- TileKind )
+  tile-test-map 6 c r tile-at :> g  g 1 i=  [ Solid ]  [ g 2 i= [ OneWay ] [ Open ] if ]  if ;
+private : tile-test ( pos:v2 vel:v2 -- v2 v2 i32 )  pos 10.0 14.0 v2 vel 16.0 [ tile-test-kind ] tile-move ;
+
+test at-inside    { tile-test-map 6 2 2 }  [ tile-at ]  =>  { 2 } ;
+test at-outside   { tile-test-map 6 6 0 }  [ tile-at ]  =>  { 0 } ;
+test at-negative  { tile-test-map 6 -1 2 }  [ tile-at ]  =>  { 0 } ;
+test at-below     { tile-test-map 6 0 5 }  [ tile-at ]  =>  { 0 } ;
+test cell-neg     { -0.5 16.0 }  [ tile-cell ]  =>  { -1 } ;
+test span-exact   { 16.0 16.0 16.0 }  [ tile-span ]  =>  { 1 1 } ;
+test span-two     { 20.0 14.0 16.0 }  [ tile-span ]  =>  { 1 2 } ;
+test span-rounded { 15.999 16.0 16.0 }  [ tile-span ]  =>  { 1 1 } ;
+test free-move    { 20.0 20.0 v2  3.0 2.0 v2 }  [ tile-test ]  =>  { 23.0 22.0 v2  3.0 2.0 v2  0 } ;
+test lands-floor  { 20.0 48.0 v2  0.0 6.0 v2 }  [ tile-test ]  =>  { 20.0 50.0 v2  0.0 0.0 v2  8 } ;
+test rests-floor  { 20.0 50.0 v2  0.0 1.0 v2 }  [ tile-test ]  =>  { 20.0 50.0 v2  0.0 0.0 v2  8 } ;
+test walks-floor  { 20.0 50.0 v2  2.0 1.0 v2 }  [ tile-test ]  =>  { 22.0 50.0 v2  2.0 0.0 v2  8 } ;
+test wall-right   { 68.0 50.0 v2  4.0 0.0 v2 }  [ tile-test ]  =>  { 70.0 50.0 v2  0.0 0.0 v2  2 } ;
+test touch-right  { 70.0 50.0 v2  2.0 0.0 v2 }  [ tile-test ]  =>  { 70.0 50.0 v2  0.0 0.0 v2  2 } ;
+test leave-wall   { 70.0 50.0 v2  -2.0 0.0 v2 }  [ tile-test ]  =>  { 68.0 50.0 v2  -2.0 0.0 v2  0 } ;
+test wall-left    { 18.0 50.0 v2  -4.0 0.0 v2 }  [ tile-test ]  =>  { 16.0 50.0 v2  0.0 0.0 v2  1 } ;
+test ceiling-bump { 20.0 18.0 v2  0.0 -5.0 v2 }  [ tile-test ]  =>  { 20.0 16.0 v2  0.0 0.0 v2  4 } ;
+test oneway-lands { 36.0 17.0 v2  0.0 6.0 v2 }  [ tile-test ]  =>  { 36.0 18.0 v2  0.0 0.0 v2  8 } ;
+test oneway-rests { 36.0 18.0 v2  0.0 1.0 v2 }  [ tile-test ]  =>  { 36.0 18.0 v2  0.0 0.0 v2  8 } ;
+test oneway-below { 36.0 50.0 v2  0.0 -6.0 v2 }  [ tile-test ]  =>  { 36.0 44.0 v2  0.0 -6.0 v2  0 } ;
+test oneway-up-through { 36.0 30.0 v2  0.0 -6.0 v2 }  [ tile-test ]  =>  { 36.0 24.0 v2  0.0 -6.0 v2  0 } ;
+test oneway-inside-falls { 36.0 24.0 v2  0.0 6.0 v2 }  [ tile-test ]  =>  { 36.0 30.0 v2  0.0 6.0 v2  0 } ;
+test oneway-side  { 18.0 36.0 v2  8.0 0.0 v2 }  [ tile-test ]  =>  { 26.0 36.0 v2  8.0 0.0 v2  0 } ;
+test corner       { 68.0 46.0 v2  4.0 6.0 v2 }  [ tile-test ]  =>  { 70.0 50.0 v2  0.0 0.0 v2  10 } ;
+test fast-no-tunnel { 20.0 18.0 v2  0.0 40.0 v2 }  [ tile-test ]  =>  { 20.0 50.0 v2  0.0 0.0 v2  8 } ;
+test fast-wall    { 18.0 50.0 v2  100.0 0.0 v2 }  [ tile-test ]  =>  { 70.0 50.0 v2  0.0 0.0 v2  2 } ;
+test fast-left    { 60.0 50.0 v2  -100.0 0.0 v2 }  [ tile-test ]  =>  { 16.0 50.0 v2  0.0 0.0 v2  1 } ;
+test fast-up      { 20.0 50.0 v2  0.0 -40.0 v2 }  [ tile-test ]  =>  { 20.0 16.0 v2  0.0 0.0 v2  4 } ;
+test left-free    { 60.0 50.0 v2  -20.0 0.0 v2 }  [ tile-test ]  =>  { 40.0 50.0 v2  -20.0 0.0 v2  0 } ;
+test stuck-walks-out { 8.0 50.0 v2  4.0 0.0 v2 }  [ tile-test ]  =>  { 12.0 50.0 v2  4.0 0.0 v2  0 } ;
+test rounded-rest { 20.0 49.999 v2  2.0 1.0 v2 }  [ tile-test ]  =>  { 22.0 50.0 v2  2.0 0.0 v2  8 } ;
+test flags        { 10 }  [ :> f  f tile-grounded?  f tile-bumped?  f tile-walled? ]  =>  { true false true } ;
+test clamp-long   { 1000.0 16.0 }  [ tile-clamp ]  =>  { 256.0 } ;

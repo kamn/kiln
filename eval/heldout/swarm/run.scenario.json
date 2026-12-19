@@ -1,0 +1,8 @@
+{
+  "name": "the player walks up-right and stops at the arena corner",
+  "script": [ { "ticks": 150, "input": { "move-x": 1.0, "move-y": -1.0 } } ],
+  "expect": [
+    { "label": "stops-at-right-wall", "at": 120, "column": "Pos.x", "entities": 0, "op": "==", "value": 320 },
+    { "label": "stops-at-top", "at": 120, "column": "Pos.y", "entities": 0, "op": "==", "value": 0 }
+  ]
+}

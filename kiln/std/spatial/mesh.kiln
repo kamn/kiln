@@ -1,0 +1,32 @@
+# Indexed opaque meshes. The package contains KMSH positions, RGBA
+# vertex colours and triangle indices. Read them directly from one arena.
+use "solid.kiln"
+layer Mesh3 Store3 32 buffers ;
+
+private : orient ( v:v3 angles:v3 -- v3 )
+  v 0.0 0.0 1.0 v3 angles.z fcos angles.z fsin rotate3
+  1.0 0.0 0.0 v3 angles.x fcos angles.x fsin rotate3
+  vertical angles.y fcos angles.y fsin rotate3 ;
+: euler3 ( at:v3 angles:v3 -- Pose3 )
+  at 1.0 0.0 0.0 v3 angles orient vertical angles orient 0.0 0.0 1.0 v3 angles orient Pose3 ;
+private : vertex ( m:Pose3 base:i32 offset:i32 -- v3 v3 ) +Store3
+  base MODELS offset Store3.read 9 i* i+ :> i
+  m MODELS i Store3.read-f32 MODELS i 1 i+ Store3.read-f32 MODELS i 2 i+ Store3.read-f32 v3 transform3
+  MODELS i 8 i+ Store3.read u32 :> c
+  c 24 shl 24 shr i>f c 8 shr 256 imod i>f c 16 shr 256 imod i>f v3 ;
+: mesh3 ( pass:Pass3 handle:i32 pose:Pose3 scale:v3 tint:v3 -- ) +Store3
+  handle 0 i> handle MODELS 0 Store3.read i<= and [
+    MODELS handle Store3.read :> base
+    base 0 i> [
+      pose.origin pose.x scale.x v3.scale pose.y scale.y v3.scale pose.z scale.z v3.scale Pose3 :> m
+      base 11 i+ :> start
+      start MODELS base 2 i+ Store3.read 9 i* i+ :> indices
+      MODELS base 3 i+ Store3.read 3 i/ [ 3 i* indices i+ :> i
+        m start i vertex :> ca :> a
+        m start i 1 i+ vertex :> cb :> b
+        m start i 2 i+ vertex :> cc :> c
+        ca cb v3.add cc v3.add 0.00130718954 v3.scale :> rgb
+        pass a b c rgb.x tint.x f* rgb.y tint.y f* rgb.z tint.z f* v3 surface3
+      ] times
+    ] when
+  ] when ;

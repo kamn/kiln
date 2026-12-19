@@ -1,0 +1,70 @@
+# Array fixture (test/arrays.test.ts, scripts/state-hashes.ts): resource arrays, read and written in place.
+# Every tick a random op from the pointer: o = x mod 32, v = y. Same input, same memory, on any compiler.
+record Item { id:i32 q:f32 }
+resource R { a:i32[200] f:f32[6] items:Item[40] n:i32 x:f32 }
+input Pad { p:point }
+
+: op ( -- i32 ) +Pad  Pad.p .x f>i 32 imod ;
+: val ( -- i32 ) +Pad  Pad.p .y f>i ;
+: put ( v:i32 -- ) +R  [ R.a v push R.set-a ] Full [ ] catch ;
+: put-item ( v:i32 -- ) +R  [ R.items v v i>f 0.25 f* Item push R.set-items ] Full [ ] catch ;
+: odd3 ( e:i32 -- bool )  e 2 imod 0 i=  [ e 3 imod 0 i= ]  [ e 5 i< ]  if ;
+: weigh ( -- i32 ) +R  0 R.a [ :> e :> i  e i i* i+ ] each-in ;
+: stats ( v:i32 -- i32 ) +R  R.a [ odd3 ] count  R.a sum i+  R.a v 7 imod index-of i+  R.a [ 100 i> ] find i+ ;
+: qsum ( -- f32 ) +R  0.0 R.items [ :> it drop  it.q f+ ] each-in ;
+# a view bound to a name, then the field is written: the name keeps the old value
+: old-first ( v:i32 -- i32 ) +R  R.a :> xs  R.a 0 v set R.set-a  xs 0 at  R.a 0 at i- ;
+# the same through a quotation value
+: old-first-q ( v:i32 -- i32 ) +R  R.a :> xs  [ xs 0 at ] :> q  R.a 0 v set R.set-a  q call ;
+# a body that writes: the loop walks the value from before the loop
+: grow ( -- ) +R  R.a [ :> e drop  e 50 i>  [ 1 put ]  when ] each-in ;
+: tally ( -- ) +R  R.a [ :> e :> i  R.n e i+ i i+ R.set-n ] each-in ;
+
+: step ( World -- World ) +R +Pad
+  op :> o  val :> v  R.a len :> n  R.items len :> m
+  o 0 i=  o 1 i=  or  o 2 i=  or  [ v put ]  when
+  o 3 i=  n 0 i>  and  [ R.a v n imod v 3 i* set R.set-a ]  when
+  o 4 i=  n 0 i>  and  [ R.a :> xs  xs v n imod at  xs 0 at  i+ R.set-n ]  when
+  o 5 i=  [ [ R.a pop R.set-n R.set-a ] Empty [ ] catch ]  when
+  o 6 i=  n 0 i>  and  [ R.a v n imod swap-remove R.set-a ]  when
+  o 7 i=  [ v stats R.set-n ]  when
+  o 8 i=  [ weigh R.set-n ]  when
+  o 9 i=  v 50 i<  and  [ R.a clear R.set-a ]  when
+  o 10 i=  [ R.a :> xs  xs R.set-a  xs len R.set-n ]  when
+  o 11 i=  [ R.a dup len 0 i>  [ 0 v set ]  [ ]  if  R.set-a ]  when
+  o 12 i=  [ [ R.f v i>f 0.5 f* push R.set-f ] Full [ R.f clear R.set-f ] catch ]  when
+  o 13 i=  R.f len 0 i>  and  [ R.f v R.f len imod at  R.f sum f+  R.x f+ R.set-x ]  when
+  o 14 i=  o 15 i=  or  [ v put-item ]  when
+  o 16 i=  m 0 i>  and  [ R.items v m imod at .q  R.x f+ R.set-x ]  when
+  o 17 i=  m 0 i>  and  [ R.items v m imod  v 3 i* 1.5 Item set R.set-items ]  when
+  o 18 i=  [ R.items [ .id 3 imod 0 i= ] find  R.items v v i>f 0.25 f* Item index-of i+  R.set-n ]  when
+  o 19 i=  m 0 i>  and  [ R.items v m imod swap-remove R.set-items ]  when
+  o 20 i=  [ [ R.items pop .id R.set-n R.set-items ] Empty [ ] catch ]  when
+  o 21 i=  [ qsum R.set-x ]  when
+  o 22 i=  n 0 i>  and  [ v old-first R.set-n ]  when
+  o 23 i=  n 0 i>  and  [ v old-first-q R.set-n ]  when
+  o 24 i=  [ grow ]  when
+  o 25 i=  [ tally ]  when
+  o 26 i=  m 0 i>  and  [ R.items :> its  its v m imod at :> it  it.id its 0 at .id i+ R.set-n ]  when
+  o 27 i=  [ R.a sum  R.a len i+  R.f len i+  R.items len i+  R.set-n ]  when
+  o 28 i=  [ R.f [ :> e :> i  i i>f e f* R.x f+ R.set-x ] each-in ]  when
+  o 29 i=  o 30 i=  or  o 31 i=  or  [ v 3 i* put ]  when ;
+: reset ( World -- World ) +R  R.reset ;
+export reset step
+
+test empty       { }  [ R.a len  R.items len  R.f cap ]  =>  { 0 0 6 } ;
+test put-at      { }  [ 5 put  7 put  9 put  R.a 1 at  R.a len  R.a 2 at ]  =>  { 7 3 9 } ;
+test set-one     { }  [ 5 put  7 put  R.a 1 70 set R.set-a  R.a 0 at  R.a 1 at  R.a sum ]  =>  { 5 70 75 } ;
+test full-keeps  { }  [ 205 [ drop 1 put ] times  R.a len  R.a sum ]  =>  { 200 200 } ;
+test pop-zeroes  { }  [ 4 put  6 put  [ R.a pop R.set-n R.set-a ] Empty [ ] catch  R.n  R.a len  R.a 0 at ]  =>  { 6 1 4 } ;
+test swap-out    { }  [ 1 put  2 put  3 put  R.a 0 swap-remove R.set-a  R.a 0 at  R.a 1 at  R.a len ]  =>  { 3 2 2 } ;
+test stats-it    { }  [ 3 put  6 put  101 put  2 put  9 stats ]  =>  { 119 } ;
+test weigh-it    { }  [ 3 put  6 put  2 put  weigh ]  =>  { 10 } ;
+test clear-it    { }  [ 3 put  6 put  R.a clear R.set-a  R.a len  R.a sum  4 put  R.a 0 at ]  =>  { 0 0 4 } ;
+test items       { }  [ 4 put-item  8 put-item  R.items 1 at .id  R.items 1 at .q  qsum ]  =>  { 8 2.0 3.0 } ;
+test item-set    { }  [ 4 put-item  R.items 0 9 0.5 Item set R.set-items  R.items 0 at ]  =>  { 9 0.5 Item } ;
+test old-value   { }  [ 5 put  9 old-first  R.a 0 at ]  =>  { -4 9 } ;
+test old-value-q { }  [ 5 put  9 old-first-q  R.a 0 at ]  =>  { 5 9 } ;
+test grow-it     { }  [ 60 put  70 put  1 put  grow  R.a len  R.a 3 at ]  =>  { 5 1 } ;
+test tally-it    { }  [ 10 put  20 put  tally  R.n ]  =>  { 31 } ;
+test whole       { }  [ 3 put  R.a ]  =>  { [ 3 ] i32[200] } ;

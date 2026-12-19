@@ -1,0 +1,60 @@
+{
+ "name": "pressed 7 ticks before the first tick it can jump: the buffered jump happens",
+ "script": [
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 10
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 20
+  }
+ ],
+ "expect": [
+  {
+   "label": "lands-first",
+   "at": 21,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  },
+  {
+   "label": "buffered-jump-fires",
+   "at": 22,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": -8
+  },
+  {
+   "label": "buffered-jump-rises",
+   "at": 22,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 106
+  },
+  {
+   "label": "buffered-jump-apex",
+   "at": 30,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 78
+  }
+ ]
+}

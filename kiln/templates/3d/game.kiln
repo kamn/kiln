@@ -1,0 +1,131 @@
+# Knockdown. Clear three towers with as few shots as possible.
+# The game owns its controls, scene, camera, physics calls and overlay.
+const MAX-ENTITIES 32
+use std.scene3d
+use std.physics3d
+use std.math
+use std.canvas
+use std.text
+
+input Pad { slide:axis lift:axis orbit:axis shoot:pressed restart:pressed }
+asset launch "sounds/launch.wav"
+asset knock "sounds/hit.wav"
+device Audio { play ( Asset v2 f32 f32 -- ) }
+component Target { home:v3 cleared:bool }
+component Shot i32
+device Cmd {
+  spawn-block ( Pos Rot Body Target -- )
+  spawn-ball ( Pos Rot Body Shot -- )
+  despawn ( Entity -- )
+}
+layer Host Physics box3d Cmd world Camera draw-list Scene3D draw-list Canvas draw-list Audio audio-list ;
+resource Range { x:f32 rise:f32 4.0 azimuth:f32 cooldown:i32 shots:i32 score:i32 }
+
+: block-half ( -- v3 )  0.62 0.48 0.56 v3 ;
+: stack-x ( tower:i32 -- f32 )  tower 1 i- i>f 3.25 f* ;
+: tower ( x:f32 -- ) +Cmd +Physics
+  5 [ i>f 0.965 f* 0.48 f+ :> y
+    x y -2.0 Pos :> p
+    p identity3 p block-half 0.85 Physics.box Body p false Target Cmd.spawn-block
+  ] times ;
+: reset ( World -- World ) +Cmd +Physics +Range
+  drop empty-world Physics.clear Range.reset 0.0 Physics.ground
+  3 [ stack-x tower ] times ;
+
+: muzzle ( -- Pos ) +Range  Range.x 0.88 5.4 Pos ;
+: speed ( -- v3 ) +Range  0.0 Range.rise -17.0 v3 ;
+: shoot ( -- ) +Range +Cmd +Physics +Audio
+  muzzle :> p  p 0.41 5.4 Physics.sphere :> b
+  b speed Physics.velocity  p identity3 b Body 165 Shot Cmd.spawn-ball
+  Range.shots 1 i+ Range.set-shots  22 Range.set-cooldown
+  launch 0.0 0.0 v2 0.68 0.72 Audio.play ;
+system expire ( e:Entity b:Body life:Shot -- Shot ) +Physics +Cmd
+  life 1 i<= [ b Physics.remove e Cmd.despawn ] when life 1 i- Shot ;
+system score ( p:Pos t:Target -- Target ) +Range +Audio
+  t.cleared not p t.home v3.dist 0.85 f> and [
+    Range.score 1 i+ Range.set-score
+    knock 0.0 0.0 v2 0.26 Range.score i>f 0.052 f* 0.84 f+ Audio.play
+    t true >>cleared
+  ] [ t ] if ;
+: aim ( -- ) +Range +Pad
+  Range.x Pad.slide 0.09 f* f+ -5.5 5.5 fclamp Range.set-x
+  Range.rise Pad.lift 0.12 f* f- 1.5 10.2 fclamp Range.set-rise
+  Range.azimuth Pad.orbit 0.018 f* f+ -1.22 1.22 fclamp Range.set-azimuth
+  Range.cooldown 1 i- 0 nmax Range.set-cooldown ;
+: tick ( World -- World ) +Range +Pad +Cmd +Physics +Audio
+  Pad.restart-pressed? [ reset ] [
+    aim [ expire ] each MAX-ENTITIES step3 [ score ] each
+    Pad.shoot-pressed? Range.cooldown 0 i= and Range.score 15 i< and [ shoot ] when
+  ] if ;
+
+const MINT 0x52ffd2ffu
+const CLOUD 0xf0f6e8ffu
+const GOLD 0xffbe49ffu
+: camera ( -- ) +Camera +Scene3D +Range
+  Range.azimuth :> a
+  a fsin 16.0 f* 6.35 a fcos 16.0 f* v3  0.0 1.6 0.0 v3  42.0 Camera.look
+  0x382a62ffu 0xffad83ffu Scene3D.sky
+  -0.54 0.86 0.63 v3 0.48 Scene3D.light  0.0 0.0 0.0 v3 13.0 Scene3D.shadows ;
+# Painted skyline. All of the background objects are outside the play area.
+: skyline ( -- ) +Scene3D
+  -16.0 0.0 -29.0 v3 3.3 0xffcc80ffu sphere3
+  22 [ :> i  i i>f 2.6 f* 27.0 f- :> x
+    i 17 i* i i i* i+ 11 imod i>f 0.52 f* 4.4 f- :> roof
+    x roof 6.0 f- -21.0 v3 1.26 6.0 1.3 v3 0x554775ffu box3
+    x roof 0.16 f- -19.68 v3 0.98 0.034 0.03 v3 0xe58b85ffu box3
+  ] times ;
+: field ( -- ) +Scene3D
+  0.0 -0.36 0.0 v3  9.0 0.36 9.0 v3 0x354865ffu box3
+  0.0 -0.33 0.0 v3  9.03 0.045 9.03 v3 MINT box3
+  17 [ :> i  i 8 i- i>f :> d
+    d 0.002 0.0 v3  0.023 0.001 9.0 v3 0x495d78ffu box3
+    0.0 0.002 d v3  9.0 0.001 0.023 v3 0x495d78ffu box3
+  ] times
+  3 [ stack-x :> x
+    x 0.007 -2.0 v3  1.04 0.004 1.04 v3 0x20314effu box3
+    x 0.014 -1.0 v3  1.04 0.006 0.045 v3 GOLD box3
+  ] times
+  2 [ i>f 2.0 f* 1.0 f- :> side
+    side 8.8 f* 0.023 0.0 v3  0.07 0.018 9.0 v3 MINT box3
+    5 [ i>f 3.8 f* 7.6 f- :> z
+      side 8.6 f* 0.34 z v3  0.34 0.20 GOLD cone3
+    ] times
+  ] times
+  0.0 0.025 6.6 v3  6.4 0.024 0.085 v3 0x9cacc1ffu box3 ;
+system show-block ( p:Pos r:Rot t:Target -- ) +Scene3D
+  t.cleared [ 0x6896acffu ] [ t.home.y f>i 2 imod 0 i= [ 0xfe7652ffu ] [ GOLD ] if ] if :> ink
+  BOX3 p block-half r.angle r.axis ink Scene3D.solid
+  BOX3 p 0.63 0.055 0.57 v3 r.angle r.axis t.cleared [ 0x3b576affu ] [ CLOUD ] if Scene3D.solid ;
+system show-ball ( p:Pos s:Shot -- ) +Scene3D  p 0.41 MINT sphere3 ;
+: launcher ( -- ) +Scene3D +Range
+  Range.x 0.14 6.6 v3 0.14 0.77 0x152447ffu cylinder3
+  Range.x 0.29 6.6 v3 0.035 0.68 MINT cylinder3
+  Range.x 0.65 6.6 v3 0.49 0x207b88ffu sphere3
+  CYLINDER3 Range.x 0.76 6.15 v3 0.32 0.72 0.32 v3
+    Range.rise 17.0 fatan2 1.5707964 f- 1.0 0.0 0.0 v3 CLOUD Scene3D.solid
+  Range.cooldown 0 i= Range.score 15 i< and [
+    9 [ 1 i+ i>f 0.039 f* :> t
+      muzzle speed t v3.scale v3.add  0.0 -4.905 t f* t f* 0.0 v3 v3.add 0.052 MINT sphere3
+    ] times
+  ] when ;
+
+: label ( s:Text x:f32 y:f32 scale:f32 ink:u32 -- ) +Canvas
+  s text-len [ :> i s i text-at x i 6 i* i>f scale f* f+ y v2 scale ink 0 Canvas.glyph ] times ;
+: hud ( -- ) +Canvas +Range
+  640.0 360.0 v2 Canvas.size
+  0.0 0.0 v2 640.0 33.0 v2 0x0d1734ffu Canvas.rect
+  "KNOCKDOWN" 12.0 10.0 2.0 MINT label
+  "CLEARED" 206.0 13.0 1.0 CLOUD label  Range.score 2 fmt-pad "/15" concat 258.0 10.0 2.0 GOLD label
+  "SHOTS" 367.0 13.0 1.0 CLOUD label  Range.shots 2 fmt-pad 406.0 10.0 2.0 CLOUD label
+  0.0 338.0 v2 640.0 22.0 v2 0x0d1734ffu Canvas.rect
+  "A D  MOVE    W S  HEIGHT    Q E  ORBIT    SPACE / A  FIRE    R / Y  RESET" 101.0 346.0 1.0 CLOUD label
+  Range.score 15 i= [
+    176.0 141.0 v2 288.0 68.0 v2 0x0d1734ffu Canvas.rect
+    "ALL CLEAR" 241.0 153.0 3.0 MINT label "R / Y  PLAY AGAIN" 271.0 189.0 1.0 CLOUD label
+  ] when ;
+: draw ( World -- World ) +Camera +Scene3D +Canvas +Range
+  camera skyline field [ show-block ] each [ show-ball ] each launcher hud ;
+export reset tick draw
+
+test center { 1 } [ stack-x ] => { 0.0 } ;
+test spacing { 0 stack-x 2 stack-x } [ f- ] => { -6.5 } ;

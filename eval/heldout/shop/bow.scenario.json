@@ -1,0 +1,133 @@
+{
+ "name": "the last bow sells out: it moves to the sold-out end; the focused position now shows the sword, which the next accept buys",
+ "script": [
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "focus-bow",
+   "at": 6,
+   "ui": "focused",
+   "value": "Bow 12.50 x1"
+  },
+  {
+   "label": "bow-bought",
+   "at": 7,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 1750
+  },
+  {
+   "label": "bow-moves-last",
+   "at": 8,
+   "ui": "texts",
+   "value": [
+    "Gold: 17.50",
+    "Bag: Bow",
+    "Bought Bow for 12.50",
+    "Arrows 0.45 x20",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Sword 12.50 x2",
+    "Bow 12.50 x0",
+    "Lantern 6.00 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "bow-disabled",
+   "at": 8,
+   "ui": "disabled",
+   "value": [
+    "Bow 12.50 x0",
+    "Lantern 6.00 x0"
+   ]
+  },
+  {
+   "label": "focus-now-sword",
+   "at": 8,
+   "ui": "focused",
+   "value": "Sword 12.50 x2"
+  },
+  {
+   "label": "sword-bought",
+   "at": 9,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 500
+  },
+  {
+   "label": "two-bought",
+   "at": 9,
+   "column": "Shop.bought",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "screen-after-sword",
+   "at": 10,
+   "ui": "texts",
+   "value": [
+    "Gold: 5.00",
+    "Bag: Bow, Sword",
+    "Bought Sword for 12.50",
+    "Arrows 0.45 x20",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Sword 12.50 x1",
+    "Bow 12.50 x0",
+    "Lantern 6.00 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  }
+ ]
+}

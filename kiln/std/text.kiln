@@ -1,0 +1,107 @@
+# std.text: number formatting, padding and comparing for Text, written in Kiln on the built-in text words.
+#   use std.text
+# Built in already (no import, skill/text.md): string literals, concat text-push text-slice text-at text-len,
+# fmt-int ( i32 -- Text ), fmt-fixed ( f32 decimals -- Text ), text ( Str -- Text ).
+# Text is bytes in the per-frame scratch: build it, show it (label, button) or compare it the same frame.
+# Characters are byte codes: 48 is "0", 32 a space, 44 a comma.
+
+# ---- integers ----
+# zero-padded to at least width digits, the sign before the zeros: -7 3 -> "-007"
+: fmt-pad ( n:i32 width:i32 -- Text )
+  n fmt-int :> t  n 0 i<  [ 1 ] [ 0 ] if :> s
+  t 0 s text-slice  width t text-len s i- i- [ drop 48 text-push ] times  t s t text-len text-slice concat ;
+# right-aligned in width characters, spaces before: 42 5 -> "   42"
+: fmt-width ( n:i32 width:i32 -- Text )  n fmt-int width 32 pad-left ;
+# digits in groups of three: 1234567 44 -> "1,234,567"
+: fmt-group-with ( n:i32 sep:i32 -- Text )
+  n fmt-int :> t  n 0 i<  [ 1 ] [ 0 ] if :> s  t text-len s i- :> l
+  t 0 s text-slice  l [ :> i  t s i i+ text-at text-push
+    l 1 i- i i- :> rest  rest 0 i>  rest 3 imod 0 i=  and  [ sep text-push ] when ] times ;
+: fmt-group ( n:i32 -- Text )  n 44 fmt-group-with ;                    # with commas
+# "+5" "-5" "0": a change, a damage number
+: fmt-sign ( n:i32 -- Text )  n 0 i>  [ "+" n fmt-int concat ]  [ n fmt-int ]  if ;
+
+# ---- time and ratios ----
+# whole seconds as mm:ss (minutes keep growing past 99); below 0 is 00:00
+: fmt-mmss ( seconds:i32 -- Text )
+  seconds 0 nmax :> s   s 60 i/ 2 fmt-pad ":" concat  s 60 imod 2 fmt-pad concat ;
+: fmt-time ( seconds:f32 -- Text )  seconds ffloor f>i fmt-mmss ;       # f32 seconds, rounded down; NaN is 00:00
+# a fraction as a percentage with d decimals: 0.425 1 -> "42.5%" (f * 100 in f32, then fmt-fixed)
+: fmt-percent ( f:f32 d:i32 -- Text )  f 100.0 f* d fmt-fixed "%" concat ;
+
+# ---- templates: %d %5d %05d take a, then b for every later field; any other % stays as written ----
+# span (0: not a field), width and zero-padding of the field at i
+private : fmt-field ( t:Text i:i32 -- i32 i32 bool )
+  t i 1 i+ text-at 48 i= :> zero   i 1 i+  zero [ 1 i+ ] when :> j
+  t j text-at :> c   c 49 i>=  c 57 i<=  and :> digit
+  j  digit [ 1 i+ ] when :> k
+  t k text-at 100 i=  [ k i i- 1 i+ ] [ 0 ] if   digit [ c 48 i- ] [ 0 ] if   zero ;
+: fmt-args ( t:Text a:i32 b:i32 -- Text )
+  "" 0 0 t text-len [ drop :> f :> i :> out
+    i t text-len i< [
+      t i fmt-field :> zero :> w :> span
+      span 0 i>  [
+        f 0 i= [ a ] [ b ] if :> n
+        out  zero [ n w fmt-pad ] [ n w fmt-width ] if  concat  i span i+  f 1 i+
+      ] [ out t i text-at text-push  i 1 i+  f ] if
+    ] [ out i f ] if
+  ] times drop drop ;
+
+# ---- padding and building ----
+: text-repeat ( c:i32 n:i32 -- Text )  "" n [ drop c text-push ] times ;   # n copies of the byte c
+: pad-left ( t:Text width:i32 c:i32 -- Text )  c width t text-len i- text-repeat t concat ;
+: pad-right ( t:Text width:i32 c:i32 -- Text )  t  width t text-len i- [ drop c text-push ] times ;
+: text-take ( t:Text n:i32 -- Text )  t 0 n text-slice ;                 # the first n bytes (all if shorter)
+: text-drop ( t:Text n:i32 -- Text )  t n t text-len text-slice ;        # all but the first n
+
+# ---- comparing: bytes, in order; a prefix comes first ----
+: text-compare ( a:Text b:Text -- i32 )                                    # -1, 0 or 1
+  0  a text-len b text-len nmin [ :> i :> r  r 0 i=  [ a i text-at  b i text-at  i- ]  [ r ]  if ] times :> d
+  d 0 i=  [ a text-len b text-len i- ]  [ d ]  if :> e   e 0 i>  [ 1 ]  [ e 0 i<  [ -1 ] [ 0 ] if ]  if ;
+: text= ( a:Text b:Text -- bool )  a text-len b text-len i=  [ a b text-compare 0 i= ] [ false ] if ;
+: text< ( a:Text b:Text -- bool )  a b text-compare 0 i< ;
+: text-empty? ( t:Text -- bool )  t text-len 0 i= ;
+: text-find ( t:Text c:i32 -- i32 )                                       # the first index of byte c, or -1
+  -1  t text-len [ :> i :> r  r 0 i<  t i text-at c i=  and  [ i ] [ r ] if ] times ;
+
+# ---- tests: bun run src/cli.ts test std/text.kiln ----
+test pad-pos        { 7 3 }  [ fmt-pad ]  =>  { "007" } ;
+test pad-neg        { -7 3 }  [ fmt-pad ]  =>  { "-007" } ;
+test pad-wide       { 12345 3 }  [ fmt-pad ]  =>  { "12345" } ;
+test width-it       { 42 5 }  [ fmt-width ]  =>  { "   42" } ;
+test width-neg      { -42 5 }  [ fmt-width ]  =>  { "  -42" } ;
+test group-big      { 1234567 }  [ fmt-group ]  =>  { "1,234,567" } ;
+test group-neg      { -1234 }  [ fmt-group ]  =>  { "-1,234" } ;
+test group-small    { 999 }  [ fmt-group ]  =>  { "999" } ;
+test group-min      { -2147483648 }  [ fmt-group ]  =>  { "-2,147,483,648" } ;
+test group-dot      { 1000000 46 }  [ fmt-group-with ]  =>  { "1.000.000" } ;
+test sign-plus      { 5 }  [ fmt-sign ]  =>  { "+5" } ;
+test sign-zero      { 0 }  [ fmt-sign ]  =>  { "0" } ;
+test sign-minus     { -5 }  [ fmt-sign ]  =>  { "-5" } ;
+test mmss-it        { 125 }  [ fmt-mmss ]  =>  { "02:05" } ;
+test mmss-long      { 6005 }  [ fmt-mmss ]  =>  { "100:05" } ;
+test mmss-neg       { -3 }  [ fmt-mmss ]  =>  { "00:00" } ;
+test time-f32       { 59.99 }  [ fmt-time ]  =>  { "00:59" } ;
+test percent-1      { 0.425 1 }  [ fmt-percent ]  =>  { "42.5%" } ;
+test percent-0      { 1.0 0 }  [ fmt-percent ]  =>  { "100%" } ;
+test args-plain     { "Wave %d of %d" 3 10 }  [ fmt-args ]  =>  { "Wave 3 of 10" } ;
+test args-pad       { "%02d:%02d" 4 7 }  [ fmt-args ]  =>  { "04:07" } ;
+test args-width     { "[%4d]" 42 0 }  [ fmt-args ]  =>  { "[  42]" } ;
+test args-literal   { "100% x%d%" 9 0 }  [ fmt-args ]  =>  { "100% x9%" } ;
+test args-third     { "%d %d %d" 1 2 }  [ fmt-args ]  =>  { "1 2 2" } ;
+test repeat-it      { 45 3 }  [ text-repeat ]  =>  { "---" } ;
+test pad-left-it    { "ab" 4 46 }  [ pad-left ]  =>  { "..ab" } ;
+test pad-right-it   { "ab" 4 46 }  [ pad-right ]  =>  { "ab.." } ;
+test pad-short      { "abcdef" 4 46 }  [ pad-right ]  =>  { "abcdef" } ;
+test take-it        { "abcdef" 2 }  [ text-take ]  =>  { "ab" } ;
+test drop-it        { "abcdef" 2 }  [ text-drop ]  =>  { "cdef" } ;
+test compare-lt     { "abc" "abd" }  [ text-compare ]  =>  { -1 } ;
+test compare-prefix { "ab" "abc" }  [ text-compare ]  =>  { -1 } ;
+test compare-gt     { "b" "abc" }  [ text-compare ]  =>  { 1 } ;
+test compare-eq     { "abc" "abc" }  [ text-compare ]  =>  { 0 } ;
+test eq-built       { "Score: 7"  "Score: " 7 fmt-int concat }  [ text= ]  =>  { true } ;
+test eq-len         { "ab" "abc" }  [ text= ]  =>  { false } ;
+test less-it        { "Ada" "Bo" }  [ text< ]  =>  { true } ;
+test empty-it       { "" }  [ text-empty? ]  =>  { true } ;
+test find-it        { "a:b" 58 }  [ text-find ]  =>  { 1 } ;
+test find-none      { "ab" 58 }  [ text-find ]  =>  { -1 } ;

@@ -1,0 +1,169 @@
+# std.grid: tile-grid helpers and deterministic A* on a fixed-size grid.
+#   use std.grid
+# Cells are numbered row by row: i = y * w + x, x in 0..w-1, y in 0..h-1. Directions: 0 north (y - 1),
+# 1 east (x + 1), 2 south (y + 1), 3 west (x - 1).
+#
+# A* storage: the PathGrid resource, two arrays indexed by cell number. So the grid has at most GRID-MAX = 256
+# cells (16 x 16, 32 x 8, ...): grid-path on a bigger grid is false. Words that touch it need +PathGrid (no
+# layer entry, no entities); it is state, so snapshots and the hash include it, and each test block starts empty.
+#   cells: one i32 per cell, packed (g * 512 + parent + 1) * 4 + state; state 0 unseen, 1 open, 2 closed.
+#          0 is "unseen", so an unseen cell's g counts as infinite.
+#   walls: one bool per cell; cells past its length are open, cells outside 0..255 are walls.
+#
+# The search: 4-connected, every step costs 1, heuristic Manhattan distance (admissible and consistent, so the
+# path is a shortest one). The open list is the cells array itself, popped by a linear scan (each-in).
+# Ties: lowest f = g + h, then lowest h (closest to the goal), then lowest cell number; neighbours are relaxed in
+# the order north, east, south, west. Same walls, start and goal: same path, on every host.
+resource PathGrid { cells:i32[256] walls:bool[256] }
+const GRID-MAX 256                                              # cells in the largest grid A* searches
+private const GRID-NONE 1073741824                              # grid-best's key when nothing is open
+
+: grid-index ( x:i32 y:i32 w:i32 -- i32 )  y w i*  x i+ ;
+: grid-x ( i:i32 w:i32 -- i32 )  i w imod ;
+: grid-y ( i:i32 w:i32 -- i32 )  i w i/ ;
+: grid-in? ( x:i32 y:i32 w:i32 h:i32 -- bool )  x 0 i>=  x w i<  and  y 0 i>=  and  y h i<  and ;
+private : grid-dx ( dir:i32 -- i32 )  dir 1 i=  [ 1 ]  [ dir 3 i= [ -1 ] [ 0 ] if ]  if ;
+private : grid-dy ( dir:i32 -- i32 )  dir 0 i=  [ -1 ]  [ dir 2 i= [ 1 ] [ 0 ] if ]  if ;
+# the neighbour of cell i in direction dir, or -1 off the grid
+: grid-step ( i:i32 dir:i32 w:i32 h:i32 -- i32 )
+  i w grid-x dir grid-dx i+ :> x   i w grid-y dir grid-dy i+ :> y
+  x y w h grid-in?  [ x y w grid-index ]  [ -1 ]  if ;
+private : grid-iabs ( v:i32 -- i32 )  v 0 i<  [ 0 v i- ]  [ v ]  if ;
+: grid-manhattan ( a:i32 b:i32 w:i32 -- i32 )
+  a w grid-x  b w grid-x  i- grid-iabs   a w grid-y  b w grid-y  i- grid-iabs  i+ ;
+# A*'s order: f first, then h
+: grid-better? ( f:i32 h:i32 bf:i32 bh:i32 -- bool )  f bf i<  f bf i=  h bh i<  and  or ;
+
+# ---- PathGrid access ----
+private : grid-pack ( g:i32 parent:i32 state:i32 -- i32 )  g 512 i*  parent i+  1 i+  4 i*  state i+ ;
+private : grid-state ( v:i32 -- i32 )  v 4 imod ;
+private : grid-parent ( v:i32 -- i32 )  v 4 i/  512 imod  1 i- ;
+private : grid-g ( v:i32 -- i32 )  v 2048 i/ ;
+# the packed cell i, 0 (unseen) outside the current search
+private : grid-cell ( i:i32 -- i32 ) +PathGrid
+  PathGrid.cells :> cs   i 0 i>=  i cs len i<  and  [ cs i at ]  [ 0 ]  if ;
+private : grid-put ( i:i32 v:i32 -- ) +PathGrid  PathGrid.cells i v set  PathGrid.set-cells ;
+: grid-wall? ( i:i32 -- bool ) +PathGrid                         # off the grid counts as a wall
+  i 0 i<  i GRID-MAX i>=  or  [ true ]  [ PathGrid.walls :> ws   i ws len i<  [ ws i at ]  [ false ]  if ]  if ;
+# walls up to and including cell i (new ones open), then cell i. Each step writes one element in place (skill/arrays-data.md)
+: grid-set-wall ( i:i32 wall:bool -- ) +PathGrid
+  i 0 i>=  i GRID-MAX i<  and
+  [ [ PathGrid.walls len i i<= ]  [ [ PathGrid.walls false push PathGrid.set-walls ] Full [ ] catch ]  while max 256
+    PathGrid.walls i wall set PathGrid.set-walls ]  when ;
+
+# ---- A* ----
+# n unseen cells
+private : grid-zeros ( n:i32 -- ) +PathGrid
+  PathGrid.cells clear PathGrid.set-cells  n [ drop [ PathGrid.cells 0 push PathGrid.set-cells ] Full [ ] catch ] times ;
+private : grid-imin ( a:i32 b:i32 -- i32 )  a b i<  [ a ]  [ b ]  if ;
+# the open cell that comes first in A*'s order, else -1: the lowest key (f * 256 + h) * 256 + cell
+private : grid-best ( goal:i32 w:i32 -- i32 ) +PathGrid
+  GRID-NONE  PathGrid.cells
+  [ :> v :> k   v grid-state 1 i=  [ k goal w grid-manhattan :> h   v grid-g h i+ 256 i*  h i+  256 i*  k i+  grid-imin ]  when ]
+  each-in :> key
+  key GRID-NONE i=  [ -1 ]  [ key 256 imod ]  if ;
+# reach cell nb from cell from with cost g, if that is better than what nb has
+private : grid-relax ( from:i32 nb:i32 g:i32 -- ) +PathGrid
+  nb 0 i>=  [ nb grid-wall? not  [ nb grid-cell :> v   v grid-state :> st
+    st 0 i=  st 1 i=  g v grid-g i<  and  or
+    [ nb  g from 1 grid-pack  grid-put ]  when ]  when ]  when ;
+private : grid-expand ( cur:i32 dir:i32 g:i32 w:i32 h:i32 -- ) +PathGrid
+  dir 4 i<  [ cur  cur dir w h grid-step  g grid-relax   cur dir 1 i+ g w h grid-expand ]  when ;
+private : grid-search ( goal:i32 w:i32 h:i32 -- bool ) +PathGrid
+  goal w grid-best :> b
+  b 0 i<  [ false ]
+  [ b goal i=  [ true ]
+    [ b grid-cell :> v   b  v 1 i+  grid-put                     # open (1) -> closed (2)
+      b 0  v grid-g 1 i+  w h grid-expand   goal w h grid-search ]  if ]  if ;
+# find a shortest path from start to goal on the w x h grid; false if there is none, a cell is off the grid,
+# or w * h > GRID-MAX
+: grid-path ( start:i32 goal:i32 w:i32 h:i32 -- bool ) +PathGrid
+  w h i* :> n
+  n 0 i>  n GRID-MAX i<=  and  start 0 i>=  and  start n i<  and  goal 0 i>=  and  goal n i<  and
+  [ n grid-zeros
+    start grid-wall? not  goal grid-wall? not  and
+    [ start  0 start 1 grid-pack  grid-put   goal w h grid-search ]  [ false ]  if ]  [ false ]  if ;
+# after grid-path: the cell after start on the path to goal (start itself when start = goal or there was no path)
+private : grid-back ( i:i32 start:i32 -- i32 ) +PathGrid
+  i grid-cell grid-parent :> p
+  p 0 i<  [ start ]  [ p start i=  p i i=  or  [ i ]  [ p start grid-back ]  if ]  if ;
+: grid-next ( start:i32 goal:i32 -- i32 ) +PathGrid
+  start goal i=  [ start ]  [ goal start grid-back ]  if ;
+# after grid-path: the number of steps to goal, or -1 when it was not reached
+: grid-cost ( goal:i32 -- i32 ) +PathGrid
+  goal grid-cell :> v   v grid-state 0 i=  [ -1 ]  [ v grid-g ]  if ;
+
+
+# ---- lines: Bresenham from (x0, y0) to (x1, y1), both ends included, one cell per step ----
+# walk the line until hit ( x y -- bool ) holds: the cell where it stopped and true, or the last cell and false.
+# Symmetric steps: x moves on 2 err >= dy, y on 2 err <= dx, so a diagonal steps both at once.
+: grid-line-until ( x0:i32 y0:i32 x1:i32 y1:i32 hit:[ i32 i32 -- bool ] -- i32 i32 bool )
+  x1 x0 i- nabs :> dx   y1 y0 i- nabs nneg :> dy
+  x0 x1 i<  [ 1 ] [ -1 ] if :> sx   y0 y1 i<  [ 1 ] [ -1 ] if :> sy
+  x0 y0 dx dy i+ false false
+  [ :> found :> done :> err :> y :> x  x y err done found  done not ]
+  [ :> found :> done :> err :> y :> x
+    x y hit call  [ x y err true true ]  [
+      x x1 i=  y y1 i=  and  [ x y err true false ]  [
+        err 2 i* :> e2
+        e2 dy i>=  [ err dy i+  x sx i+ ]  [ err x ]  if :> nx :> e1
+        e2 dx i<=  [ e1 dx i+  y sy i+ ]  [ e1 y ]  if :> ny :> e3
+        nx ny e3 false false ]  if ]  if ] while max 65536
+  :> found drop drop :> y :> x  x y found ;
+# line of sight between cells a and b of a w-wide grid: no wall strictly between them (the ends may be walls)
+: grid-visible? ( a:i32 b:i32 w:i32 -- bool ) +PathGrid
+  a w grid-x  a w grid-y  b w grid-x  b w grid-y
+  [ :> y :> x  x y w grid-index :> i  i a i= not  i b i= not  and  i grid-wall?  and ] grid-line-until
+  :> blocked drop drop  blocked not ;
+# ---- tests: bun run src/cli.ts test std/grid.kiln (kiln/test/modules.test.ts also checks A* against a reference) ----
+test index-it        { 3 2 8 }  [ grid-index ]  =>  { 19 } ;
+test coords-it       { 19 8 }  [ grid-x ]  =>  { 3 } ;
+test coords-y        { 19 8 }  [ grid-y ]  =>  { 2 } ;
+test in-corner       { 7 3 8 4 }  [ grid-in? ]  =>  { true } ;
+test out-right       { 8 0 8 4 }  [ grid-in? ]  =>  { false } ;
+test out-up          { 0 -1 8 4 }  [ grid-in? ]  =>  { false } ;
+test out-down        { 0 4 8 4 }  [ grid-in? ]  =>  { false } ;
+test out-left        { -1 0 8 4 }  [ grid-in? ]  =>  { false } ;
+test step-north      { 9 0 8 4 }  [ grid-step ]  =>  { 1 } ;
+test step-east       { 9 1 8 4 }  [ grid-step ]  =>  { 10 } ;
+test step-south      { 9 2 8 4 }  [ grid-step ]  =>  { 17 } ;
+test step-west       { 9 3 8 4 }  [ grid-step ]  =>  { 8 } ;
+test step-off-west   { 8 3 8 4 }  [ grid-step ]  =>  { -1 } ;
+test step-off-east   { 15 1 8 4 }  [ grid-step ]  =>  { -1 } ;
+test step-off-north  { 3 0 8 4 }  [ grid-step ]  =>  { -1 } ;
+test step-off-south  { 27 2 8 4 }  [ grid-step ]  =>  { -1 } ;
+test manhattan-it    { 0 27 8 }  [ grid-manhattan ]  =>  { 6 } ;
+test manhattan-back  { 27 0 8 }  [ grid-manhattan ]  =>  { 6 } ;
+test better-f        { 4 9 5 0 }  [ grid-better? ]  =>  { true } ;
+test better-tie-h    { 5 1 5 2 }  [ grid-better? ]  =>  { true } ;
+test better-tie-same { 5 2 5 2 }  [ grid-better? ]  =>  { false } ;
+test better-worse    { 6 0 5 9 }  [ grid-better? ]  =>  { false } ;
+test fresh           { }  [ 0 grid-wall?  -1 grid-wall?  256 grid-wall?  0 grid-cost  2 5 grid-next ]  =>  { false true true -1 2 } ;
+test set-wall        { }  [ 9 true grid-set-wall  9 grid-wall?  8 grid-wall?  9 false grid-set-wall  9 grid-wall? ]  =>  { true false false } ;
+# chase.kiln's maze: walls at x = 3 for y 0..4 and x = 5 for y 2..7 on 8 x 8
+private : maze ( -- ) +PathGrid
+  [ 3 11 19 27 35  21 29 37 45 53 61 ] i32[11] [ :> c drop  c true grid-set-wall ] each-in ;
+# the cells from start to goal, as grid-next walks them, packed into one number per 64 cells (base 64: up to 5 cells)
+private : walk ( at:i32 goal:i32 acc:i32 k:i32 -- i32 ) +PathGrid
+  at goal i=  k 0 i=  or  [ acc ]  [ at goal grid-next :> nx   nx goal  acc 64 i* nx i+  k 1 i-  walk ]  if ;
+test open-corner     { }  [ 0 63 8 8 grid-path  63 grid-cost  0 63 grid-next  7 grid-cost ]  =>  { true 14 1 7 } ;
+# ties: along row 0 first (lowest h, then lowest cell), then down column 7
+test open-path       { }  [ 0 63 8 8 grid-path drop  0 63 0 4 walk  4 63 0 4 walk  60 grid-cost ]  =>  { 270532 1335759 -1 } ;    # 1 2 3 4, then 5 6 7 15
+test same-cell       { }  [ 9 9 8 8 grid-path  9 grid-cost  9 9 grid-next ]  =>  { true 0 9 } ;
+test maze-path       { }  [ maze  0 63 8 8 grid-path  63 grid-cost  0 63 0 4 walk ]  =>  { true 22 270994 } ;    # 1 2 10 18 (under the wall)
+test walled-goal     { }  [ 63 true grid-set-wall  0 63 8 8 grid-path  63 grid-cost  0 63 grid-next ]  =>  { false -1 0 } ;
+test walled-start    { }  [ 0 true grid-set-wall  0 63 8 8 grid-path ]  =>  { false } ;
+test boxed-in        { }  [ 1 true grid-set-wall  8 true grid-set-wall  0 63 8 8 grid-path  63 grid-cost ]  =>  { false -1 } ;
+test off-grid        { }  [ 0 64 8 8 grid-path  -1 3 8 8 grid-path ]  =>  { false false } ;
+test too-big         { }  [ 0 1 17 16 grid-path  0 255 16 16 grid-path  255 grid-cost ]  =>  { false true 30 } ;
+test thin            { }  [ 0 255 256 1 grid-path  255 grid-cost ]  =>  { true 255 } ;
+test line-end        { 0 0 5 2 }  [ [ drop drop false ] grid-line-until ]  =>  { 5 2 false } ;
+test line-stop       { 0 0 5 2 }  [ [ drop 3 i= ] grid-line-until ]  =>  { 3 1 true } ;
+test line-back       { 4 3 0 0 }  [ [ drop 2 i= ] grid-line-until ]  =>  { 2 1 true } ;
+test line-steep      { 1 0 2 6 }  [ [ 4 i= swap drop ] grid-line-until ]  =>  { 2 4 true } ;
+test line-point      { 3 3 3 3 }  [ [ drop drop false ] grid-line-until ]  =>  { 3 3 false } ;
+test line-first      { 3 3 9 9 }  [ [ drop drop true ] grid-line-until ]  =>  { 3 3 true } ;
+test visible-open    { }  [ 0 15 16 grid-visible? ]  =>  { true } ;
+test visible-wall    { }  [ 5 true grid-set-wall  0 15 16 grid-visible? ]  =>  { false } ;
+test visible-ends    { }  [ 0 true grid-set-wall  15 true grid-set-wall  0 15 16 grid-visible? ]  =>  { true } ;
+test visible-diag    { }  [ 17 true grid-set-wall  0 34 16 grid-visible?  1 true grid-set-wall  1 34 16 grid-visible? ]  =>  { false true } ;

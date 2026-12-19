@@ -1,0 +1,105 @@
+{
+ "name": "a truck destroyed this tick takes its turret along, can't be built on in the same tick; the other truck can",
+ "script": [
+  {
+   "ticks": 235
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     276,
+     100
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     277,
+     200
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 63
+  }
+ ],
+ "expect": [
+  {
+   "label": "a-down",
+   "at": 236,
+   "column": "Base.trucks",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "turrets-236",
+   "at": 236,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "no-build-on-wreck",
+   "at": 236,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 40
+  },
+  {
+   "label": "b-builds",
+   "at": 237,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "b-paid",
+   "at": 237,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 20
+  },
+  {
+   "label": "b-holds-251",
+   "at": 251,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "kills-300",
+   "at": 300,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "lost-300",
+   "at": 300,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "state-300",
+   "at": 300,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  }
+ ]
+}

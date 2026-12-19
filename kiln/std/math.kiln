@@ -1,0 +1,120 @@
+# std.math: scalar, angle and vector helpers that aren't built in, written in Kiln.
+#   use std.math
+# Built in already (no import): fsin fcos fatan2 fmod fclamp fsqrt fabs, v2.add v2.sub v2.len v2.dist v2.scale (and v3.*).
+# Everything here is plain f32 arithmetic on the built-ins, so it is deterministic on every host.
+const PI  3.1415927
+const TAU 6.2831855
+
+: clamp ( x:f32 lo:f32 hi:f32 -- f32 )  x lo hi fclamp ;                 # = fclamp
+: clamp01 ( x:f32 -- f32 )  x 0.0 1.0 fclamp ;
+: lerp ( a:f32 b:f32 t:f32 -- f32 )  b a f-  t f*  a f+ ;                # a + (b - a) t
+: inv-lerp ( a:f32 b:f32 x:f32 -- f32 )  x a f-  b a f-  f/ ;            # t with lerp(a, b, t) = x; a != b
+: remap ( x:f32 a0:f32 a1:f32 b0:f32 b1:f32 -- f32 )  b0 b1  a0 a1 x inv-lerp  lerp ;
+# 0 below e0, 1 above e1, 3t^2 - 2t^3 between
+: smoothstep ( e0:f32 e1:f32 x:f32 -- f32 )
+  e0 e1 x inv-lerp clamp01 :> t   t t f*  3.0  2.0 t f*  f-  f* ;
+: sign ( x:f32 -- f32 )  x 0.0 f>  [ 1.0 ]  [ x 0.0 f<  [ -1.0 ] [ 0.0 ] if ]  if ;   # -1, 0 or 1
+# x wrapped into [lo, hi)
+: wrap ( x:f32 lo:f32 hi:f32 -- f32 )  hi lo f- :> m   x lo f-  m fmod  m f+  m fmod  lo f+ ;
+# move x toward target by at most step (step >= 0); lands exactly on target
+: approach ( x:f32 target:f32 step:f32 -- f32 )
+  target x f- :> d   d fabs step f<=  [ target ]  [ x  d sign step f*  f+ ]  if ;
+
+# ---- angles, in radians ----
+: deg>rad ( d:f32 -- f32 )  d PI f*  180.0 f/ ;
+: rad>deg ( r:f32 -- f32 )  r 180.0 f*  PI f/ ;
+: wrap-angle ( a:f32 -- f32 )  a PI fneg PI wrap ;                     # into [-PI, PI)
+: angle-diff ( a:f32 b:f32 -- f32 )  b a f-  wrap-angle ;               # shortest signed turn from a to b
+: lerp-angle ( a:f32 b:f32 t:f32 -- f32 )  a  a b angle-diff t f*  f+  wrap-angle ;   # along the short way
+
+# ---- v2 / v3: inputs may be any v2/v3 component (Pos, Vel); results are plain v2 / v3 ----
+: v2.dot ( a:v2 b:v2 -- f32 )  a.x b.x f*  a.y b.y f*  f+ ;
+: v2.cross ( a:v2 b:v2 -- f32 )  a.x b.y f*  a.y b.x f*  f- ;          # z of the 3D cross product
+: v2.perp ( v:v2 -- v2 )  v.y fneg  v.x  v2 ;                          # rotated +90 degrees
+: v2.neg ( v:v2 -- v2 )  v.x fneg  v.y fneg  v2 ;
+: v2.lerp ( a:v2 b:v2 t:f32 -- v2 )  a.x b.x t lerp  a.y b.y t lerp  v2 ;
+# unit length, or (0, 0) for the zero vector
+: v2.normalize ( v:v2 -- v2 )  v v2.len :> l   l 0.0 f>  [ v.x l f/  v.y l f/  v2 ]  [ 0.0 0.0 v2 ]  if ;
+: v2.rotate ( v:v2 a:f32 -- v2 )  a fcos :> c  a fsin :> s   v.x c f*  v.y s f*  f-   v.x s f*  v.y c f*  f+  v2 ;
+: v2.from-angle ( a:f32 -- v2 )  a fcos  a fsin  v2 ;
+: v2.angle ( v:v2 -- f32 )  v.y v.x fatan2 ;
+: v2.clamp-len ( v:v2 max:f32 -- v2 )  v v2.len :> l   l max f>  [ v v2.normalize max v2.scale ]  [ v.x v.y v2 ]  if ;
+: v3.dot ( a:v3 b:v3 -- f32 )  a.x b.x f*  a.y b.y f*  f+  a.z b.z f*  f+ ;
+: v3.cross ( a:v3 b:v3 -- v3 )
+  a.y b.z f*  a.z b.y f*  f-   a.z b.x f*  a.x b.z f*  f-   a.x b.y f*  a.y b.x f*  f-  v3 ;
+: v3.lerp ( a:v3 b:v3 t:f32 -- v3 )  a.x b.x t lerp  a.y b.y t lerp  a.z b.z t lerp  v3 ;
+: v3.normalize ( v:v3 -- v3 )  v v3.len :> l   l 0.0 f>  [ v.x l f/  v.y l f/  v.z l f/  v3 ]  [ 0.0 0.0 0.0 v3 ]  if ;
+
+# ---- rounding ----
+: round ( x:f32 -- f32 )  x 0.5 f+ ffloor ;                            # to the nearest integer, a tie up: -0.5 -> 0
+: ceil ( x:f32 -- f32 )  x fneg ffloor fneg ;
+: fract ( x:f32 -- f32 )  x  x ffloor  f- ;                            # in [0, 1)
+: round>i ( x:f32 -- i32 )  x round f>i ;                              # f>i saturates: NaN -> 0
+
+# ---- integers: floor division (towards -infinity), so -1 4 div-floor is -1 and -1 4 mod-floor is 3 ----
+# b = 0 traps (like i/), and so does -2147483648 -1
+private : math-fix? ( r:i32 b:i32 -- bool )  r 0 i<  b 0 i>  and   r 0 i>  b 0 i<  and  or ;   # r's sign isn't b's
+: div-floor ( a:i32 b:i32 -- i32 )  a b imod b math-fix?  [ a b i/ 1 i- ]  [ a b i/ ]  if ;
+: mod-floor ( a:i32 b:i32 -- i32 )  a b imod :> r  r b math-fix?  [ r b i+ ]  [ r ]  if ;   # the sign of b
+: clamp-int ( x:i32 lo:i32 hi:i32 -- i32 )  x lo nmax hi nmin ;
+
+# ---- tests: bun run src/cli.ts test std/math.kiln ----
+test clamp-hi        { 5.0 0.0 2.0 }  [ clamp ]  =>  { 2.0 } ;
+test clamp01-lo      { -0.5 }  [ clamp01 ]  =>  { 0.0 } ;
+test lerp-quarter    { 2.0 10.0 0.25 }  [ lerp ]  =>  { 4.0 } ;
+test inv-lerp-it     { 2.0 10.0 4.0 }  [ inv-lerp ]  =>  { 0.25 } ;
+test remap-it        { 5.0 0.0 10.0 100.0 200.0 }  [ remap ]  =>  { 150.0 } ;
+test smooth-mid      { 0.0 2.0 1.0 }  [ smoothstep ]  =>  { 0.5 } ;
+test smooth-quarter  { 0.0 4.0 1.0 }  [ smoothstep ]  =>  { 0.15625 } ;
+test smooth-below    { 1.0 2.0 0.0 }  [ smoothstep ]  =>  { 0.0 } ;
+test smooth-above    { 1.0 2.0 3.0 }  [ smoothstep ]  =>  { 1.0 } ;
+test sign-neg        { -3.5 }  [ sign ]  =>  { -1.0 } ;
+test sign-pos        { 0.25 }  [ sign ]  =>  { 1.0 } ;
+test sign-zero       { 0.0 }  [ sign ]  =>  { 0.0 } ;
+test wrap-below      { -1.0 0.0 10.0 }  [ wrap ]  =>  { 9.0 } ;
+test wrap-above      { 23.0 0.0 10.0 }  [ wrap ]  =>  { 3.0 } ;
+test wrap-offset     { 7.0 2.0 4.0 }  [ wrap ]  =>  { 3.0 } ;
+test wrap-hi-edge    { 10.0 0.0 10.0 }  [ wrap ]  =>  { 0.0 } ;
+test approach-step   { 1.0 5.0 1.5 }  [ approach ]  =>  { 2.5 } ;
+test approach-down   { 5.0 1.0 1.5 }  [ approach ]  =>  { 3.5 } ;
+test approach-land   { 1.0 2.0 1.5 }  [ approach ]  =>  { 2.0 } ;
+test deg-180         { 180.0 }  [ deg>rad ]  =>  { 3.1415927 } ;
+test rad-pi          { 3.1415927 }  [ rad>deg ]  =>  { 180.0 } ;
+test wrap-angle-big  { 4.0 }  [ wrap-angle ]  =>  { -2.2831852 } ;
+test angle-diff-wrap { 3.0 -3.0 }  [ angle-diff ]  =>  { 0.28318548 } ;
+test angle-diff-back { -3.0 3.0 }  [ angle-diff ]  =>  { -0.28318524 } ;
+test lerp-angle-half { 3.0 -3.0 0.5 }  [ lerp-angle ]  =>  { -3.1415927 } ;
+test dot-it          { 1.0 2.0 v2  3.0 4.0 v2 }  [ v2.dot ]  =>  { 11.0 } ;
+test cross-it        { 1.0 0.0 v2  0.0 1.0 v2 }  [ v2.cross ]  =>  { 1.0 } ;
+test perp-it         { 1.0 2.0 v2 }  [ v2.perp ]  =>  { -2.0 1.0 v2 } ;
+test neg-it          { 1.0 -2.0 v2 }  [ v2.neg ]  =>  { -1.0 2.0 v2 } ;
+test v2-lerp-it      { 0.0 0.0 v2  4.0 8.0 v2  0.25 }  [ v2.lerp ]  =>  { 1.0 2.0 v2 } ;
+test normalize-345   { 3.0 4.0 v2 }  [ v2.normalize ]  =>  { 0.6 0.8 v2 } ;
+test normalize-zero  { 0.0 0.0 v2 }  [ v2.normalize ]  =>  { 0.0 0.0 v2 } ;
+test rotate-quarter  { 2.0 0.0 v2  1.5707964 }  [ v2.rotate :> r  r.x fabs 0.000001 f<  r.y 2.0 f=  and ]  =>  { true } ;
+test rotate-half     { 1.0 1.0 v2  3.1415927 }  [ v2.rotate ]  =>  { -0.99999994 -1.0000001 v2 } ;
+test from-angle-0    { 0.0 }  [ v2.from-angle ]  =>  { 1.0 0.0 v2 } ;
+test angle-up        { 0.0 2.0 v2 }  [ v2.angle ]  =>  { 1.5707964 } ;
+test clamp-len-long  { 6.0 8.0 v2  5.0 }  [ v2.clamp-len ]  =>  { 3.0 4.0 v2 } ;
+test clamp-len-short { 0.6 0.8 v2  5.0 }  [ v2.clamp-len ]  =>  { 0.6 0.8 v2 } ;
+test v3-dot-it       { 1.0 2.0 3.0 v3  4.0 5.0 6.0 v3 }  [ v3.dot ]  =>  { 32.0 } ;
+test v3-cross-xy     { 1.0 0.0 0.0 v3  0.0 1.0 0.0 v3 }  [ v3.cross ]  =>  { 0.0 0.0 1.0 v3 } ;
+test v3-cross-it     { 1.0 2.0 3.0 v3  4.0 5.0 6.0 v3 }  [ v3.cross ]  =>  { -3.0 6.0 -3.0 v3 } ;
+test v3-lerp-it      { 0.0 0.0 0.0 v3  2.0 4.0 8.0 v3  0.5 }  [ v3.lerp ]  =>  { 1.0 2.0 4.0 v3 } ;
+test v3-normalize-it { 0.0 3.0 4.0 v3 }  [ v3.normalize ]  =>  { 0.0 0.6 0.8 v3 } ;
+test round-half      { 2.5 }  [ round ]  =>  { 3.0 } ;
+test round-neg-half  { -0.5 }  [ round ]  =>  { 0.0 } ;
+test round-neg       { -1.6 }  [ round ]  =>  { -2.0 } ;
+test ceil-it         { 1.2 }  [ ceil ]  =>  { 2.0 } ;
+test ceil-neg        { -1.2 }  [ ceil ]  =>  { -1.0 } ;
+test fract-neg       { -1.25 }  [ fract ]  =>  { 0.75 } ;
+test round-int       { 2.5 }  [ round>i ]  =>  { 3 } ;
+test div-floor-neg   { -1 4 }  [ div-floor ]  =>  { -1 } ;
+test div-floor-pos   { 7 2 }  [ div-floor ]  =>  { 3 } ;
+test div-floor-exact { -8 4 }  [ div-floor ]  =>  { -2 } ;
+test div-floor-negb  { 7 -2 }  [ div-floor ]  =>  { -4 } ;
+test mod-floor-neg   { -1 4 }  [ mod-floor ]  =>  { 3 } ;
+test mod-floor-negb  { 7 -2 }  [ mod-floor ]  =>  { -1 } ;
+test mod-floor-pos   { 9 4 }  [ mod-floor ]  =>  { 1 } ;
+test clamp-int-hi    { 12 0 10 }  [ clamp-int ]  =>  { 10 } ;
+test clamp-int-lo    { -3 0 10 }  [ clamp-int ]  =>  { 0 } ;

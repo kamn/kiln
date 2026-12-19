@@ -1,0 +1,240 @@
+{
+ "name": "building: a click in a box (the edge counts), no money, outside a box, a fourth turret refused by the 3-per-truck cap",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     46,
+     108
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     58,
+     184
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     43,
+     100
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     61,
+     100
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 163
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     208,
+     200
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 17
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     226,
+     84
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     211,
+     100
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 28
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     259,
+     103
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 13
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     270,
+     100
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 150
+  }
+ ],
+ "expect": [
+  {
+   "label": "built-a",
+   "at": 1,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "paid",
+   "at": 1,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 20
+  },
+  {
+   "label": "edge-builds",
+   "at": 2,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "broke",
+   "at": 3,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "broke-money",
+   "at": 3,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "kills-by-170",
+   "at": 170,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "money-170",
+   "at": 170,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "late-build",
+   "at": 187,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "cap-3",
+   "at": 216,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "cap-money",
+   "at": 216,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "no-losses",
+   "at": 360,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "arrived",
+   "at": 360,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "not-yet-359",
+   "at": 359,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "kills-360",
+   "at": 360,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 12
+  },
+  {
+   "label": "shots-360",
+   "at": 360,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 38
+  },
+  {
+   "label": "frozen-shots",
+   "at": 380,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 38
+  }
+ ]
+}

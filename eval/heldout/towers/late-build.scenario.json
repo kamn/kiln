@@ -1,0 +1,55 @@
+{
+ "name": "a tower placed while an enemy is in range fires from the next tick on",
+ "script": [
+  {
+   "ticks": 24
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     70,
+     10
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 40
+  }
+ ],
+ "expect": [
+  {
+   "label": "no-kill-at-45",
+   "at": 45,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "money-at-45",
+   "at": 45,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 40
+  },
+  {
+   "label": "kill-at-46",
+   "at": 46,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "money-at-46",
+   "at": 46,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 44
+  }
+ ]
+}

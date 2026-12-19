@@ -1,0 +1,14 @@
+{
+  "main": "game.kiln",
+  "renderer": "3d",
+  "audio": { "scale": 0 },
+  "session": { "init": "reset", "per_tick": ["tick"], "entities": 32 },
+  "native": { "scale": 2 },
+  "keys": {
+    "slide": { "neg": ["ArrowLeft", "KeyA", "pad:14"], "pos": ["ArrowRight", "KeyD", "pad:15"], "axis": 0 },
+    "lift": { "neg": ["ArrowUp", "KeyW", "pad:12"], "pos": ["ArrowDown", "KeyS", "pad:13"], "axis": 1 },
+    "orbit": { "neg": ["KeyQ", "pad:4"], "pos": ["KeyE", "pad:5"], "axis": 2 },
+    "shoot": ["Space", "pad:0", "pad:7"],
+    "restart": ["KeyR", "pad:3"]
+  }
+}

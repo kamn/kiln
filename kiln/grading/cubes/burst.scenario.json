@@ -1,0 +1,8 @@
+{
+  "name": "after a burst, every cube moves up at 21 or more",
+  "script": [ { "ticks": 30 }, { "ticks": 1, "input": { "burst": true } }, { "ticks": 5 } ],
+  "expect": [
+    { "label": "every-cube-rises", "at": 31, "column": "Vel.y", "op": ">=", "value": 21 },
+    { "label": "still-rising-5-ticks-later", "at": 36, "column": "Vel.y", "op": ">", "value": 0 }
+  ]
+}

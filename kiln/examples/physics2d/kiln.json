@@ -1,0 +1,17 @@
+{
+  "name": "dropworks",
+  "title": "Dropworks",
+  "main": "game.kiln",
+  "renderer": "2d",
+  "audio": { "scale": 0 },
+  "session": { "entities": 44, "init": "reset", "per_tick": ["tick"] },
+  "keys": {
+    "move": { "neg": ["ArrowLeft", "KeyA", "pad:14"], "pos": ["ArrowRight", "KeyD", "pad:15"], "axis": 0 },
+    "release": ["Space", "pad:0"],
+    "switch": ["KeyX", "pad:2"],
+    "burst": ["KeyY", "pad:3"],
+    "restart": ["KeyR", "pad:1"]
+  },
+  "native": { "scale": 3 },
+  "out": "../../build/dropworks"
+}

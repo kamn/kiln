@@ -1,0 +1,431 @@
+{
+ "name": "a full bag leaves a potion on the floor; after a drink the same potion is picked up",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drink": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "bag-full-before",
+   "at": 58,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "full-bag-leaves-potion",
+   "at": 59,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "on-the-potion",
+   "at": 59,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "drink-frees-a-slot",
+   "at": 60,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "drink-capped",
+   "at": 60,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "walked-off",
+   "at": 61,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "picked-up-on-return",
+   "at": 62,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 4
+  }
+ ]
+}

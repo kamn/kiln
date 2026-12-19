@@ -1,0 +1,141 @@
+{
+ "name": "a ball off the top peg's centre: the score and the lit peg show one tick after the step with the first contact",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "move": 1,
+    "aim": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.05,
+    "move": 1
+   }
+  },
+  {
+   "ticks": 300,
+   "input": {
+    "move": 1,
+    "aim": 0
+   }
+  }
+ ],
+ "expect": [
+  {
+   "mark": "touch",
+   "column": "Board.contacts",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  },
+  {
+   "label": "no-score-on-contact-tick",
+   "after": "touch",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "unlit-on-contact-tick",
+   "after": "touch",
+   "at": 0,
+   "column": "Board.lit",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "scored-next-tick",
+   "after": "touch",
+   "at": 1,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 10
+  },
+  {
+   "label": "lit-next-tick",
+   "after": "touch",
+   "at": 1,
+   "column": "Board.lit",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "ball-in-play",
+   "after": "touch",
+   "at": 1,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "mark": "dropped",
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  },
+  {
+   "mark": "empty",
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 0,
+   "after": "dropped",
+   "at": 1
+  },
+  {
+   "label": "cleared-lit",
+   "after": "empty",
+   "at": 0,
+   "column": "Board.lit",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "pegs-removed",
+   "after": "empty",
+   "at": 0,
+   "column": "Board.pegs",
+   "entities": 0,
+   "op": "<=",
+   "value": 7
+  },
+  {
+   "label": "scored",
+   "after": "empty",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": ">=",
+   "value": 10
+  },
+  {
+   "label": "one-gone",
+   "after": "empty",
+   "at": 1,
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "never-two-dropped",
+   "never": true,
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": ">=",
+   "value": 2
+  }
+ ]
+}

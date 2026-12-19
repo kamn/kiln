@@ -1,0 +1,44 @@
+{
+ "name": "pressed 8 ticks before the first tick it can jump: the buffer has run out",
+ "script": [
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 9
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 12
+  }
+ ],
+ "expect": [
+  {
+   "label": "expired-no-jump",
+   "at": 22,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "expired-stays-down",
+   "at": 25,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  }
+ ]
+}

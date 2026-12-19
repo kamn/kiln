@@ -1,0 +1,169 @@
+# pegs: a peggle-like board on Box3D
+const MAX-ENTITIES 16
+
+component Pos    v3
+component Rot    { angle:f32 axis:v3 }
+component Body   i32
+component Board  { score:i32 dropped:i32 refused:i32 balls:i32 caught:i32 drained:i32 pegs:i32 lit:i32 contacts:i32 time:i32 }
+component Paddle { half:f32 }
+component Peg    { lit:bool }
+component Ball   { r:f32 }
+
+device Physics {
+  sphere ( Pos f32 f32 -- i32 )
+  fixed-box ( Pos v3 f32 v3 -- i32 )
+  kinematic-box ( Pos v3 -- i32 )
+  move-to ( i32 Pos f32 v3 -- )
+  step ( -- )
+  sync ( i32 -- )
+  contacts ( -- i32 )
+  contact ( i32 -- i32 Entity Entity f32 )
+  clear ( -- )
+}
+extern handler box3d for Physics
+
+device Cmd {
+  spawn-board ( Pos Rot Body Board -- )
+  spawn-paddle ( Pos Rot Body Paddle -- )
+  spawn-peg ( Pos Rot Body Peg -- )
+  spawn-ball ( Pos Rot Body Ball -- )
+  despawn ( Entity -- )
+}
+input Pad { drop:pressed  aim:axis  move:axis }
+layer Host  Physics box3d  Cmd world ;
+
+resource Stats {
+  score:i32 dropped:i32 refused:i32 caught:i32 drained:i32 contacts:i32 time:i32
+  px:f32 paddle:i32 fresh:bool
+}
+
+# ---- pure helpers ----
+: next-px ( px:f32 mv:f32 -- f32 )  px  0.15 mv f*  f+  -4.0 4.0 fclamp ;
+: drop-x ( aim:f32 -- f32 )  5.5 aim f* ;
+: peg-points ( lit:bool -- i32 )  lit [ 1 ] [ 10 ] if ;
+: full? ( used:i32 -- bool )  used MAX-ENTITIES i>= ;
+: drains? ( y:f32 -- bool )  y -1.0 f< ;
+: clear? ( balls:i32 lit:i32 -- bool )  balls 0 i=  lit 0 i>  and ;
+: z-rot ( a:f32 -- Rot )  a 0.0 0.0 1.0 v3 Rot ;
+
+# ---- queries ----
+system slot? ( b:Body -- ) ;
+system live-ball? ( b:Ball -- )  where alive ;
+system live-peg? ( p:Peg -- )  where alive ;
+system lit-peg? ( p:Peg -- bool )  where alive  p.lit ;
+
+: balls-in-play ( -- i32 ) +World +Stats
+  [ live-ball? ] count  Stats.fresh [ 1 ] [ 0 ] if  i+ ;
+
+# ---- contacts (previous step) ----
+: add-score ( k:i32 -- ) +Stats  Stats.score k i+ Stats.set-score ;
+
+: in-play? ( e:Entity -- bool ) +World
+  [ e Ball@ drop  e despawning? not ] NoEntity [ false ] catch ;
+: paddle? ( e:Entity -- bool ) +World
+  [ e Paddle@ drop true ] NoEntity [ false ] catch ;
+: hit-peg ( e:Entity -- ) +World +Stats
+  [ e Peg@ :> p  p.lit peg-points add-score  p true >>lit e Peg! ] NoEntity [ ] catch ;
+: catch-ball ( ball:Entity -- ) +Cmd +Stats
+  50 add-score  Stats.caught 1 i+ Stats.set-caught  ball Cmd.despawn ;
+
+: ball-hits ( ball:Entity other:Entity -- ) +World +Stats +Cmd
+  ball in-play? [
+    other hit-peg
+    other paddle? [ ball catch-ball ] when
+  ] when ;
+
+: on-contact ( k:i32 -- ) +Physics +World +Stats +Cmd
+  k Physics.contact drop :> b :> a :> kind
+  kind 0 i= [ a b ball-hits  b a ball-hits ] when ;
+
+# ---- tick steps ----
+: move-paddle ( -- ) +Physics +Stats +Pad
+  Stats.px Pad.move next-px :> x
+  x Stats.set-px
+  Stats.paddle  x 1.0 0.0 Pos  0.0  0.0 0.0 1.0 v3  Physics.move-to ;
+
+: drop-ball ( -- ) +Physics +Cmd +Stats +World +Pad
+  Pad.drop-pressed? [
+    [ slot? ] count full?
+    [ Stats.refused 1 i+ Stats.set-refused ]
+    [
+      Pad.aim drop-x 12.0 0.0 Pos :> p
+      p  0.0 z-rot  p 0.3 1.0 Physics.sphere Body  0.3 Ball  Cmd.spawn-ball
+      Stats.dropped 1 i+ Stats.set-dropped
+      true Stats.set-fresh
+    ] if
+  ] when ;
+
+system drain ( e:Entity p:Pos b:Ball -- ) +Cmd +Stats  where alive
+  p.y drains? [ e Cmd.despawn  Stats.drained 1 i+ Stats.set-drained ] when ;
+
+system clear-lit ( e:Entity p:Peg -- ) +Cmd  where alive
+  p.lit [ e Cmd.despawn ] when ;
+
+system show ( b:Board -- Board ) +Stats +World
+  Stats.score Stats.dropped Stats.refused balls-in-play Stats.caught Stats.drained
+  [ live-peg? ] count  [ lit-peg? ] count  Stats.contacts Stats.time  Board ;
+
+# ---- exports ----
+: peg ( x:f32 y:f32 -- ) +Physics +Cmd
+  x y 0.0 Pos :> p
+  p  0.785398 z-rot
+  p  0.25 0.25 0.5 v3  0.785398  0.0 0.0 1.0 v3  Physics.fixed-box Body
+  false Peg  Cmd.spawn-peg ;
+
+: wall ( x:f32 -- ) +Physics
+  x 7.0 0.0 Pos  0.5 8.0 1.0 v3  0.0  0.0 0.0 1.0 v3  Physics.fixed-box drop ;
+
+: reset ( World -- World ) +Physics +Cmd +Stats
+  drop empty-world  Physics.clear  Stats.reset
+  -7.0 wall  7.0 wall
+  0.0 0.0 0.0 Pos  0.0 z-rot  0 Body  0 0 0 0 0 0 8 0 0 0 Board  Cmd.spawn-board
+  0.0 1.0 0.0 Pos :> pp
+  pp  0.0 z-rot  pp 1.0 0.2 0.5 v3 Physics.kinematic-box :> pid  pid Body  1.0 Paddle  Cmd.spawn-paddle
+  pid Stats.set-paddle
+  0.0 8.0 peg  -1.5 6.5 peg  1.5 6.5 peg
+  -3.0 5.0 peg  0.0 5.0 peg  3.0 5.0 peg
+  -1.5 3.5 peg  1.5 3.5 peg ;
+
+: tick ( World -- World ) +Physics +Cmd +Stats +World +Pad
+  Stats.time 1 i+ Stats.set-time
+  false Stats.set-fresh
+  Physics.contacts [ on-contact ] times
+  move-paddle
+  drop-ball
+  Physics.step  MAX-ENTITIES Physics.sync
+  Physics.contacts Stats.set-contacts
+  [ drain ] each
+  balls-in-play  [ lit-peg? ] count  clear? [ [ clear-lit ] each ] when
+  [ show ] each ;
+
+export reset tick
+
+# ---- tests ----
+test px-moves      { 0.0 1.0 }   [ next-px ]  =>  { 0.15 } ;
+test px-clamp-hi   { 3.95 1.0 }  [ next-px ]  =>  { 4.0 } ;
+test px-clamp-lo   { -3.95 -1.0 } [ next-px ] =>  { -4.0 } ;
+test drop-x-left   { -1.0 }      [ drop-x ]   =>  { -5.5 } ;
+test drop-x-mid    { 0.5 }       [ drop-x ]   =>  { 2.75 } ;
+test unlit-ten     { false }     [ peg-points ]  =>  { 10 } ;
+test lit-one       { true }      [ peg-points ]  =>  { 1 } ;
+test full-16       { 16 }        [ full? ]  =>  { true } ;
+test not-full-15   { 15 }        [ full? ]  =>  { false } ;
+test drains-low    { -1.5 }      [ drains? ]  =>  { true } ;
+test stays-at-edge { -1.0 }      [ drains? ]  =>  { false } ;
+test clear-yes     { 0 2 }       [ clear? ]  =>  { true } ;
+test clear-ball    { 1 2 }       [ clear? ]  =>  { false } ;
+test clear-none    { 0 0 }       [ clear? ]  =>  { false } ;
+test score-adds    { }  [ 10 add-score 1 add-score Stats.score ]  =>  { 11 } ;
+test catch-scores  { }  [ 3 Entity catch-ball  Stats.score Stats.caught ]  =>  { 50 1 } ;
+test no-ball       { 5 Entity }  [ in-play? ]  =>  { false } ;
+test no-paddle     { 1 Entity }  [ paddle? ]  =>  { false } ;
+test miss-quiet    { 4 Entity 2 Entity }  [ ball-hits Stats.score ]  =>  { 0 } ;
+test hit-nothing   { 7 Entity }  [ hit-peg Stats.score ]  =>  { 0 } ;
+test drain-low     { 10 Entity 0.0 -2.0 0.0 Pos 0.3 Ball }  [ drain Stats.drained ]  =>  { 1 } ;
+test drain-high    { 10 Entity 0.0 3.0 0.0 Pos 0.3 Ball }   [ drain Stats.drained ]  =>  { 0 } ;
+test show-copies   { 0 0 0 0 0 0 0 0 0 0 Board }
+  [ 7 add-score  3 Stats.set-time  2 Stats.set-contacts  true Stats.set-fresh  show ]
+  =>  { 7 0 0 1 0 0 0 0 2 3 Board } ;
+test z-rot-it      { 1.0 }  [ z-rot ]  =>  { 1.0 0.0 0.0 1.0 v3 Rot } ;

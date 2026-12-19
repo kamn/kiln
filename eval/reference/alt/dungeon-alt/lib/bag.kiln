@@ -1,0 +1,23 @@
+# bag.kiln: the hero's 4-slot bag (fixed by the spec).
+use std.array
+
+enum Item { Potion | Key | Sword }
+component Bag Item[4]
+
+# append it at the end; a full bag is unchanged and false
+: bag-add ( b:Bag it:Item -- Bag bool )  [ b it push true ] Full [ b false ] catch ;
+# remove the first it, the rest keep their order; unchanged and false when there is none
+: bag-take ( b:Bag it:Item -- Bag bool )
+  b it index-of :> k
+  k 0 i<  [ b false ]  [ b k remove-at Bag true ]  if ;
+: bag-has? ( b:Bag it:Item -- bool )  b it index-of 0 i>= ;
+private : item-id ( it:Item -- i32 )  it { Potion [ 0 ] Key [ 1 ] Sword [ 2 ] } match ;
+: bag-count ( b:Bag it:Item -- i32 )  b [ item-id  it item-id  i= ] count ;
+
+test add-end     { [ Key ] Item[4] Bag  Potion }  [ bag-add ]  =>  { [ Key Potion ] Item[4] Bag  true } ;
+test add-full    { [ Key Key Sword Potion ] Item[4] Bag  Potion }  [ bag-add ]  =>  { [ Key Key Sword Potion ] Item[4] Bag  false } ;
+test take-first  { [ Potion Key Potion Sword ] Item[4] Bag  Potion }  [ bag-take ]  =>  { [ Key Potion Sword ] Item[4] Bag  true } ;
+test take-mid    { [ Potion Key Potion Sword ] Item[4] Bag  Key }  [ bag-take ]  =>  { [ Potion Potion Sword ] Item[4] Bag  true } ;
+test take-none   { [ Potion Key ] Item[4] Bag  Sword }  [ bag-take ]  =>  { [ Potion Key ] Item[4] Bag  false } ;
+test has-it      { [ Potion Key ] Item[4] Bag }  [ :> b  b Key bag-has?  b Sword bag-has? ]  =>  { true false } ;
+test count-it    { [ Potion Key Potion ] Item[4] Bag }  [ :> b  b Potion bag-count  b Key bag-count  b Sword bag-count ]  =>  { 2 1 0 } ;

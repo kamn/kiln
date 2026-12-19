@@ -1,0 +1,44 @@
+{
+ "name": "a tower exactly 60 px from the path's first corner: in range at distance 60 (inclusive)",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     250,
+     50
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 200
+  }
+ ],
+ "expect": [
+  {
+   "label": "kill-at-130",
+   "at": 130,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "no-kill-at-129",
+   "at": 129,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "money-at-130",
+   "at": 130,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 44
+  }
+ ]
+}

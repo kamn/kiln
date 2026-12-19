@@ -1,0 +1,249 @@
+{
+ "name": "a destroyed truck's turrets go with it (and stop shooting)",
+ "script": [
+  {
+   "ticks": 25,
+   "input": {
+    "cursor": [
+     56.796527871862054,
+     191.12307471223176
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 17,
+   "input": {
+    "cursor": [
+     69.72703904286027,
+     105.83792805671692
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 11,
+   "input": {
+    "cursor": [
+     75.41726663894951,
+     195.37445440888405
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 5,
+   "input": {
+    "cursor": [
+     100.66830077767372,
+     88.16665685735643
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 17,
+   "input": {
+    "cursor": [
+     116.06476808525622,
+     189.49006306007504
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     124.51353811100125,
+     209.01496446691453
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 13,
+   "input": {
+    "cursor": [
+     123.76506539806724,
+     188.4573264606297
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 17,
+   "input": {
+    "cursor": [
+     427.8967820852995,
+     22.449048925191164
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 9,
+   "input": {
+    "cursor": [
+     891.456139460206,
+     392.03190196305513
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 11,
+   "input": {
+    "cursor": [
+     160.97358648106456,
+     83.60403300262988
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 10,
+   "input": {
+    "cursor": [
+     837.9018089175224,
+     77.73581188637763
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 24,
+   "input": {
+    "cursor": [
+     159.40899560041726,
+     86.48006192408502
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 6,
+   "input": {
+    "cursor": [
+     441.957992836833,
+     235.2292947890237
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 7,
+   "input": {
+    "cursor": [
+     215.5360130853951,
+     213.10555163770914
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 16,
+   "input": {
+    "cursor": [
+     327.53612369298935,
+     250.227808537893
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 22,
+   "input": {
+    "cursor": [
+     212.449873611331,
+     103.4732704795897
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 17,
+   "input": {
+    "cursor": [
+     233.3560702651739,
+     100.0565582420677
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 8,
+   "input": {
+    "cursor": [
+     285.3617105782032,
+     180.90659653767943
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 4,
+   "input": {
+    "cursor": [
+     296.00705945678055,
+     110.37123224698007
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 9,
+   "input": {
+    "cursor": [
+     23.19389283657074,
+     174.54366664867848
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     277.29842538014054,
+     109.10922787152231
+    ],
+    "build": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "trucks-236",
+   "at": 236,
+   "column": "Base.trucks",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "turrets-236",
+   "at": 236,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "turrets-240",
+   "at": 240,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "shots-250",
+   "at": 250,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 15
+  }
+ ]
+}

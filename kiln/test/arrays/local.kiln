@@ -1,0 +1,66 @@
+# Array fixture (test/arrays.test.ts, scripts/state-hashes.ts): arrays as values in locals (word inputs, names,
+# record fields), small (select chains, unrolled loops) and large (br_table, real loops). Kept in a resource
+# between ticks; random ops from the pointer.
+record Item { id:i32 q:f32 }
+record Bag { items:Item[30] tag:i32 }
+resource L { a:i32[100] s:i32[5] vs:v2[20] n:i32 x:f32 }
+resource B { bag:Bag[1] }
+input Pad { p:point }
+
+: op ( -- i32 ) +Pad  Pad.p .x f>i 24 imod ;
+: val ( -- i32 ) +Pad  Pad.p .y f>i ;
+: grow ( xs:i32[100] v:i32 -- i32[100] )  [ xs v push ] Full [ xs ] catch ;
+: grow5 ( xs:i32[5] v:i32 -- i32[5] )  [ xs v push ] Full [ xs 0 swap-remove ] catch ;
+: pick-at ( xs:i32[100] k:i32 -- i32 )  xs len 0 i>  [ xs k xs len imod at ]  [ -1 ]  if ;
+: pick5-at ( xs:i32[5] k:i32 -- i32 )  xs len 0 i>  [ xs k xs len imod at ]  [ -1 ]  if ;
+: poke ( xs:i32[100] k:i32 v:i32 -- i32[100] )  xs len 0 i>  [ xs k xs len imod v set ]  [ xs ]  if ;
+: drop-at ( xs:i32[100] k:i32 -- i32[100] )  xs len 0 i>  [ xs k xs len imod swap-remove ]  [ xs ]  if ;
+: pop-sum ( xs:i32[100] -- i32[100] i32 )  [ xs pop ] Empty [ xs 0 ] catch ;
+: stats ( xs:i32[100] v:i32 -- i32 )  xs [ 3 imod 0 i= ] count  xs sum i+  xs v 9 imod index-of i+  xs [ 200 i> ] find i+ ;
+: weigh ( xs:i32[100] -- i32 )  0 xs [ :> e :> i  e i i* i+ ] each-in ;
+: stats5 ( xs:i32[5] v:i32 -- i32 )  xs [ 3 imod 0 i= ] count  xs sum i+  xs v 9 imod index-of i+  0 xs [ :> e :> i  e i i* i+ ] each-in i+ ;
+: vsum ( vs:v2[20] -- f32 )  0.0 vs [ :> p drop  p.x f+  p.y f- ] each-in ;
+: vpick ( vs:v2[20] k:i32 -- f32 )  vs len 0 i>  [ vs k vs len imod at :> p  p.x p.y f* ]  [ 0.0 ]  if ;
+: addv ( vs:v2[20] v:i32 -- v2[20] )  [ vs v i>f 0.5 f* v 3 imod i>f v2 push ] Full [ vs 0 swap-remove ] catch ;
+: bag-add ( b:Bag v:i32 -- Bag )  b  [ b.items v v i>f 0.25 f* Item push ] Full [ b.items 0 swap-remove ] catch  >>items  v >>tag ;
+: bag-q ( b:Bag k:i32 -- f32 )  b.items len 0 i>  [ b.items k b.items len imod at .q ]  [ 0.0 ]  if ;
+: bag-find ( b:Bag v:i32 -- i32 )  b.items [ .id v i= ] find  b.items v v i>f 0.25 f* Item index-of  i+ ;
+: bag ( -- Bag ) +B  B.bag 0 at ;
+: keep-bag ( b:Bag -- ) +B  [ B.bag clear b push B.set-bag ] Full [ ] catch ;
+
+: step ( World -- World ) +L +B +Pad
+  op :> o  val :> v
+  o 0 i=  o 1 i=  or  o 2 i=  or  [ L.a v grow L.set-a ]  when
+  o 3 i=  [ L.a v pick-at L.set-n ]  when
+  o 4 i=  [ L.a v v 5 i* poke L.set-a ]  when
+  o 5 i=  [ L.a v drop-at L.set-a ]  when
+  o 6 i=  [ L.a pop-sum L.set-n L.set-a ]  when
+  o 7 i=  [ L.a v stats L.set-n ]  when
+  o 8 i=  [ L.a weigh L.set-n ]  when
+  o 9 i=  o 10 i=  or  [ L.s v grow5 L.set-s ]  when
+  o 11 i=  [ L.s v pick5-at  L.s v stats5 i+ L.set-n ]  when
+  o 12 i=  o 13 i=  or  [ L.vs v addv L.set-vs ]  when
+  o 14 i=  [ L.vs vsum  L.vs v vpick f+ L.set-x ]  when
+  o 15 i=  o 16 i=  or  [ bag v bag-add keep-bag ]  when
+  o 17 i=  [ bag v bag-q L.set-x  bag v bag-find L.set-n ]  when
+  o 18 i=  v 30 i<  and  [ L.a clear L.set-a ]  when
+  o 19 i=  [ L.a :> xs  xs v pick-at  xs v 1 i+ pick-at i+  xs len i+ L.set-n ]  when
+  o 20 i=  [ bag :> b  b.items len  b.tag i+  b.items 7 1.0 Item  index-of i+ L.set-n ]  when
+  o 21 i=  [ L.a dup v pick-at swap v 2 i* pick-at i- L.set-n ]  when
+  o 22 i=  [ L.a [ 7 imod 3 i< ] count  L.a [ 7 imod 3 i< ] find  i+ L.set-n ]  when
+  o 23 i=  [ L.vs [ .x 2.0 f> ] count L.set-n ]  when ;
+: reset ( World -- World ) +L +B  L.reset B.reset  Item[30] 0 Bag keep-bag ;
+export reset step
+
+test grow-pick-at   { i32[100] 4 grow 9 grow 1 }  [ pick-at ]  =>  { 9 } ;
+test grow-full   { [ 1 2 3 4 5 ] i32[5] 6 }  [ grow5 ]  =>  { [ 5 2 3 4 ] i32[5] } ;
+test poke-it     { [ 1 2 3 ] i32[100] 4 50 }  [ poke ]  =>  { [ 1 50 3 ] i32[100] } ;
+test drop-it     { [ 1 2 3 ] i32[100] 0 }  [ drop-at ]  =>  { [ 3 2 ] i32[100] } ;
+test pop-it      { [ 1 2 3 ] i32[100] }  [ pop-sum ]  =>  { [ 1 2 ] i32[100] 3 } ;
+test pop-empty   { i32[100] }  [ pop-sum ]  =>  { i32[100] 0 } ;
+test stats-it    { [ 3 201 9 4 ] i32[100] 13 }  [ stats ]  =>  { 224 } ;
+test weigh-it    { [ 3 201 9 4 ] i32[100] }  [ weigh ]  =>  { 231 } ;
+test stats5-it   { [ 3 2 9 4 ] i32[5] 13 }  [ stats5 ]  =>  { 55 } ;
+test vs          { [ 1.0 2.0 v2  3.0 1.0 v2 ] v2[20] }  [ :> vs  vs vsum  vs 1 vpick ]  =>  { 1.0 3.0 } ;
+test bag-it      { Item[30] 0 Bag 4 bag-add 8 bag-add }  [ :> b  b 1 bag-q  b 8 bag-find  b.tag ]  =>  { 2.0 2 8 } ;
+test fresh       { }  [ B.bag len ]  =>  { 0 } ;

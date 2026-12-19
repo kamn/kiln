@@ -1,0 +1,13 @@
+{
+  "name": "a still player: enemies arrive every 30 ticks, hit it three times, and once it is down no more spawn",
+  "script": [ { "ticks": 1500 } ],
+  "expect": [
+    { "label": "player-at-centre", "at": 0, "column": "Pos.x", "entities": 0, "op": "==", "value": 160 },
+    { "label": "first-spawn-at-30", "at": 30, "column": "Game.spawned", "entities": 0, "op": "==", "value": 1 },
+    { "label": "first-hit", "mark": "hit", "column": "Game.hp", "entities": 0, "op": "==", "value": 2 },
+    { "label": "hurt-after-hit", "after": "hit", "at": 0, "column": "Player.tag", "entities": 0, "op": "==", "value": 1 },
+    { "label": "contact-uses-enemy", "after": "hit", "at": 0, "column": "Game.alive", "entities": 0, "op": "==", "value": 3 },
+    { "label": "goes-down", "mark": "down", "column": "Player.tag", "entities": 0, "op": "==", "value": 2 },
+    { "label": "swarm-used-up-after-down", "after": "down", "at": 300, "column": "Game.alive", "entities": 0, "op": "==", "value": 0 }
+  ]
+}

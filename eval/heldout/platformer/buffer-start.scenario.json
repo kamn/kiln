@@ -1,0 +1,32 @@
+{
+ "name": "jump pressed on the first tick (still in the air after reset) is buffered: jumps on tick 2",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 5
+  }
+ ],
+ "expect": [
+  {
+   "label": "no-jump-on-tick-1",
+   "at": 1,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "buffered-jump-tick-2",
+   "at": 2,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": -8
+  }
+ ]
+}

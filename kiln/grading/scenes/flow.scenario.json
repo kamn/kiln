@@ -1,0 +1,21 @@
+{
+  "name": "Start leads to Play; a rock on the player ends the game; Start on game over goes back to Title",
+  "script": [
+    { "ticks": 30 },
+    { "ticks": 1, "input": { "start": true } },
+    { "ticks": 200 },
+    { "ticks": 1, "input": { "start": true } },
+    { "ticks": 5 }
+  ],
+  "expect": [
+    { "label": "starts-on-title", "at": 0, "scene": "Title" },
+    { "label": "title-waits", "at": 30, "scene": "Title" },
+    { "label": "start-leads-to-play", "at": 31, "scene": "Play" },
+    { "label": "new-game-score-0", "at": 31, "column": "Game.score", "op": "==", "value": 0 },
+    { "label": "rock-falls", "at": 60, "column": "Rock.y", "op": "<", "value": 10 },
+    { "label": "standing-still-gets-hit", "mark": "over", "scene": "GameOver" },
+    { "label": "game-over-waits", "at": 231, "scene": "GameOver" },
+    { "label": "start-on-game-over-goes-to-title", "at": 232, "scene": "Title" },
+    { "label": "title-stays-after", "at": 237, "scene": "Title" }
+  ]
+}

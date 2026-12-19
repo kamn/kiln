@@ -1,0 +1,136 @@
+# shop-alt.kiln: the shop task, built without a data table or std.sort. Item names and prices come from a match
+# on an enum; each item's place in the order is its rank (how many items sort before it), names compare byte by
+# byte with text-at; all state (stock, the bag as two parallel arrays, the receipt as numbers) lives in Shop.
+const MAX-ENTITIES 4
+font body "fonts/InstrumentSans.ttf" 14
+# whole-pixel minimum heights: with the font's fractional heights, f32 rounding of the box centres breaks the
+# "nearest enabled, the one above on a tie" re-focus toward the button below (a 3e-5 difference)
+theme Look
+  label   font body  size 0 24
+  button  font body  size 0 32
+;
+input Pad { ui-up:pressed  ui-down:pressed  ui-accept:pressed }
+
+enum Item { Sword | Shield | Potion | Bow | Arrows | Lantern }
+
+# note: 0 Welcome, 1 Bag full, 2 Need <amt> more, 3 Bought <item> for <amt>, 4 Sold <item> for <amt>
+# St is the whole shop as one value (the words below are pure on it). It is stored as the Shop component (scalars)
+# plus the Store resource (arrays): runtime/meta.ts can't lay out an array inside a component (grade crashes).
+record St { money:i32 bought:i32 bag:i32 sort:i32 time:i32 stock:i32[6] items:i32[6] paid:i32[6] note:i32 note-item:i32 note-amt:i32 }
+component Shop { money:i32 bought:i32 bag:i32 sort:i32 time:i32 note:i32 note-item:i32 note-amt:i32 }
+resource Store { stock:i32[6] items:i32[6] paid:i32[6] }
+
+# ---- the items ----
+: item ( i:i32 -- Item )  [ Sword Shield Potion Bow Arrows Lantern ] Item[6] i at ;
+: name ( i:i32 -- Text )
+  i item { Sword [ "Sword" ] Shield [ "Shield" ] Potion [ "Potion" ] Bow [ "Bow" ] Arrows [ "Arrows" ] Lantern [ "Lantern" ] } match ;
+: price ( i:i32 -- i32 )
+  i item { Sword [ 1250 ] Shield [ 900 ] Potion [ 155 ] Bow [ 1250 ] Arrows [ 45 ] Lantern [ 600 ] } match ;
+: current-price ( i:i32 bought:i32 -- i32 )  i price :> p  bought 3 i>=  [ p  p 10 i/  i- ]  [ p ]  if ;
+
+# ---- text ----
+: money-text ( c:i32 -- Text )
+  c 100 imod :> r
+  c 100 i/ fmt-int "." concat  r 10 i< [ 48 text-push ] when  r fmt-int concat ;
+# byte by byte; past the end text-at is -1, so a prefix sorts first
+: name< ( a:Text b:Text -- bool )
+  0 [ :> k  k  a k text-at :> x  x b k text-at i=  x 0 i>=  and ] [ 1 i+ ] while max 16 :> k
+  a k text-at  b k text-at  i< ;
+
+# ---- the order: rank = how many items sort before ----
+: group ( i:i32 s:St -- i32 )  s.stock i at 0 i>  [ 0 ]  [ 1 ]  if ;
+: key ( i:i32 s:St -- i32 )  i s group 0 i=  [ i s.bought current-price ]  [ 0 ]  if ;
+: before? ( j:i32 i:i32 s:St -- bool )
+  j name i name name< :> by-name
+  s.sort 1 i=  [ by-name ]  [
+    j s group :> gj  i s group :> gi  j s key :> kj  i s key :> ki
+    gj gi i=  [ kj ki i=  [ by-name ]  [ kj ki i< ]  if ]  [ gj gi i< ]  if
+  ]  if ;
+: rank ( i:i32 s:St -- i32 )  0 6 [ :> j  j i s before? [ 1 i+ ] when ] times ;
+: item-at ( p:i32 s:St -- i32 )  0 [ :> i  i  i s rank p i= not ] [ 1 i+ ] while max 6 ;
+
+: bag-text ( s:St -- Text )
+  s.bag 0 i=  [ "Bag: empty" ]  [ "Bag: " s.items [ :> it :> k  k 0 i> [ ", " concat ] when  it name concat ] each-in ]  if ;
+: receipt ( s:St -- Text )
+  s.note-item name :> nm  s.note-amt money-text :> amt
+  s.note 0 i=  [ "Welcome" ]  [
+  s.note 1 i=  [ "Bag full" ]  [
+  s.note 2 i=  [ "Need " amt concat " more" concat ]  [
+  s.note 3 i=  [ "Bought " nm concat " for " concat amt concat ]
+               [ "Sold " nm concat " for " concat amt concat ]  if ]  if ]  if ]  if ;
+: item-label ( i:i32 s:St -- Text )
+  i name " " concat  i s.bought current-price money-text concat  " x" concat  s.stock i at fmt-int concat ;
+
+# ---- actions ----
+: push-or-keep ( xs:T[*] x:T -- T[*] ) T:any  [ xs x push ] Full [ xs ] catch ;
+: last-of ( xs:T[*] -- T ) T:any  xs  xs len 1 i-  at ;
+: buy ( s:St i:i32 -- St )
+  i s.bought current-price :> cost
+  s.bag 6 i>=  [ s 1 >>note ]  [
+    s.money cost i<  [ s 2 >>note  cost s.money i- >>note-amt ]  [
+      s  s.money cost i- >>money  s.stock i  s.stock i at 1 i-  set >>stock
+         s.items i push-or-keep >>items  s.paid cost push-or-keep >>paid
+         s.bought 1 i+ >>bought  s.bag 1 i+ >>bag  3 >>note  i >>note-item  cost >>note-amt
+    ]  if
+  ]  if ;
+: sell ( s:St -- St )
+  s.items last-of :> it  s.paid last-of 2 i/ :> back
+  s  s.items s.bag 1 i- swap-remove >>items  s.paid s.bag 1 i- swap-remove >>paid
+     s.money back i+ >>money  s.stock it  s.stock it at 1 i+  set >>stock  s.bag 1 i- >>bag
+     4 >>note  it >>note-item  back >>note-amt ;
+: flip-sort ( s:St -- St )  s  1 s.sort i- >>sort ;
+
+# ---- the screen and the tick ----
+ui screen ( s:St -- i32 bool bool ) +Ui
+  [ "Gold: " s.money money-text concat label
+    s bag-text label
+    s receipt label
+    -1 6 [ :> p  p s item-at :> i  i s item-label  s.stock i at 0 i> button-if [ drop i ] when ] times
+    s.sort 0 i=  [ "Sort: price" ]  [ "Sort: name" ]  if button
+    "Sell" s.bag 0 i> button-if ] panel  top-left 16.0 place ;
+
+: act ( s:St hit:i32 sorted:bool sold:bool -- St )
+  s  hit 0 i>= [ hit buy ] when  sorted [ flip-sort ] when  sold [ sell ] when
+  :> t  t  t.time 1 i+ >>time ;
+: fresh ( -- St )  3000 0 0 0 0  [ 2 1 5 1 20 0 ] i32[6]  i32[6]  i32[6]  0 0 0 St ;
+: load ( c:Shop -- St ) +Store
+  c.money c.bought c.bag c.sort c.time  i32[6] i32[6] i32[6]  c.note c.note-item c.note-amt St
+  Store.stock >>stock  Store.items >>items  Store.paid >>paid ;     # not in the constructor: that swaps them (compiler bug)
+: save ( s:St -- Shop ) +Store
+  s.stock Store.set-stock  s.items Store.set-items  s.paid Store.set-paid
+  s.money s.bought s.bag s.sort s.time s.note s.note-item s.note-amt Shop ;
+system step ( c:Shop -- Shop ) +Ui +Store  c load :> s  s  s screen  act save ;
+system start ( -- Shop ) +Store  fresh save ;
+: reset ( World -- World ) +Store  [ start ] each ;
+: tick ( World -- World ) +Ui +Store  [ step ] each ;
+export reset tick
+
+# ---- tests ----
+test money-30     { 3000 }  [ money-text ]  =>  { "30.00" } ;
+test money-cents  { 1125 }  [ money-text ]  =>  { "11.25" } ;
+test money-small  { 5 }     [ money-text ]  =>  { "0.05" } ;
+test money-36     { 36 }    [ money-text ]  =>  { "0.36" } ;
+test names-order  { "Bow" "Arrows" }  [ name< ]  =>  { false } ;
+test names-prefix { "Sh" "Shield" }  [ name< ]  =>  { true } ;
+test names-same   { "Bow" "Bow" }  [ name< ]  =>  { false } ;
+test discount     { 0 3 }  [ current-price ]  =>  { 1125 } ;
+test discount-45  { 4 3 }  [ current-price ]  =>  { 41 } ;
+test no-discount  { 2 2 }  [ current-price ]  =>  { 155 } ;
+test price-order  { }  [ fresh :> s  0 s item-at  1 s item-at  2 s item-at  3 s item-at  4 s item-at  5 s item-at ]
+  =>  { 4 2 1 3 0 5 } ;
+test name-order   { }  [ fresh 1 >>sort :> s  0 s item-at  1 s item-at  2 s item-at  3 s item-at  4 s item-at  5 s item-at ]
+  =>  { 4 3 5 2 1 0 } ;
+test sold-out-last { }  [ fresh 3 buy :> s  0 s item-at  1 s item-at  2 s item-at  3 s item-at  4 s item-at  5 s item-at ]
+  =>  { 4 2 1 0 3 5 } ;
+test buy-bow      { }  [ fresh 3 buy :> s  s.money s.bought s.bag  s.stock 3 at  s receipt ]  =>  { 1750 1 1 0 "Bought Bow for 12.50" } ;
+test buy-short    { }  [ fresh 0 buy 3 buy 0 buy :> s  s.money s.bag  s receipt ]  =>  { 500 2 "Need 7.50 more" } ;
+test bag-full     { }  [ fresh 4 buy 4 buy 4 buy 4 buy 4 buy 4 buy 4 buy :> s  s.bag s.money s receipt ]  =>  { 6 2742 "Bag full" } ;
+test bag-list     { }  [ fresh 3 buy 2 buy 2 buy bag-text ]  =>  { "Bag: Bow, Potion, Potion" } ;
+test bag-empty    { }  [ fresh bag-text ]  =>  { "Bag: empty" } ;
+test sell-last    { }  [ fresh 3 buy 2 buy sell :> s  s.money s.bag s.bought  s.stock 2 at  s receipt  s bag-text ]
+  =>  { 1672 1 2 5 "Sold Potion for 0.77" "Bag: Bow" } ;
+test label-text   { }  [ 4 fresh item-label ]  =>  { "Arrows 0.45 x20" } ;
+test flip         { }  [ fresh flip-sort flip-sort .sort ]  =>  { 0 } ;
+test acts         { }  [ fresh 3 true false act :> s  s.money s.sort s.time ]  =>  { 1750 1 1 } ;
+test welcome      { }  [ fresh receipt ]  =>  { "Welcome" } ;
+test round-trip   { }  [ fresh 3 buy save load :> s  s.money s.bag  s.stock 3 at  s.paid 0 at ]  =>  { 1750 1 0 1250 } ;

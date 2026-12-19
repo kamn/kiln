@@ -1,0 +1,187 @@
+{
+ "name": "range is inclusive: dx^2 + dy^2 = 10000 is in range",
+ "script": [
+  {
+   "ticks": 2,
+   "input": {
+    "cursor": [
+     49.927725004032254,
+     90.89341431856155
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 9,
+   "input": {
+    "cursor": [
+     34.44345589913428,
+     85.80226632766426
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 3,
+   "input": {
+    "cursor": [
+     64.55493435077369,
+     204.95791103690863
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 18,
+   "input": {
+    "cursor": [
+     7.19218835234642,
+     306.4848038647324
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 7,
+   "input": {
+    "cursor": [
+     82.35949705541134,
+     97.87114070728421
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 6,
+   "input": {
+    "cursor": [
+     65.0190625153482,
+     186.40656291507185
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 14,
+   "input": {
+    "cursor": [
+     94.76038148999214,
+     202.99957719631493
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 23,
+   "input": {
+    "cursor": [
+     88.8396814931184,
+     211.83215705677867
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "cursor": [
+     140.2965811751783,
+     107.77912572026253
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 4,
+   "input": {
+    "cursor": [
+     154.48142238147557,
+     185.85092918016016
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 19,
+   "input": {
+    "cursor": [
+     146.5486284326762,
+     208.36998631246388
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 10,
+   "input": {
+    "cursor": [
+     179.7434860970825,
+     111.9330932945013
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 18,
+   "input": {
+    "cursor": [
+     167.70167957432568,
+     208.74601234681904
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "cursor": [
+     185.78104599937797,
+     206.08282424509525
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 17,
+   "input": {
+    "cursor": [
+     225.90069708041847,
+     195.41599053889513
+    ],
+    "build": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "shots-153",
+   "at": 153,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "shot-153",
+   "at": 153,
+   "event": "Shot",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "no-shot-154",
+   "at": 154,
+   "event": "Shot",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "shots-183",
+   "at": 183,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  }
+ ]
+}

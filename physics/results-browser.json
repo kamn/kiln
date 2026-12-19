@@ -1,0 +1,167 @@
+{
+  "chromium": {
+    "version": "140.0.7339.186",
+    "results": {
+      "box3d-simd": {
+        "hashes": {
+          "60": "12b6db8d",
+          "300": "01ba0a01",
+          "600": "7e6ef0bd"
+        },
+        "chain600": "8384c223",
+        "resting": 996,
+        "minY": 0.49897903203964233
+      },
+      "box3d-scalar": {
+        "hashes": {
+          "60": "12b6db8d",
+          "300": "01ba0a01",
+          "600": "7e6ef0bd"
+        },
+        "chain600": "8384c223",
+        "resting": 996,
+        "minY": 0.49897903203964233
+      },
+      "rapier-compat": {
+        "hashes": {
+          "60": "76495363",
+          "300": "f3987827",
+          "600": "d9aad595"
+        },
+        "chain600": "f921103e",
+        "resting": 1000,
+        "minY": 0.49924081563949585
+      },
+      "rapier-simd-compat": {
+        "hashes": {
+          "60": "cc4393d1",
+          "300": "e18ae223",
+          "600": "78ffd642"
+        },
+        "chain600": "6b8722be",
+        "resting": 992,
+        "minY": 0.4992189109325409
+      },
+      "rapier-deterministic-compat": {
+        "hashes": {
+          "60": "76495363",
+          "300": "f3987827",
+          "600": "d9aad595"
+        },
+        "chain600": "f921103e",
+        "resting": 1000,
+        "minY": 0.49924081563949585
+      }
+    }
+  },
+  "firefox": {
+    "version": "141.0",
+    "results": {
+      "box3d-simd": {
+        "hashes": {
+          "60": "12b6db8d",
+          "300": "01ba0a01",
+          "600": "7e6ef0bd"
+        },
+        "chain600": "8384c223",
+        "resting": 996,
+        "minY": 0.49897903203964233
+      },
+      "box3d-scalar": {
+        "hashes": {
+          "60": "12b6db8d",
+          "300": "01ba0a01",
+          "600": "7e6ef0bd"
+        },
+        "chain600": "8384c223",
+        "resting": 996,
+        "minY": 0.49897903203964233
+      },
+      "rapier-compat": {
+        "hashes": {
+          "60": "76495363",
+          "300": "f3987827",
+          "600": "d9aad595"
+        },
+        "chain600": "f921103e",
+        "resting": 1000,
+        "minY": 0.49924081563949585
+      },
+      "rapier-simd-compat": {
+        "hashes": {
+          "60": "cc4393d1",
+          "300": "e18ae223",
+          "600": "78ffd642"
+        },
+        "chain600": "6b8722be",
+        "resting": 992,
+        "minY": 0.4992189109325409
+      },
+      "rapier-deterministic-compat": {
+        "hashes": {
+          "60": "76495363",
+          "300": "f3987827",
+          "600": "d9aad595"
+        },
+        "chain600": "f921103e",
+        "resting": 1000,
+        "minY": 0.49924081563949585
+      }
+    }
+  },
+  "webkit": {
+    "version": "26.0",
+    "results": {
+      "box3d-simd": {
+        "hashes": {
+          "60": "12b6db8d",
+          "300": "01ba0a01",
+          "600": "7e6ef0bd"
+        },
+        "chain600": "8384c223",
+        "resting": 996,
+        "minY": 0.49897903203964233
+      },
+      "box3d-scalar": {
+        "hashes": {
+          "60": "12b6db8d",
+          "300": "01ba0a01",
+          "600": "7e6ef0bd"
+        },
+        "chain600": "8384c223",
+        "resting": 996,
+        "minY": 0.49897903203964233
+      },
+      "rapier-compat": {
+        "hashes": {
+          "60": "76495363",
+          "300": "f3987827",
+          "600": "d9aad595"
+        },
+        "chain600": "f921103e",
+        "resting": 1000,
+        "minY": 0.49924081563949585
+      },
+      "rapier-simd-compat": {
+        "hashes": {
+          "60": "cc4393d1",
+          "300": "e18ae223",
+          "600": "78ffd642"
+        },
+        "chain600": "6b8722be",
+        "resting": 992,
+        "minY": 0.4992189109325409
+      },
+      "rapier-deterministic-compat": {
+        "hashes": {
+          "60": "76495363",
+          "300": "f3987827",
+          "600": "d9aad595"
+        },
+        "chain600": "f921103e",
+        "resting": 1000,
+        "minY": 0.49924081563949585
+      }
+    }
+  }
+}

@@ -1,0 +1,80 @@
+{
+ "name": "the paddle stops at x = 4: held right for 60 ticks it still catches a ball dropped at x = 4",
+ "script": [
+  {
+   "ticks": 60,
+   "input": {
+    "move": 1,
+    "aim": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.7272727,
+    "move": 1
+   }
+  },
+  {
+   "ticks": 150,
+   "input": {
+    "move": 1,
+    "aim": 0
+   }
+  }
+ ],
+ "expect": [
+  {
+   "mark": "dropped",
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  },
+  {
+   "mark": "empty",
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 0,
+   "after": "dropped",
+   "at": 1
+  },
+  {
+   "label": "caught",
+   "after": "empty",
+   "at": 0,
+   "column": "Board.caught",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "not-drained",
+   "after": "empty",
+   "at": 0,
+   "column": "Board.drained",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "score-50",
+   "after": "empty",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 50
+  },
+  {
+   "label": "never-drains",
+   "never": true,
+   "column": "Board.drained",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  }
+ ]
+}

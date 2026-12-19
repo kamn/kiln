@@ -1,0 +1,207 @@
+# BROKEN (pegs-relit): a lit peg scores 10 again, like an unlit one.
+const MAX-ENTITIES 16
+
+component Pos  v3
+component Rot  { angle:f32 axis:v3 }
+component Body  i32
+component Board  { score:i32 dropped:i32 refused:i32 balls:i32 caught:i32 drained:i32 pegs:i32 lit:i32 contacts:i32 time:i32 }
+component Ball  { }
+component Peg  { }
+component Paddle { }
+
+device Physics {
+  sphere  ( Pos f32 f32 -- i32 )
+  fixed-box  ( Pos v3 f32 v3 -- i32 )
+  kinematic-box ( Pos v3 -- i32 )
+  move-to  ( i32 Pos f32 v3 -- )
+  remove  ( i32 -- )
+  clear  ( -- )
+  contacts  ( -- i32 )
+  contact  ( i32 -- i32 Entity Entity f32 )
+  step  ( -- )
+  sync  ( i32 -- )
+}
+extern handler box3d for Physics
+
+device Cmd {
+  spawn-board  ( Pos Rot Body Board -- )
+  spawn-paddle ( Pos Rot Body Paddle -- )
+  spawn-peg  ( Pos Rot Body Peg -- )
+  spawn-ball  ( Pos Rot Body Ball -- Entity ) !PoolFull
+  despawn  ( Entity -- )
+}
+layer Host  Physics box3d  Cmd world ;
+
+input Pad { drop:pressed  aim:axis  move:axis }
+
+# a begin touch of the last step: the two entities, either way round (-1: a body no entity owns, the walls)
+event Touch { a:Entity b:Entity }
+
+# kinds by slot: 0 nothing, 1 paddle, 2 unlit peg, 3 lit peg, 4 ball in play
+const NONE  0
+const PADDLE 1
+const UNLIT  2
+const LIT  3
+const BALL  4
+resource Game  { kind:i32[16] px:f32 fresh:i32 }
+resource Stats { score:i32 dropped:i32 refused:i32 caught:i32 drained:i32 contacts:i32 time:i32 }
+
+const PX-MAX 4.0
+const SPEED  0.15
+
+# ---- pure helpers ----------------------------------------------------------------------------------------
+
+: in-slots? ( e:Entity -- bool )  e 0 i>=  e MAX-ENTITIES i<  and ;
+: next-px ( px:f32 mv:f32 -- f32 )  px  SPEED mv f* f+  PX-MAX fneg PX-MAX fclamp ;
+: drop-x ( aim:f32 -- f32 )  5.5 aim f* ;
+: drained? ( y:f32 -- bool )  y -1.0 f< ;
+: no-rot ( -- Rot )  0.0  0.0 0.0 1.0 v3 Rot ;
+: diamond ( -- Rot )  0.785398  0.0 0.0 1.0 v3 Rot ;
+# points a ball earns from a touch with something of kind k (the paddle's 50 included)
+: points ( k:i32 -- i32 )  k UNLIT i=  [ 10 ]  [ k LIT i=  [ 10 ]  [ k PADDLE i=  [ 50 ]  [ 0 ]  if ]  if ]  if ;
+: target? ( k:i32 -- bool )  k PADDLE i=  k UNLIT i=  or  k LIT i=  or ;
+
+# ---- the kind table --------------------------------------------------------------------------------------
+
+: zeros ( -- i32[16] )  [ 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ] i32[16] ;
+: kind-of ( e:Entity -- i32 ) +Game  e in-slots?  [ Game.kind e at ]  [ NONE ]  if ;
+: set-kind ( e:Entity k:i32 -- ) +Game  Game.kind e k set Game.set-kind ;
+
+private : add-score ( k:i32 -- )  Stats.score k i+ Stats.set-score ;
+
+# ---- 2. last tick's contacts ----------------------------------------------------------------------------
+
+# the ball leaves play at once: kind cleared (later events naming it are ignored), body gone from Box3D now,
+# entity despawned at the end of the tick
+: catch-ball ( ball:Entity -- ) +Game +Stats +Physics +Cmd +World
+  [ ball Body@ ] NoEntity [ 0 Body ] catch  Physics.remove
+  ball Cmd.despawn  ball NONE set-kind
+  Stats.caught 1 i+ Stats.set-caught ;
+
+: hit ( ball:Entity other:Entity -- ) +Game +Stats +Physics +Cmd +World
+  other kind-of :> k
+  k points add-score
+  k UNLIT i=  [ other LIT set-kind ]  when
+  k PADDLE i=  [ ball catch-ball ]  when ;
+
+: on-touch ( t:Touch -- ) +Game +Stats +Physics +Cmd +World
+  t.a kind-of :> ka  t.b kind-of :> kb
+  ka BALL i=  kb target?  and  [ t.a t.b hit ]  when
+  kb BALL i=  ka target?  and  [ t.b t.a hit ]  when ;
+
+# ---- 3. paddle -------------------------------------------------------------------------------------------
+
+system steer ( b:Body p:Paddle -- ) +Game +Physics  b  Game.px 1.0 0.0 Pos  0.0 0.0 0.0 1.0 v3  Physics.move-to ;
+
+: move-paddle ( World -- World ) +Game +Pad +Physics  Game.px Pad.move next-px Game.set-px  [ steer ] each ;
+
+# ---- 4. drop ---------------------------------------------------------------------------------------------
+
+: launched ( e:Entity -- ) +Game +Stats
+  e BALL set-kind  1 Game.set-fresh  Stats.dropped 1 i+ Stats.set-dropped ;
+
+# the body is made first; when the pool is full the spawn raises PoolFull and the body is removed again
+: drop-ball ( aim:f32 -- ) +Game +Stats +Physics +Cmd
+  aim drop-x 12.0 0.0 Pos :> p
+  p 0.3 1.0 Physics.sphere :> id
+  [ p no-rot id Body Ball Cmd.spawn-ball launched ]
+  PoolFull
+  [ id Physics.remove  Stats.refused 1 i+ Stats.set-refused ]  catch ;
+
+# ---- 5. step, contacts into events -----------------------------------------------------------------------
+
+: emit-touch ( k:i32 -- ) +Physics +Touch
+  k Physics.contact drop :> b :> a :> kind
+  kind 0 i=  [ a b Touch.emit ]  when ;
+
+: step ( World -- World ) +Physics +Stats +Touch
+  Physics.step  MAX-ENTITIES Physics.sync
+  Physics.contacts :> c  c Stats.set-contacts  c [ emit-touch ] times ;
+
+# ---- 6. drain, 7. clear, 8. counts -----------------------------------------------------------------------
+
+system drain ( e:Entity p:Pos b:Body s:Ball -- ) +Game +Stats +Physics +Cmd  where alive
+  p.y drained?  [ b Physics.remove  e Cmd.despawn  e NONE set-kind  Stats.drained 1 i+ Stats.set-drained ]  when ;
+
+system ball?  ( s:Ball -- )  where alive ;
+system peg?  ( g:Peg -- )  where alive ;
+system lit?  ( e:Entity g:Peg -- bool ) +Game  where alive  e kind-of LIT i= ;
+
+# balls in play: live ones not leaving this tick, plus the one dropped this tick (alive from the next)
+: balls ( -- i32 ) +World +Game  [ ball? ] count  Game.fresh i+ ;
+
+system clear-lit ( e:Entity b:Body g:Peg -- ) +Game +Physics +Cmd  where alive
+  e kind-of LIT i=  [ b Physics.remove  e Cmd.despawn  e NONE set-kind ]  when ;
+
+: clear-board ( World -- World ) +World +Game +Physics +Cmd
+  balls 0 i=  [ lit? ] count 0 i>  and  [ [ clear-lit ] each ]  when ;
+
+system show ( d:Board -- Board ) +World +Game +Stats
+  Stats.score Stats.dropped Stats.refused  balls  Stats.caught Stats.drained
+  [ peg? ] count  [ lit? ] count  Stats.contacts Stats.time  Board ;
+
+# ---- exports ---------------------------------------------------------------------------------------------
+
+: tick ( World -- World ) +Physics +Cmd +Pad +Touch +World +Game +Stats
+  Stats.time 1 i+ Stats.set-time  0 Game.set-fresh
+  [ on-touch ] each-event
+  move-paddle
+  Pad.drop-pressed?  [ Pad.aim drop-ball ]  when
+  step
+  [ drain ] each
+  clear-board
+  [ show ] each ;
+
+: wall ( x:f32 -- ) +Physics  x 7.0 0.0 Pos  0.5 8.0 1.0 v3  0.0  0.0 0.0 1.0 v3  Physics.fixed-box drop ;
+
+: peg ( x:f32 y:f32 -- ) +Physics +Cmd
+  x y 0.0 Pos :> p
+  p  diamond  p 0.25 0.25 0.5 v3 0.785398 0.0 0.0 1.0 v3 Physics.fixed-box Body  Peg  Cmd.spawn-peg ;
+
+: reset ( World -- World ) +Physics +Cmd +World +Game +Stats
+  drop empty-world  Physics.clear  Game.reset  Stats.reset  zeros Game.set-kind
+  0.0 0.0 0.0 Pos no-rot 0 Body 0 0 0 0 0 0 8 0 0 0 Board  Cmd.spawn-board
+  0.0 1.0 0.0 Pos :> pp
+  pp no-rot  pp 1.0 0.2 0.5 v3 Physics.kinematic-box Body  Paddle  Cmd.spawn-paddle
+  1 Entity PADDLE set-kind
+  0.0 8.0 peg  -1.5 6.5 peg  1.5 6.5 peg  -3.0 5.0 peg  0.0 5.0 peg  3.0 5.0 peg  -1.5 3.5 peg  1.5 3.5 peg
+  8 [ 2 i+ Entity UNLIT set-kind ] times
+  -7.0 wall  7.0 wall
+  [ show ] each ;
+
+export reset tick
+
+# ---- tests -----------------------------------------------------------------------------------------------
+
+test px-steps  { 0.0 1.0 }  [ next-px ]  =>  { 0.15 } ;
+test px-clamps-lo  { -3.9 -1.0 }  [ next-px ]  =>  { -4.0 } ;
+test px-clamps-hi  { 3.95 1.0 }  [ next-px ]  =>  { 4.0 } ;
+test px-still  { 2.5 0.0 }  [ next-px ]  =>  { 2.5 } ;
+test drop-x-edge  { 1.0 }  [ drop-x ]  =>  { 5.5 } ;
+test drop-x-left  { -0.5 }  [ drop-x ]  =>  { -2.75 } ;
+test drained-below { -1.01 }  [ drained? ]  =>  { true } ;
+test drained-edge  { -1.0 }  [ drained? ]  =>  { false } ;
+test points-unlit  { UNLIT }  [ points ]  =>  { 10 } ;
+test points-paddle { PADDLE }  [ points ]  =>  { 50 } ;
+test points-ball  { BALL }  [ points ]  =>  { 0 } ;
+test target-kinds  { }  [ PADDLE target?  UNLIT target?  LIT target?  BALL target?  NONE target? ]
+  =>  { true true true false false } ;
+test slots  { }  [ -1 Entity in-slots?  0 Entity in-slots?  15 Entity in-slots?  16 Entity in-slots? ]
+  =>  { false true true false } ;
+test kind-wall  { }  [ zeros Game.set-kind  -1 Entity kind-of ]  =>  { NONE } ;
+test kind-set  { }  [ zeros Game.set-kind  5 Entity LIT set-kind  5 Entity kind-of  4 Entity kind-of ]  =>  { LIT NONE } ;
+
+# ball 10 touches unlit peg 3: lit, +10; then the lit peg again (other way round): +1
+# a ball that has left play (kind cleared), ball against ball, ball against a wall: nothing
+test touch-ignored { }
+  [ zeros Game.set-kind  11 Entity BALL set-kind  12 Entity BALL set-kind  3 Entity UNLIT set-kind
+    10 Entity 3 Entity Touch on-touch
+    11 Entity 12 Entity Touch on-touch
+    11 Entity -1 Entity Touch on-touch
+    Stats.score  3 Entity kind-of ]
+  =>  { 0 UNLIT } ;
+test launched-counts { }  [ zeros Game.set-kind  12 Entity launched  12 Entity kind-of  Stats.dropped  Game.fresh ]
+  =>  { BALL 1 1 } ;
+test show-empty  { 0 0 0 0 0 0 0 0 0 0 Board }  [ show ]  =>  { 0 0 0 0 0 0 0 0 0 0 Board } ;
+test lit-query  { 3 Entity Peg }  [ zeros Game.set-kind  3 Entity LIT set-kind  lit? ]  =>  { true } ;
+test diamond-rot  { }  [ diamond .angle ]  =>  { 0.785398 } ;

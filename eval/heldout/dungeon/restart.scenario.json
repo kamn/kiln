@@ -1,0 +1,608 @@
+{
+ "name": "the floor restarts on the 60th tick after the death tick; input during the pause and on the restart tick is ignored",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 10
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drink": true
+   }
+  },
+  {
+   "ticks": 45
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "lost",
+   "at": 46,
+   "resource": "Hud.state",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "pause-ignores-input",
+   "at": 60,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 11
+  },
+  {
+   "label": "pause-no-turns",
+   "at": 60,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 46
+  },
+  {
+   "label": "still-lost-105",
+   "at": 105,
+   "resource": "Hud.state",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "runs-0-at-105",
+   "at": 105,
+   "resource": "Hud.runs",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "restarted-106",
+   "at": 106,
+   "resource": "Hud.state",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "runs-1",
+   "at": 106,
+   "resource": "Hud.runs",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "back-at-start-x",
+   "at": 106,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "back-at-start-y",
+   "at": 106,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "hp-back",
+   "at": 106,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "foes-back",
+   "at": 106,
+   "resource": "Hud.foes",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "bag-empty",
+   "at": 106,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "kills-cleared",
+   "at": 106,
+   "resource": "Hud.kills",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "turns-cleared",
+   "at": 106,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "time-keeps-counting",
+   "at": 106,
+   "resource": "Hud.time",
+   "op": "==",
+   "value": 106
+  },
+  {
+   "label": "first-move-after",
+   "at": 107,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "turn-after",
+   "at": 107,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "goblin-again",
+   "at": 119,
+   "resource": "Hud.kills",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "ogre-locked-in-hp",
+   "at": 126,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "ogre-locked-in-x",
+   "at": 126,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 11
+  },
+  {
+   "label": "door-locked-again",
+   "at": 127,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 7
+  },
+  {
+   "label": "locked-door-no-turn",
+   "at": 128,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 20
+  }
+ ]
+}

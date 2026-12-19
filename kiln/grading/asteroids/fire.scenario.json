@@ -1,0 +1,13 @@
+{
+  "name": "fire launches one bullet that lives 50 ticks; the ship turns but stays put without thrust",
+  "script": [ { "ticks": 1, "input": { "fire": true } }, { "ticks": 60, "input": { "turn": 1.0 } } ],
+  "expect": [
+    { "label": "bullet-flying", "at": 1, "column": "Bullet.life", "entities": [1, 5], "some": true, "op": ">", "value": 0 },
+    { "label": "bullet-still-flying-at-40", "at": 40, "column": "Bullet.life", "entities": [1, 5], "some": true, "op": ">", "value": 0 },
+    { "label": "bullet-gone-by-55", "at": 55, "column": "Bullet.life", "op": "<=", "value": 0 },
+    { "label": "ship-turned", "at": 30, "column": "Angle", "entities": 0, "op": ">", "value": -1.0471976 },
+    { "label": "ship-turned-not-past", "at": 30, "column": "Angle", "entities": 0, "op": "<", "value": 1.0471976 },
+    { "label": "ship-stays-x", "at": 60, "column": "Pos.x", "entities": 0, "op": "==", "value": 160 },
+    { "label": "ship-stays-y", "at": 60, "column": "Pos.y", "entities": 0, "op": "==", "value": 90 }
+  ]
+}

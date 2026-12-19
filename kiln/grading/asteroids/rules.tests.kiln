@@ -1,0 +1,27 @@
+# held-out: asteroids rules, through systems, pairs and the wrap helper the game exposes
+: dead? ( s:Ship -- bool )  s { Flying [ false ]  Dead [ drop true ] } match ;
+test wrap-past-right      { 330.0 W }  [ wrap 10.0 f= ]  =>  { true } ;
+test wrap-past-bottom     { 185.0 H }  [ wrap 5.0 f= ]  =>  { true } ;
+test wrap-inside-is-same  { 100.0 W }  [ wrap ]  =>  { 100.0 } ;
+test far-rock-misses-ship
+  { Flying Ship 0.0 0.0 Pos  30.0 0.0 Pos 5.0 0.0 Rock }  [ crash dead? ]  =>  { false } ;
+test respawn-timer-never-negative
+  { 0 Dead Ship 5.0 5.0 Pos 0.0 0.0 Vel 0.0 Angle }
+  [ respawn drop drop drop { Flying [ true ]  Dead [ 0 i>= ] } match ]  =>  { true } ;
+test bullet-with-time-lives  { 3 Entity 7 Bullet }  [ age .life 0 i> ]  =>  { true } ;
+test far-bullet-leaves-rock
+  { 1 Entity 100.0 50.0 Pos 3.0 4.0 Vel 9.0 0.5 Rock  2 Entity 200.0 50.0 Pos 10 Bullet }  [ shoot ]  =>  { 9.0 0.5 Rock 10 Bullet } ;
+test near-bullet-spends-rock
+  { 1 Entity 100.0 50.0 Pos 3.0 4.0 Vel 9.0 0.5 Rock  2 Entity 102.0 50.0 Pos 10 Bullet }
+  [ shoot .life 0 i=  swap .radius 0.0 f=  and ]  =>  { true } ;
+test dead-ship-waits-60
+  { 60 Dead Ship 5.0 5.0 Pos 0.0 0.0 Vel 1.0 Angle }  [ respawn drop drop drop dead? ]  =>  { true } ;
+test coasting-ship-slows  { 10.0 0.0 Vel }  [ drag .x :> vx  vx 10.0 f<  vx 9.0 f>  and ]  =>  { true } ;
+test spent-rock-is-harmless
+  { Flying Ship 100.0 50.0 Pos  100.0 50.0 Pos 0.0 0.0 Rock }  [ crash dead? ]  =>  { false } ;
+test ship-hit-by-rock-dies
+  { Flying Ship 100.0 50.0 Pos  102.0 50.0 Pos 4.0 0.0 Rock }  [ crash dead? ]  =>  { true } ;
+test ship-hit-across-the-edge
+  { Flying Ship 1.0 50.0 Pos  317.0 50.0 Pos 4.0 0.0 Rock }  [ crash dead? ]  =>  { true } ;
+test bullet-hits-across-the-edge
+  { 1 Entity 100.0 179.0 Pos 0.0 0.0 Vel 9.0 0.5 Rock  2 Entity 100.0 1.0 Pos 10 Bullet }  [ shoot .life 0 i=  swap .radius 0.0 f=  and ]  =>  { true } ;

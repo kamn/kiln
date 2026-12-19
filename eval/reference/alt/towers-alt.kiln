@@ -1,0 +1,85 @@
+# towers, a second design (checks that the held-out suite tests behaviour, not one implementation):
+# no world handler. Fixed slots: entity 0 is the Base, entity 1 + i is enemy i (spawn order), entity 10 + k is
+# the k-th tower. Every entity has every component; the slot says which one counts. Base fields in another
+# order. Ties are broken by scanning enemies in slot order with a strict >, not by an explicit id.
+const MAX-ENTITIES 32
+
+component Base { state:i32 time:i32 money:i32 lives:i32 kills:i32 spawned:i32 alive:i32 towers:i32  hot:bool cx:i32 cy:i32 wave:i32 }
+component Foe  { on:bool d:i32 hp:i32 speed:i32 bounty:i32 out:bool }
+component Gun  { on:bool gx:i32 gy:i32 reload:i32 aim:i32 far:i32 }
+input Mouse { cursor:point  place:pressed }
+
+: base? ( e:Entity -- bool )  e 0 i= ;
+: live? ( b:Base -- bool )  b.state 0 i= ;
+: in? ( v:i32 lo:i32 hi:i32 -- bool )  v lo i>=  v hi i<=  and ;
+
+# position along the path, leg by leg
+: where-is ( d:i32 -- i32 i32 )
+  d 200 i<  [ 20 d i+  60 ]
+  [ d 360 i<  [ 220  d 140 i- ]
+    [ d 520 i<  [ d 140 i-  220 ]
+      [ d 640 i<  [ 380  740 d i- ]  [ d 260 i-  100 ]  if ]  if ]  if ]  if ;
+: covers? ( g:Gun d:i32 -- bool )
+  d where-is :> y :> x
+  x g.gx 40 i* 20 i+ i- :> dx  y g.gy 40 i* 20 i+ i- :> dy
+  dx dx i* dy dy i* i+  3600 i<= ;
+: on-path? ( c:i32 r:i32 -- bool )
+  r 1 i= c 0 5 in? and  c 5 i= r 1 5 in? and or  r 5 i= c 5 9 in? and or  c 9 i= r 2 5 in? and or  r 2 i= c 9 11 in? and or ;
+: wave-of ( t:i32 -- i32 )
+  t 20 i=  t 40 i= or  t 60 i= or  t 80 i= or  [ 1 ]
+  [ t 300 i=  t 315 i= or  t 330 i= or  t 345 i= or  [ 2 ]  [ t 347 i=  t 362 i= or  [ 3 ] [ 0 ] if ]  if ]  if ;
+: foe-of ( w:i32 -- Foe )
+  w 1 i= [ true 0 3 2 4 false Foe ] [ w 2 i= [ true 0 6 3 6 false Foe ] [ true 0 1 4 10 false Foe ] if ] if ;
+
+system clock ( e:Entity b:Base -- Base )  e base? [ b  b.time 1 i+ >>time ] [ b ] if ;
+system march ( f:Foe -- Foe )
+  f.on [ f.d f.speed i+ :> d  f d >>d  d 720 i>= [ false >>on true >>out ] when ] [ f ] if ;
+pairs leak ( be:Entity b:Base & f:Foe -- Base & Foe )
+  be base? f.out and  [ b live? [ b b.lives 1 i- >>lives ] [ b ] if  f false >>out ]  [ b f ]  if ;
+system reload ( g:Gun -- Gun )  g  g.reload 0 i> [ g.reload 1 i- ] [ 0 ] if >>reload  -1 >>aim  -1 >>far ;
+pairs scan ( g:Gun & fe:Entity f:Foe -- Gun )
+  g.on  g.reload 0 i= and  f.on and  g f.d covers? and  f.d g.far i> and  [ g f.d >>far fe >>aim ] [ g ] if ;
+pairs hit ( fe:Entity f:Foe & g:Gun -- Foe & Gun )
+  g.aim fe i=  [ f f.hp 1 i- >>hp  g 10 >>reload -1 >>aim ]  [ f g ]  if ;
+pairs bury ( be:Entity b:Base & f:Foe -- Base & Foe )
+  be base?  f.on and  f.hp 0 i<= and  b live? and
+  [ b  b.money f.bounty i+ >>money  b.kills 1 i+ >>kills  f false >>on ]  [ b f ]  if ;
+
+: cell ( v:f32 -- i32 )  v 40.0 f/ ffloor f>i ;
+system point-at ( e:Entity b:Base -- Base ) +Mouse
+  Mouse.cursor :> p  p.x cell :> c  p.y cell :> r
+  e base?  Mouse.place-pressed? and  p.x 0.0 f>= and  p.y 0.0 f>= and  c 11 i<= and  r 7 i<= and
+  c r on-path? not and  b.money 20 i>= and  b live? and :> ok
+  b ok >>hot c >>cx r >>cy ;
+pairs occupied ( be:Entity b:Base & g:Gun -- Base )  b.hot g.on and  g.gx b.cx i= and  g.gy b.cy i= and  [ b false >>hot ] [ b ] if ;
+system pay ( b:Base -- Base )  b.hot [ b  b.money 20 i- >>money  b.towers 1 i+ >>towers ] [ b ] if ;
+pairs mount ( ge:Entity g:Gun & be:Entity b:Base -- Gun )
+  be base?  b.hot and  ge 10 b.towers i+ i= and  [ true b.cx b.cy 0 -1 -1 Gun ] [ g ] if ;
+
+system due ( e:Entity b:Base -- Base )
+  e base?  b live? and  [ b.time wave-of :> w  b w >>wave  w 0 i> [ dup .spawned 1 i+ >>spawned ] when ] [ b 0 >>wave ] if ;
+pairs hatch ( fe:Entity f:Foe & be:Entity b:Base -- Foe )
+  be base?  b.wave 0 i> and  fe b.spawned i= and  [ b.wave foe-of ] [ f ] if ;
+system judge ( e:Entity b:Base -- Base )
+  e base? b live? and
+  [ b  b.spawned b.kills i-  5 b.lives i- i-  >>alive :> c
+    c  c.lives 0 i<=  [ 2 ] [ c.spawned 10 i=  c.alive 0 i=  and [ 1 ] [ 0 ] if ] if  >>state ]
+  [ b ] if ;
+
+system zero ( e:Entity -- Base Foe Gun )
+  0 0  e base? [ 60 5 ] [ 0 0 ] if  0 0 0 0  false 0 0 0 Base  false 0 0 0 0 false Foe  false 0 0 0 -1 -1 Gun ;
+: reset ( World -- World )  [ zero ] each ;
+: tick ( World -- World ) +Mouse
+  [ clock ] each  [ march ] each  [ leak ] each-pair
+  [ reload ] each  [ scan ] each-pair  [ hit ] each-pair  [ bury ] each-pair
+  [ point-at ] each  [ occupied ] each-pair  [ pay ] each  [ mount ] each-pair
+  [ due ] each  [ hatch ] each-pair  [ judge ] each ;
+export reset tick
+
+test where-start    { 0 }    [ where-is ]  =>  { 20 60 } ;
+test where-corner   { 200 }  [ where-is ]  =>  { 220 60 } ;
+test where-up       { 560 }  [ where-is ]  =>  { 380 180 } ;
+test where-end-leg  { 700 }  [ where-is ]  =>  { 440 100 } ;
+test path-turn      { 9 2 }  [ on-path? ]  =>  { true } ;
+test grass          { 6 4 }  [ on-path? ]  =>  { false } ;
+test schedule-scout { 362 }  [ wave-of ]  =>  { 3 } ;

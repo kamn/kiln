@@ -1,0 +1,39 @@
+{
+  "name": "kiln",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "bun run src/cli.ts build examples/cubes.kiln -o build/cubes.wasm",
+    "test": "bun test",
+    "native:test": "bun run scripts/test-native.ts",
+    "spatial:test": "bun run scripts/test-spatial.ts",
+    "demo": "bun run scripts/embed.ts cubes",
+    "asteroids": "bun run scripts/embed.ts asteroids",
+    "fonts": "bun run scripts/bake-font.ts fonts/InstrumentSans.ttf",
+    "mcp": "bun run mcp/server.ts",
+    "dev": "bun run scripts/dev.ts",
+    "debugger": "bun run scripts/embed.ts debugger",
+    "physics": "bun run scripts/embed.ts physics",
+    "physics2": "bun run scripts/embed.ts physics2",
+    "walk": "bun run scripts/embed.ts walk",
+    "audio": "bun run scripts/embed.ts audio",
+    "assets": "bun run scripts/embed.ts assets",
+    "embed": "bun run scripts/embed.ts",
+    "guide": "bun run scripts/build-guide.ts",
+    "sounds": "bun run scripts/make-sounds.ts",
+    "art": "bun run examples/assets/make-art.ts",
+    "examples": "bun run scripts/build-examples.ts",
+    "ui": "bun run scripts/embed.ts ui",
+    "tiles": "bun run scripts/embed.ts tiles"
+  },
+  "devDependencies": {
+    "opentype.js": "1.3.4",
+    "playwright": "1.55.1"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "z3-solver": "5.4.1",
+    "zod": "^4.6.7"
+  }
+}

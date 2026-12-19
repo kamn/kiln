@@ -1,0 +1,22 @@
+# The hero's bag: up to 4 items, in the order they were added.
+enum Item { Potion | Key | Sword }
+component Bag Item[4]
+
+# append it; a full bag is unchanged and gives false
+: bag-add ( b:Bag it:Item -- Bag bool )  [ b it push true ] Full [ b true ] catch ;
+# remove the first it, keeping the others in their order; false (bag unchanged) when there is none
+: bag-take ( b:Bag it:Item -- Bag bool )
+  b it index-of :> k
+  k 0 i<  [ b false ]
+  [ b clear  b [ :> x :> i  i k i= not [ [ x push ] Full [ ] catch ] when ] each-in  true ]  if ;
+: bag-has? ( b:Bag it:Item -- bool )  b it index-of 0 i>= ;
+private : item-code ( it:Item -- i32 )  it { Potion [ 0 ] Key [ 1 ] Sword [ 2 ] } match ;   # enums have no i=
+: bag-count ( b:Bag it:Item -- i32 )  b [ item-code  it item-code  i= ] count ;
+
+test add-empty    { Item[4] Bag  Key }  [ bag-add ]  =>  { [ Key ] Item[4] Bag  true } ;
+test add-end      { [ Potion Key ] Item[4] Bag  Sword }  [ bag-add ]  =>  { [ Potion Key Sword ] Item[4] Bag  true } ;
+test take-first   { [ Key Potion Sword Potion ] Item[4] Bag  Potion }  [ bag-take ]  =>  { [ Key Sword Potion ] Item[4] Bag  true } ;
+test take-last    { [ Key Potion Sword ] Item[4] Bag  Sword }  [ bag-take ]  =>  { [ Key Potion ] Item[4] Bag  true } ;
+test take-none    { [ Key Potion ] Item[4] Bag  Sword }  [ bag-take ]  =>  { [ Key Potion ] Item[4] Bag  false } ;
+test has-it       { [ Key Potion ] Item[4] Bag }  [ :> b  b Potion bag-has?  b Sword bag-has? ]  =>  { true false } ;
+test count-them   { [ Potion Key Potion ] Item[4] Bag }  [ :> b  b Potion bag-count  b Key bag-count  b Sword bag-count ]  =>  { 2 1 0 } ;

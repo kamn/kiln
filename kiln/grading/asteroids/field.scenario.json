@@ -1,0 +1,13 @@
+{
+  "name": "under random play everything stays on the wrapped field, rocks keep coming, and the game stays deterministic",
+  "script": [ { "ticks": 1200, "random": 5 } ],
+  "expect": [
+    { "label": "x-on-field", "at": 1200, "column": "Pos.x", "op": ">=", "value": 0 },
+    { "label": "x-on-field-right", "at": 1200, "column": "Pos.x", "op": "<", "value": 320 },
+    { "label": "y-on-field", "at": 1200, "column": "Pos.y", "op": ">=", "value": 0 },
+    { "label": "y-on-field-bottom", "at": 1200, "column": "Pos.y", "op": "<", "value": 180 },
+    { "label": "thrust-moves-ship", "at": 300, "column": "Pos.x", "entities": 0, "op": "!=", "value": 160 },
+    { "label": "rocks-on-field", "at": 1200, "column": "Rock.radius", "some": true, "op": ">", "value": 0 },
+    { "label": "golden-hash-1200", "at": 1200, "hash": "37ed2ebd", "why": "was 81153b06: asteroids-events merged in (event queues are state; splits, score and Rng draws move to next tick's readers)" }
+  ]
+}

@@ -1,0 +1,75 @@
+{
+ "name": "jump under the solid ledge: up through the one-way, head bump, land on the one-way",
+ "script": [
+  {
+   "ticks": 10,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 46,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 20
+  }
+ ],
+ "expect": [
+  {
+   "label": "below-ledge",
+   "at": 63,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 81
+  },
+  {
+   "label": "head-bump-snaps",
+   "at": 64,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 80
+  },
+  {
+   "label": "head-bump-stops",
+   "at": 64,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "falls-after-bump",
+   "at": 65,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 81
+  },
+  {
+   "label": "lands-on-oneway",
+   "at": 66,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 82
+  }
+ ]
+}

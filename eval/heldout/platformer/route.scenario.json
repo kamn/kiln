@@ -1,0 +1,133 @@
+{
+ "name": "the long route with 2 coins: the side of the ledge blocks, ceiling bump, goal without all coins",
+ "script": [
+  {
+   "ticks": 10,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 12,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 3,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 30,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 23,
+   "input": {
+    "right": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "coin-a",
+   "at": 11,
+   "column": "Player.coins",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "crosses-pit-lands-oneway",
+   "at": 42,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 82
+  },
+  {
+   "label": "blocked-by-ledge-side",
+   "at": 48,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 102
+  },
+  {
+   "label": "on-ledge",
+   "at": 57,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 50
+  },
+  {
+   "label": "coin-b",
+   "at": 60,
+   "column": "Player.coins",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "ceiling-bump",
+   "at": 82,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 16
+  },
+  {
+   "label": "on-goal-platform",
+   "at": 88,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 34
+  },
+  {
+   "label": "at-goal",
+   "at": 110,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 220
+  },
+  {
+   "label": "goal-needs-all-coins",
+   "at": 118,
+   "column": "Player.won",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "right-wall",
+   "at": 118,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 230
+  }
+ ]
+}

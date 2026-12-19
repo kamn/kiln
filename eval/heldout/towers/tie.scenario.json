@@ -1,0 +1,55 @@
+{
+ "name": "two enemies at the same distance: the one spawned first is the target",
+ "script": [
+  {
+   "ticks": 351
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     20,
+     20
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 20
+  }
+ ],
+ "expect": [
+  {
+   "label": "tie-shot-no-kill",
+   "at": 353,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "tie-money",
+   "at": 353,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 40
+  },
+  {
+   "label": "scout-killed-363",
+   "at": 363,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "money-at-363",
+   "at": 363,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 50
+  }
+ ]
+}

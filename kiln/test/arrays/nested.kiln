@@ -1,0 +1,46 @@
+# Array fixture (test/arrays.test.ts, scripts/state-hashes.ts): arrays of arrays and of records holding arrays,
+# in a resource (element views: G.m i at j at reads one value) and in locals. Random ops from the pointer.
+record Row { cells:i32[6] tag:i32 }
+resource G { m:i32[8][16] rows:Row[12] n:i32 }
+input Pad { p:point }
+
+: op ( -- i32 ) +Pad  Pad.p .x f>i 16 imod ;
+: val ( -- i32 ) +Pad  Pad.p .y f>i ;
+: add-row ( v:i32 -- ) +G  [ G.m [ v  v 1 i+ ] i32[8] push G.set-m ] Full [ ] catch ;
+: add-rec ( v:i32 -- ) +G  [ G.rows [ v v 2 i* v 3 i* ] i32[6] v Row push G.set-rows ] Full [ ] catch ;
+: cell ( i:i32 j:i32 -- i32 ) +G  G.m i at :> r  j r len i<  [ r j at ]  [ -1 ]  if ;
+: poke ( i:i32 j:i32 v:i32 -- ) +G  G.m i at :> r  j r len i<  [ G.m i  r j v set  set G.set-m ]  when ;
+: row-sum ( i:i32 -- i32 ) +G  G.m i at sum ;
+: all-sum ( -- i32 ) +G  0 G.m [ :> r drop  r sum i+ ] each-in ;
+: tags ( -- i32 ) +G  0 G.rows [ :> w drop  w.tag i+  w.cells len i+ ] each-in ;
+: rec-cell ( i:i32 j:i32 -- i32 ) +G  G.rows i at .cells :> cs  j cs len i<  [ cs j at ]  [ -1 ]  if ;
+: big ( -- i32 ) +G  G.m [ [ 10 i> ] count 0 i> ] find ;
+# the whole nested value through a word: a value, then views of it again
+: flip ( m:i32[8][16] -- i32[8][16] )  m len 0 i>  [ m  0  m 0 at  m len 1 i-  m 0 at len imod  0 set  set ]  [ m ]  if ;
+
+: step ( World -- World ) +G +Pad
+  op :> o  val :> v  G.m len :> n  G.rows len :> k
+  o 0 i=  o 1 i=  or  [ v add-row ]  when
+  o 2 i=  n 0 i>  and  [ v n imod  v 8 imod  cell G.set-n ]  when
+  o 3 i=  n 0 i>  and  [ v n imod  v 9 imod  v poke ]  when
+  o 4 i=  n 0 i>  and  [ v n imod row-sum G.set-n ]  when
+  o 5 i=  [ all-sum tags i+ big i+ G.set-n ]  when
+  o 6 i=  o 7 i=  or  [ v add-rec ]  when
+  o 8 i=  k 0 i>  and  [ v k imod  v 6 imod  rec-cell G.set-n ]  when
+  o 9 i=  k 0 i>  and  [ G.rows v k imod at :> w  G.rows v k imod  w w.cells 0 v set >>cells  set G.set-rows ]  when
+  o 10 i=  [ G.m flip G.set-m ]  when
+  o 11 i=  n 0 i>  and  [ G.m v n imod swap-remove G.set-m ]  when
+  o 12 i=  [ [ G.rows pop .tag G.set-n G.set-rows ] Empty [ ] catch ]  when
+  o 13 i=  n 0 i>  and  [ G.m v n imod at  v 4 imod  index-of G.set-n ]  when
+  o 14 i=  v 40 i<  and  [ G.m clear G.set-m ]  when
+  o 15 i=  [ G.rows [ .tag 3 imod 0 i= ] count  G.m len i+ G.set-n ]  when ;
+: reset ( World -- World ) +G  G.reset ;
+export reset step
+
+test rows-in     { }  [ 3 add-row  5 add-row  G.m len  1 0 cell  1 1 cell  1 2 cell ]  =>  { 2 5 6 -1 } ;
+test poke-it     { }  [ 3 add-row  0 1 40 poke  0 1 cell  0 row-sum  all-sum ]  =>  { 40 43 43 } ;
+test poke-out    { }  [ 3 add-row  0 5 40 poke  0 row-sum ]  =>  { 7 } ;
+test recs        { }  [ 2 add-rec  7 add-rec  1 2 rec-cell  1 3 rec-cell  tags ]  =>  { 21 -1 15 } ;
+test big-one     { }  [ 3 add-row  20 add-row  big ]  =>  { 1 } ;
+test flip-it     { }  [ 3 add-row  G.m flip  0 at ]  =>  { [ 0 4 ] i32[8] } ;
+test whole       { }  [ 1 add-row  G.m 0 at ]  =>  { [ 1 2 ] i32[8] } ;

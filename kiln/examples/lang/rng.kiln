@@ -1,0 +1,38 @@
+# Kiln-written handlers, named layers and provide
+device Rng  { unit ( -- f32 ) }
+device Time { dt ( -- f32 ) }
+component Roll f32
+
+# xorshift32 (Marsaglia): x ^= x<<13; x ^= x>>17; x ^= x<<5
+: xorshift32 ( x:u32 -- u32 )
+  x  x 13 shl xor :> a
+  a  a 17 shr xor :> b
+  b  b 5 shl xor ;
+
+# state lives in a wasm global, initialised from the layer argument at instantiation
+handler seeded for Rng ( seed:u32 )
+  state s u32 seed
+  : unit ( -- f32 )  s xorshift32 dup set-s  u32>unit ;
+;
+handler fixed for Time ( step:f32 )
+  : dt ( -- f32 )  step ;
+;
+
+layer Headless  Time 1/60 fixed  Rng 42u seeded ;
+layer Other     Rng 7u seeded ;
+
+: two ( -- f32 f32 ) +Rng  Rng.unit Rng.unit ;
+system roll-die ( -- Roll ) +Rng  Rng.unit Roll ;
+
+# provide resolves Rng at compile time: no +Rng on this word
+: pair ( -- f32 f32 )  [ two ] Headless provide ;
+: step ( -- f32 )      [ Time.dt ] Headless provide ;
+
+: tick ( World -- World ) +Rng  [ roll-die ] each ;
+export tick with Headless           # tick(n): Rng.unit is a direct call to seeded.unit@Headless
+
+test same-twice    { }  [ pair pair :> d :> c  :> b :> a  a c f=  b d f= and ]  =>  { true } ;
+test differs       { }  [ pair f= ]  =>  { false } ;
+test other-seed    { }  [ [ Rng.unit ] Other provide  [ Rng.unit ] Headless provide  f= ]  =>  { false } ;
+test fixed-clock   { }  [ step ]  =>  { 1/60 } ;
+test first-unit    { }  [ [ Rng.unit ] Headless provide ]  =>  { 0.002643883228302002 } ;   # (xorshift32(42) >> 8) / 2^24

@@ -1,0 +1,348 @@
+{
+ "name": "drinking at 4 hp next to the ogre: capped at 6, then the ogre's hit",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drink": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drink": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drink": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "before-drink",
+   "at": 44,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "drink-capped-then-hit",
+   "at": 45,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "one-hit-only",
+   "at": 45,
+   "event": "Hit",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "potion-gone",
+   "at": 45,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "second-drink",
+   "at": 46,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "no-potion-left",
+   "at": 46,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "empty-drink-no-turn",
+   "at": 47,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 46
+  },
+  {
+   "label": "empty-drink-no-hit",
+   "at": 47,
+   "event": "Hit",
+   "op": "==",
+   "value": 0
+  }
+ ]
+}

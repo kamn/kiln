@@ -1,0 +1,33 @@
+{
+  "name": "plant plot 1, water it twice, it ripens on tick 190; harvest scores 10, a second crop scores 20 in all",
+  "script": [
+    { "ticks": 1, "input": { "aim": [360, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [360, 50], "water": true } },
+    { "ticks": 128 },
+    { "ticks": 1, "input": { "aim": [360, 50], "water": true } },
+    { "ticks": 80 },
+    { "ticks": 1, "input": { "aim": [360, 50], "harvest": true } },
+    { "ticks": 1, "input": { "aim": [360, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [360, 50], "water": true } },
+    { "ticks": 119 },
+    { "ticks": 1, "input": { "aim": [360, 50], "water": true } },
+    { "ticks": 65 },
+    { "ticks": 1, "input": { "aim": [360, 50], "harvest": true } },
+    { "ticks": 5 }
+  ],
+  "expect": [
+    { "label": "plant-plants", "at": 1, "column": "Plot.planted", "entities": 1, "op": "==", "value": 1 },
+    { "label": "plant-only-aimed-left", "at": 1, "column": "Plot.planted", "entities": 0, "op": "==", "value": 0 },
+    { "label": "plant-only-aimed-right", "at": 1, "column": "Plot.planted", "entities": [2, 4], "op": "==", "value": 0 },
+    { "label": "not-ripe-at-189", "at": 189, "column": "Plot.ripe", "entities": 1, "op": "==", "value": 0 },
+    { "label": "ripe-at-190", "at": 190, "column": "Plot.ripe", "entities": 1, "op": "==", "value": 1 },
+    { "label": "ripe-stays", "at": 211, "column": "Plot.ripe", "entities": 1, "op": "==", "value": 1 },
+    { "label": "harvest-scores", "at": 212, "column": "Plot.score", "entities": 1, "op": "==", "value": 10 },
+    { "label": "harvest-empties", "at": 212, "column": "Plot.planted", "entities": 1, "op": "==", "value": 0 },
+    { "label": "harvest-clears-ripe", "at": 212, "column": "Plot.ripe", "entities": 1, "op": "==", "value": 0 },
+    { "label": "score-is-per-plot", "at": 212, "column": "Plot.score", "entities": 0, "op": "==", "value": 0 },
+    { "label": "second-crop-not-ripe-at-392", "at": 392, "column": "Plot.ripe", "entities": 1, "op": "==", "value": 0 },
+    { "label": "second-crop-ripe-at-393", "at": 393, "column": "Plot.ripe", "entities": 1, "op": "==", "value": 1 },
+    { "label": "scores-add-up", "at": 400, "column": "Plot.score", "entities": 1, "op": "==", "value": 20 }
+  ]
+}

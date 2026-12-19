@@ -1,0 +1,184 @@
+{
+ "name": "placing: path cells, off-grid, x just below 0, no pointer, a free cell, an occupied cell, the last cell, money",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     100,
+     60
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     480,
+     100
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     -0.5,
+     100
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     100,
+     100
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     119.5,
+     80
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     479.5,
+     319.5
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     200,
+     0
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     300,
+     300
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 5
+  }
+ ],
+ "expect": [
+  {
+   "label": "path-cell-refused",
+   "at": 1,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "right-of-grid-refused",
+   "at": 2,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 60
+  },
+  {
+   "label": "negative-x-refused",
+   "at": 3,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "no-pointer-refused",
+   "at": 4,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "free-cell-builds",
+   "at": 5,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "build-costs-20",
+   "at": 5,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 40
+  },
+  {
+   "label": "occupied-refused",
+   "at": 6,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "last-cell-builds",
+   "at": 7,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "exact-money-builds",
+   "at": 8,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "money-spent",
+   "at": 8,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "broke-refused",
+   "at": 9,
+   "column": "Base.towers",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  }
+ ]
+}

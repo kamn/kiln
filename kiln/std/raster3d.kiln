@@ -1,0 +1,32 @@
+# Software 3D rasterizer, independent of the game's simulation and saves.
+# The host uploads the layout and meshes once, then the raw list per
+# frame. All projection, lighting, occlusion and drawing happen here.
+const MAX-ENTITIES 1
+use "spatial/commands.kiln"
+use "spatial/shadows.kiln"
+
+device Frame3 { width ( -- i32 ) height ( -- i32 ) tagged ( -- i32 ) words ( -- i32 ) alpha ( -- f32 ) }
+layer Raster3 Store3 32 buffers Frame3 arg ;
+
+: read-scene ( -- SceneSettings ) +Store3 +Frame3
+  Frame3.width Frame3.height settings3
+  0 [ dup Frame3.words i< ] [
+    Frame3.tagged Frame3.alpha command3 :> next
+    configure3 next
+  ] while max 1048576 drop ;
+: draw-scene ( p:Pass3 -- ) +Store3 +Frame3
+  0 [ dup Frame3.words i< ] [
+    Frame3.tagged Frame3.alpha command3 :> next :> d
+    d.op SOLID3 i>= [ p d emit3 ] when next
+  ] while max 1048576 drop ;
+: render ( World -- World ) +Store3 +Frame3
+  read-scene :> s
+  s.view.width s.view.height s.top s.bottom background3
+  s.focus s.sun s.radius 0.01 fmax sunlight :> light
+  s.radius 0.0 f> [
+    SHADOW Store3.clear
+    light s.sun s.ambient Pass3 draw-scene
+  ] when
+  s.view s.sun s.ambient Pass3 draw-scene
+  s.radius 0.0 f> [ s.view light resolve-shadows ] when ;
+export render

@@ -1,0 +1,32 @@
+{
+  "name": "edge cases: off-field and boundary aim, harvesting an unripe crop, planting twice, watering twice",
+  "script": [
+    { "ticks": 1, "input": { "aim": [120, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [360, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [600, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [120, 50], "water": true } },
+    { "ticks": 1, "input": { "aim": [360, 50], "water": true } },
+    { "ticks": 1, "input": { "aim": [360, 50], "water": true } },
+    { "ticks": 1, "input": { "aim": [600, 50], "water": true } },
+    { "ticks": 12 },
+    { "ticks": 1, "input": { "aim": [600, 50], "harvest": true } },
+    { "ticks": 1, "input": { "aim": [960, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [720, 0], "plant": true } },
+    { "ticks": 37 },
+    { "ticks": 1, "input": { "aim": [120, 50], "plant": true } },
+    { "ticks": 39 },
+    { "ticks": 1, "input": { "aim": [120, 50], "water": true } },
+    { "ticks": 160 }
+  ],
+  "expect": [
+    { "label": "unripe-harvest-uproots", "at": 20, "column": "Plot.planted", "entities": 2, "op": "==", "value": 0 },
+    { "label": "unripe-harvest-scores-nothing", "at": 20, "column": "Plot.score", "entities": 2, "op": "==", "value": 0 },
+    { "label": "off-field-aim-ignored", "at": 21, "column": "Plot.planted", "entities": 3, "op": "==", "value": 0 },
+    { "label": "edge-belongs-to-right-plot", "at": 22, "column": "Plot.planted", "entities": 3, "op": "==", "value": 1 },
+    { "label": "edge-not-left-plot", "at": 22, "column": "Plot.planted", "entities": 2, "op": "==", "value": 0 },
+    { "label": "replant-keeps-growth-not-yet", "at": 182, "column": "Plot.ripe", "entities": 0, "op": "==", "value": 0 },
+    { "label": "replant-keeps-growth-ripe", "at": 183, "column": "Plot.ripe", "entities": 0, "op": "==", "value": 1 },
+    { "label": "water-sets-not-adds", "at": 260, "column": "Plot.ripe", "entities": 1, "op": "==", "value": 0 },
+    { "label": "dry-crop-waits", "at": 260, "column": "Plot.planted", "entities": 1, "op": "==", "value": 1 }
+  ]
+}

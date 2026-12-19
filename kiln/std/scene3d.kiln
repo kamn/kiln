@@ -1,0 +1,30 @@
+# The portable opaque 3D pass. Y is up, sizes are half extents, rotation
+# is angle (radians) about a world axis, colours are 0xRRGGBBAA.
+#   layer Host Camera draw-list Scene3D draw-list ;
+device Camera { look ( eye:v3 target:v3 fov:f32 -- ) }
+device Scene3D {
+  sky ( top:u32 horizon:u32 -- )
+  light ( direction:v3 ambient:f32 -- )
+  shadows ( center:v3 radius:f32 -- )
+  solid ( kind:i32 at:v3 half:v3 angle:f32 axis:v3 color:u32 -- )
+  triangle ( a:v3 b:v3 c:v3 color:u32 -- )
+  model ( asset:Asset at:v3 scale:v3 angle:f32 axis:v3 color:u32 -- )
+}
+layer Shapes3 Camera draw-list Scene3D draw-list ;
+
+const BOX3 0
+const SPHERE3 1
+const CAPSULE3 2
+const CYLINDER3 3
+const CONE3 4
+: up3 ( -- v3 )  0.0 1.0 0.0 v3 ;
+: box3 ( at:v3 half:v3 color:u32 -- ) +Scene3D
+  BOX3 at half 0.0 up3 color Scene3D.solid ;
+: sphere3 ( at:v3 radius:f32 color:u32 -- ) +Scene3D
+  SPHERE3 at radius radius radius v3 0.0 up3 color Scene3D.solid ;
+: capsule3 ( at:v3 half-height:f32 radius:f32 color:u32 -- ) +Scene3D
+  CAPSULE3 at radius half-height radius v3 0.0 up3 color Scene3D.solid ;
+: cylinder3 ( at:v3 half-height:f32 radius:f32 color:u32 -- ) +Scene3D
+  CYLINDER3 at radius half-height radius v3 0.0 up3 color Scene3D.solid ;
+: cone3 ( at:v3 half-height:f32 radius:f32 color:u32 -- ) +Scene3D
+  CONE3 at radius half-height radius v3 0.0 up3 color Scene3D.solid ;

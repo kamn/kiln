@@ -1,0 +1,92 @@
+{
+ "name": "one tower after the first corner: a kill one tick before the end, leaks at exact distances, lost when lives reach exactly 0",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     260,
+     140
+    ],
+    "place": true
+   }
+  },
+  {
+   "ticks": 620
+  }
+ ],
+ "expect": [
+  {
+   "label": "kill-before-the-end",
+   "at": 439,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "lives-at-539",
+   "at": 539,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "speed-3-leak-at-540",
+   "at": 540,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "alive-at-540",
+   "at": 540,
+   "column": "Base.alive",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "leak-at-555",
+   "at": 555,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "playing-at-569",
+   "at": 569,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "lost-at-zero-lives",
+   "at": 570,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "lives-zero",
+   "at": 570,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "frozen-after-loss",
+   "at": 620,
+   "column": "Base.lives",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  }
+ ]
+}

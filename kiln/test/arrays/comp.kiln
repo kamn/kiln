@@ -1,0 +1,44 @@
+# Array fixture (test/arrays.test.ts, scripts/state-hashes.ts): arrays in components (columns Inv.len, Inv.0, ...),
+# which systems get as values; runtime indexes, loops and writes on them. Random ops from the pointer.
+const MAX-ENTITIES 8
+record Item { id:i32 q:f32 }
+component Inv i32[12]
+component Hand { items:Item[3] picks:i32[10] }
+component Score { n:i32 }
+device Cmd { spawn-one ( Inv Hand Score -- ) }
+input Pad { p:point }
+layer Host  Cmd world ;
+
+: op ( -- i32 ) +Pad  Pad.p .x f>i 12 imod ;
+: val ( -- i32 ) +Pad  Pad.p .y f>i ;
+: stock ( inv:Inv v:i32 -- Inv )  [ inv v push ] Full [ inv 0 swap-remove ] catch ;
+: nth ( inv:Inv k:i32 -- i32 )  inv len 0 i>  [ inv k inv len imod at ]  [ -1 ]  if ;
+
+system act ( e:Entity inv:Inv h:Hand s:Score -- Inv Hand Score ) +Pad
+  op :> o  val e i+ :> v  inv len :> n
+  o 0 i=  o 1 i=  or  [ inv v stock ]  [ inv ]  if
+  o 2 i=  n 0 i>  and  [ v n imod  v set ]  when
+  o 3 i=  n 0 i>  and  [ v n imod swap-remove ]  when
+  o 4 i=  [ [ pop drop ] Empty [ ] catch ]  when
+  h
+  o 5 i=  [ [ h.items v v i>f 0.5 f* Item push ] Full [ h.items 1 swap-remove ] catch >>items ]  when
+  o 6 i=  [ [ h.picks v push ] Full [ h.picks clear ] catch >>picks ]  when
+  o 7 i=  h.picks len 0 i>  and  [ h.picks v h.picks len imod  v 2 i* set >>picks ]  when
+  s
+  o 8 i=  [ inv v nth  inv sum i+  inv [ 4 imod 0 i= ] count i+ >>n ]  when
+  o 9 i=  [ 0 h.picks [ :> x :> i  x i i* i+ ] each-in  h.picks v 5 imod index-of i+  h.items [ .id 2 imod 0 i= ] find i+ >>n ]  when
+  o 10 i=  h.items len 0 i>  and  [ h.items v h.items len imod at .id >>n ]  when
+  o 11 i=  [ inv :> i2  i2 v nth  i2 v 3 i+ nth i- >>n ]  when ;
+
+: reset ( World -- World ) +Cmd
+  drop empty-world
+  i32[12] Inv  Item[3] i32[10] Hand  0 Score  Cmd.spawn-one
+  [ 1 2 3 ] i32[12] Inv  [ 4 0.5 Item ] Item[3] [ 9 8 ] i32[10] Hand  0 Score  Cmd.spawn-one
+  [ 5 6 7 8 9 10 11 12 13 14 15 ] i32[12] Inv  Item[3] i32[10] Hand  0 Score  Cmd.spawn-one ;
+: tick ( World -- World ) +Pad  [ act ] each ;
+export reset tick
+
+test stock-it    { i32[12] Inv 4 stock 9 stock 1 }  [ nth ]  =>  { 9 } ;
+test stock-full  { [ 1 2 3 4 5 6 7 8 9 10 11 12 ] i32[12] Inv 99 }  [ stock len ]  =>  { 11 } ;
+test nth-wrap    { [ 1 2 3 ] i32[12] Inv 7 }  [ nth ]  =>  { 2 } ;
+test nth-empty   { i32[12] Inv 7 }  [ nth ]  =>  { -1 } ;

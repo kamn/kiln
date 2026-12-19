@@ -1,0 +1,50 @@
+# map.kiln: the fixed 16 x 12 floor as data: tiles by cell number, and what starts on each entity slot.
+use std.grid
+use "bag.kiln"
+
+const W 16
+const H 12
+const DOOR 139                                   # (11, 8)
+const TILE-FLOOR 0
+const TILE-WALL 1
+const TILE-DOOR 2
+const TILE-EXIT 3
+
+# cell i = y * 16 + x
+data tiles i32[] {
+  1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+  1 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1
+  1 0 1 1 0 1 0 1 1 0 1 1 1 0 0 1
+  1 0 1 0 0 1 0 0 1 0 0 0 1 0 0 1
+  1 0 1 0 1 1 1 0 1 0 1 0 1 1 0 1
+  1 0 0 0 0 0 1 0 0 0 1 0 0 0 0 1
+  1 1 1 0 1 0 1 1 1 1 1 0 1 1 1 1
+  1 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1
+  1 0 1 1 1 1 1 0 1 1 1 2 1 1 1 1
+  1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 1
+  1 0 0 0 0 0 0 0 1 0 0 0 0 3 0 1
+  1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+}
+
+# slot 0 the hero, 1..3 the enemies in map order, 4..8 the items in map order
+record Spawn { x:i32 y:i32 hp:i32 dmg:i32 item:Item }
+data spawns Spawn[] {
+  1 1 6 0 Potion
+  10 1 2 1 Potion   8 7 2 1 Potion   10 10 4 2 Potion
+  4 5 0 0 Potion   7 5 0 0 Key   11 7 0 0 Potion   3 9 0 0 Sword   2 10 0 0 Potion
+}
+const FIRST-FOE 1
+const FIRST-ITEM 4
+const SLOTS 9
+
+: tile ( i:i32 -- i32 )  tiles i at ;
+: foe-slot? ( e:i32 -- bool )  e FIRST-FOE i>=  e FIRST-ITEM i<  and ;
+: item-slot? ( e:i32 -- bool )  e FIRST-ITEM i>=  e SLOTS i<  and ;
+: spawn-cell ( e:i32 -- i32 )  spawns e at :> s  s.x s.y W grid-index ;
+# the walls std.grid sees: every # and the locked door
+: build-walls ( -- ) +PathGrid
+  tiles [ :> t :> i  i  t TILE-WALL i=  t TILE-DOOR i=  or  grid-set-wall ] each-in ;
+
+test door-cell  { }  [ DOOR tile  13 10 W grid-index tile  1 1 W grid-index tile ]  =>  { 2 3 0 } ;
+test slots      { }  [ 3 foe-slot?  4 foe-slot?  8 item-slot?  9 item-slot?  3 spawn-cell ]  =>  { true false true false 170 } ;
+test walls      { }  [ build-walls  0 grid-wall?  17 grid-wall?  DOOR grid-wall?  1 1 W grid-index 13 10 W grid-index W H grid-path ]  =>  { true false true false } ;

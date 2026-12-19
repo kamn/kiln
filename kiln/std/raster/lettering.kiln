@@ -1,0 +1,100 @@
+use std.math
+
+# Positions already include alignment, spacing and numeric padding.
+device Ink { rect ( i32 i32 i32 i32 -- ) }
+extern handler plot for Ink
+device Letter {
+  code ( -- i32 ) x ( -- f32 ) y ( -- f32 ) scale ( -- f32 ) bold ( -- i32 )
+}
+layer Lettering Ink plot Letter arg ;
+
+# Original five-bit rows in ASCII order from space through Z.
+# An extra glyph at 91 is a slashed zero for large print.
+data glyphs i32[] {
+  0 0 0 0 0 0 0
+  4 4 4 4 4 0 4  # !
+  0 0 0 0 0 0 0
+  10 10 31 10 31 10 10  # #
+  0 0 0 0 0 0 0
+  25 25 2 4 8 19 19  # %
+  0 0 0 0 0 0 0
+  4 4 0 0 0 0 0  # '
+  0 0 0 0 0 0 0
+  0 0 0 0 0 0 0
+  0 0 0 0 0 0 0
+  0 4 4 31 4 4 0  # +
+  0 0 0 0 0 4 8  # ,
+  0 0 0 14 0 0 0  # -
+  0 0 0 0 0 0 4  # .
+  1 1 2 4 8 16 16  # /
+  14 17 17 17 17 17 14  # 0
+  4 12 4 4 4 4 14  # 1
+  30 1 1 14 16 16 31  # 2
+  30 1 1 14 1 1 30  # 3
+  2 6 10 18 31 2 2  # 4
+  31 16 16 30 1 1 30  # 5
+  14 16 16 30 17 17 14  # 6
+  31 1 2 4 8 8 8  # 7
+  14 17 17 14 17 17 14  # 8
+  14 17 17 15 1 1 14  # 9
+  0 0 4 0 4 0 0  # :
+  0 0 0 0 0 0 0
+  2 4 8 16 8 4 2  # <
+  0 0 31 0 31 0 0  # =
+  8 4 2 1 2 4 8  # >
+  14 17 1 2 4 0 4  # ?
+  0 0 0 0 0 0 0
+  14 17 17 31 17 17 17  # A
+  30 17 17 30 17 17 30  # B
+  15 16 16 16 16 16 15  # C
+  30 17 17 17 17 17 30  # D
+  31 16 16 30 16 16 31  # E
+  31 16 16 30 16 16 16  # F
+  15 16 16 23 17 17 15  # G
+  17 17 17 31 17 17 17  # H
+  31 4 4 4 4 4 31  # I
+  7 2 2 2 2 18 12  # J
+  17 18 20 24 20 18 17  # K
+  16 16 16 16 16 16 31  # L
+  17 27 21 21 17 17 17  # M
+  17 25 25 21 19 19 17  # N
+  14 17 17 17 17 17 14  # O
+  30 17 17 30 16 16 16  # P
+  14 17 17 17 21 18 13  # Q
+  30 17 17 30 20 18 17  # R
+  15 16 16 14 1 1 30  # S
+  31 4 4 4 4 4 4  # T
+  17 17 17 17 17 17 14  # U
+  17 17 17 17 17 10 4  # V
+  17 17 17 21 21 21 10  # W
+  17 17 10 4 10 17 17  # X
+  17 17 10 4 4 4 4  # Y
+  31 1 2 4 8 16 31  # Z
+  14 17 19 21 25 17 14  # large 0
+}
+
+: b-glyph ( c:i32 scale:f32 -- i32 )
+  c 48 i= scale 1.75 f>= and [ 91 ] [
+    c 32 i>= c 90 i<= and [ c ] [ 32 ] if
+  ] if 32 i- 7 i* ;
+: b-letter ( base:i32 x:f32 y:f32 scale:f32 bold:i32 -- ) +Ink
+  7 [ :> row
+    glyphs base row i+ at :> bits
+    y row i>f scale f* f+ round>i :> sy
+    y row 1 i+ i>f scale f* f+ round>i sy i- :> h
+    5 [ :> col
+      bits 0 16u col shr i+ i/ 2 imod 1 i= [
+        x col i>f scale f* f+ round>i :> sx
+        sx sy x col 1 i+ i>f scale f* f+ round>i sx i- bold i+ h Ink.rect
+      ] when
+    ] times
+  ] times ;
+
+: glyph ( World -- World ) +Ink +Letter
+  Letter.code Letter.scale b-glyph :> base
+  base 0 i> [ base Letter.x Letter.y Letter.scale Letter.bold b-letter ] when ;
+
+test slashed-zero { } [
+  glyphs 48 1.5 b-glyph 3 i+ at glyphs 48 1.75 b-glyph 3 i+ at
+] => { 17 21 } ;
+test missing-letter { } [ 123 2.0 b-glyph ] => { 0 } ;

@@ -1,0 +1,213 @@
+{
+ "name": "not enough money: the receipt says how much more (at the current price), nothing is bought",
+ "script": [
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "need-bow",
+   "at": 13,
+   "ui": "texts",
+   "value": [
+    "Gold: 5.00",
+    "Bag: Sword, Sword",
+    "Need 7.50 more",
+    "Arrows 0.45 x20",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Bow 12.50 x1",
+    "Lantern 6.00 x0",
+    "Sword 12.50 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "need-nothing-bought",
+   "at": 13,
+   "column": "Shop.bought",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "need-money",
+   "at": 13,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 500
+  },
+  {
+   "label": "focus-shield",
+   "at": 15,
+   "ui": "focused",
+   "value": "Shield 9.00 x1"
+  },
+  {
+   "label": "need-shield",
+   "at": 18,
+   "ui": "texts",
+   "value": [
+    "Gold: 5.00",
+    "Bag: Sword, Sword",
+    "Need 4.00 more",
+    "Arrows 0.45 x20",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Bow 12.50 x1",
+    "Lantern 6.00 x0",
+    "Sword 12.50 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "arrows-bought",
+   "at": 22,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 455
+  },
+  {
+   "label": "need-discounted",
+   "at": 26,
+   "ui": "texts",
+   "value": [
+    "Gold: 4.55",
+    "Bag: Sword, Sword, Arrows",
+    "Need 3.55 more",
+    "Arrows 0.41 x19",
+    "Potion 1.40 x5",
+    "Shield 8.10 x1",
+    "Bow 11.25 x1",
+    "Lantern 5.40 x0",
+    "Sword 11.25 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "need-26-money",
+   "at": 26,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 455
+  }
+ ]
+}

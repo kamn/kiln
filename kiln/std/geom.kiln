@@ -1,0 +1,84 @@
+# std.geom: 2D vector extras, intersection tests and point-in-polygon, written in Kiln on std.math.
+#   use std.geom      (brings std.math too)
+# Inputs take any v2 or v2 component (Pos); results are plain v2. Boxes are (min, max) corners; a polygon is
+# any v2 array or data table (v2[*]: any capacity, skill/quotations-generics.md), its vertices in order, either winding.
+# Touching counts as hitting everywhere: a circle or box that only grazes the other one overlaps it.
+use std.math
+
+: v2.len-sq ( v:v2 -- f32 )  v v v2.dot ;
+: v2.dist-sq ( a:v2 b:v2 -- f32 )  a.x b.x f-  a.y b.y f-  v2 v2.len-sq ;
+# v mirrored off a surface with unit normal n: v - 2 (v . n) n
+: v2.reflect ( v:v2 n:v2 -- v2 )  v n v2.dot 2.0 f* :> k   v.x n.x k f* f-  v.y n.y k f* f-  v2 ;
+# the part of v along onto; (0, 0) when onto is (0, 0)
+: v2.project ( v:v2 onto:v2 -- v2 )
+  onto v2.len-sq :> d   d 0.0 f>  [ v onto v2.dot d f/ :> k  onto.x k f*  onto.y k f*  v2 ]  [ 0.0 0.0 v2 ]  if ;
+# signed turn from a to b in (-PI, PI]: positive is counter-clockwise (y up) / clockwise on screen (y down)
+: v2.angle-between ( a:v2 b:v2 -- f32 )  a b v2.cross  a b v2.dot  fatan2 ;
+
+# ---- segments and circles ----
+# the point of segment a-b nearest to p
+: segment-closest ( p:v2 a:v2 b:v2 -- v2 )
+  b.x a.x f-  b.y a.y f-  v2 :> ab   ab v2.len-sq :> d
+  d 0.0 f>  [ p.x a.x f-  p.y a.y f-  v2 ab v2.dot d f/ clamp01 ]  [ 0.0 ]  if :> t
+  a.x ab.x t f* f+  a.y ab.y t f* f+  v2 ;
+: segment-circle? ( a:v2 b:v2 c:v2 r:f32 -- bool )  c a b segment-closest c v2.dist-sq  r r f*  f<= ;
+: circle-circle? ( c1:v2 r1:f32 c2:v2 r2:f32 -- bool )  c1 c2 v2.dist-sq  r1 r2 f+ dup f*  f<= ;
+# where segment a-b first crosses segment c-d, as t along a-b in [0, 1]; -1.0 for none (parallel lines never hit)
+: segments-hit ( a:v2 b:v2 c:v2 d:v2 -- f32 )
+  b.x a.x f-  b.y a.y f-  v2 :> r   d.x c.x f-  d.y c.y f-  v2 :> s   c.x a.x f-  c.y a.y f-  v2 :> ca
+  r s v2.cross :> den
+  den 0.0 f=  [ -1.0 ]  [
+    ca s v2.cross den f/ :> t   ca r v2.cross den f/ :> u
+    t 0.0 f>=  t 1.0 f<=  and  u 0.0 f>=  and  u 1.0 f<=  and  [ t ] [ -1.0 ] if
+  ]  if ;
+
+# ---- boxes ----
+: aabb-overlap? ( amin:v2 amax:v2 bmin:v2 bmax:v2 -- bool )
+  amin.x bmax.x f<=  amax.x bmin.x f>=  and  amin.y bmax.y f<=  and  amax.y bmin.y f>=  and ;
+: aabb-contains? ( min:v2 max:v2 p:v2 -- bool )                         # inside or on the edge
+  p.x min.x f>=  p.x max.x f<=  and  p.y min.y f>=  and  p.y max.y f<=  and ;
+# segment a-b against a box: the slab test, both axes clipped to t in [0, 1]
+private : geom-slab ( a:f32 d:f32 lo:f32 hi:f32 t0:f32 t1:f32 -- f32 f32 )
+  d 0.0 f=  [ a lo f>=  a hi f<=  and  [ t0 t1 ] [ 1.0 0.0 ] if ]  [
+    lo a f- d f/ :> u   hi a f- d f/ :> v   t0 u v fmin fmax  t1 u v fmax fmin ]  if ;
+: segment-aabb? ( a:v2 b:v2 min:v2 max:v2 -- bool )
+  a.x b.x a.x f- min.x max.x 0.0 1.0 geom-slab :> t1 :> t0
+  a.y b.y a.y f- min.y max.y t0 t1 geom-slab :> u1 :> u0   u0 u1 f<= ;
+
+# ---- polygons: even-odd rule; a point exactly on an edge may land either side ----
+: point-in-polygon? ( p:v2 poly:v2[*] -- bool )
+  poly len :> n  false  poly [ :> a :> i  poly  i 0 i=  [ n 1 i- ] [ i 1 i- ] if  at :> b
+    a.y p.y f>  :> ha  b.y p.y f>  :> hb   ha [ hb not ] [ hb ] if
+    p.x  b.x a.x f-  p.y a.y f- f*  b.y a.y f- f/  a.x f+  f<  and  [ not ] when ] each-in ;
+
+# ---- tests: bun run src/cli.ts test std/geom.kiln ----
+test reflect-floor   { 3.0 -4.0 v2  0.0 1.0 v2 }  [ v2.reflect ]  =>  { 3.0 4.0 v2 } ;
+test reflect-wall    { 2.0 1.0 v2  -1.0 0.0 v2 }  [ v2.reflect ]  =>  { -2.0 1.0 v2 } ;
+test project-it      { 3.0 4.0 v2  2.0 0.0 v2 }  [ v2.project ]  =>  { 3.0 0.0 v2 } ;
+test project-zero    { 3.0 4.0 v2  0.0 0.0 v2 }  [ v2.project ]  =>  { 0.0 0.0 v2 } ;
+test angle-quarter   { 1.0 0.0 v2  0.0 1.0 v2 }  [ v2.angle-between ]  =>  { 1.5707964 } ;
+test angle-back      { 0.0 1.0 v2  1.0 0.0 v2 }  [ v2.angle-between ]  =>  { -1.5707964 } ;
+test dist-sq-it      { 1.0 1.0 v2  4.0 5.0 v2 }  [ v2.dist-sq ]  =>  { 25.0 } ;
+test closest-mid     { 1.0 5.0 v2  0.0 0.0 v2  4.0 0.0 v2 }  [ segment-closest ]  =>  { 1.0 0.0 v2 } ;
+test closest-end     { 9.0 5.0 v2  0.0 0.0 v2  4.0 0.0 v2 }  [ segment-closest ]  =>  { 4.0 0.0 v2 } ;
+test closest-point   { 9.0 5.0 v2  2.0 2.0 v2  2.0 2.0 v2 }  [ segment-closest ]  =>  { 2.0 2.0 v2 } ;
+test seg-circle-hit  { 0.0 0.0 v2  10.0 0.0 v2  5.0 2.0 v2  2.0 }  [ segment-circle? ]  =>  { true } ;
+test seg-circle-miss { 0.0 0.0 v2  10.0 0.0 v2  5.0 2.5 v2  2.0 }  [ segment-circle? ]  =>  { false } ;
+test circles-touch   { 0.0 0.0 v2  1.0  3.0 0.0 v2  2.0 }  [ circle-circle? ]  =>  { true } ;
+test circles-apart   { 0.0 0.0 v2  1.0  3.5 0.0 v2  2.0 }  [ circle-circle? ]  =>  { false } ;
+test segs-cross      { 0.0 0.0 v2  4.0 0.0 v2  1.0 -1.0 v2  1.0 1.0 v2 }  [ segments-hit ]  =>  { 0.25 } ;
+test segs-miss       { 0.0 0.0 v2  4.0 0.0 v2  5.0 -1.0 v2  5.0 1.0 v2 }  [ segments-hit ]  =>  { -1.0 } ;
+test segs-parallel   { 0.0 0.0 v2  4.0 0.0 v2  0.0 1.0 v2  4.0 1.0 v2 }  [ segments-hit ]  =>  { -1.0 } ;
+test aabb-yes        { 0.0 0.0 v2  2.0 2.0 v2  1.0 1.0 v2  3.0 3.0 v2 }  [ aabb-overlap? ]  =>  { true } ;
+test aabb-edge       { 0.0 0.0 v2  2.0 2.0 v2  2.0 0.0 v2  3.0 1.0 v2 }  [ aabb-overlap? ]  =>  { true } ;
+test aabb-no         { 0.0 0.0 v2  2.0 2.0 v2  2.5 0.0 v2  3.0 1.0 v2 }  [ aabb-overlap? ]  =>  { false } ;
+test contains-it     { 0.0 0.0 v2  2.0 2.0 v2  2.0 1.0 v2 }  [ aabb-contains? ]  =>  { true } ;
+test seg-box-through { -1.0 1.0 v2  5.0 1.0 v2  0.0 0.0 v2  2.0 2.0 v2 }  [ segment-aabb? ]  =>  { true } ;
+test seg-box-short   { -3.0 1.0 v2  -1.0 1.0 v2  0.0 0.0 v2  2.0 2.0 v2 }  [ segment-aabb? ]  =>  { false } ;
+test seg-box-flat    { -1.0 3.0 v2  5.0 3.0 v2  0.0 0.0 v2  2.0 2.0 v2 }  [ segment-aabb? ]  =>  { false } ;
+test seg-box-diag    { -1.0 -1.0 v2  3.0 3.0 v2  0.0 0.0 v2  2.0 2.0 v2 }  [ segment-aabb? ]  =>  { true } ;
+test seg-box-inside  { 0.5 0.5 v2  1.0 1.0 v2  0.0 0.0 v2  2.0 2.0 v2 }  [ segment-aabb? ]  =>  { true } ;
+test poly-in         { 1.0 1.0 v2  [ 0.0 0.0 v2  4.0 0.0 v2  4.0 4.0 v2  0.0 4.0 v2 ] v2[8] }  [ point-in-polygon? ]  =>  { true } ;
+test poly-out        { 5.0 1.0 v2  [ 0.0 0.0 v2  4.0 0.0 v2  4.0 4.0 v2  0.0 4.0 v2 ] v2[8] }  [ point-in-polygon? ]  =>  { false } ;
+test poly-notch      { 2.0 3.0 v2  [ 0.0 0.0 v2  4.0 0.0 v2  4.0 4.0 v2  2.0 2.0 v2  0.0 4.0 v2 ] v2[8] }  [ point-in-polygon? ]  =>  { false } ;
+test poly-tri        { 1.0 0.5 v2  [ 0.0 0.0 v2  3.0 0.0 v2  0.0 3.0 v2 ] v2[3] }  [ point-in-polygon? ]  =>  { true } ;

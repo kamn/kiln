@@ -1,0 +1,65 @@
+# chase.kiln: an agent walks an 8 x 8 maze from corner to corner along A* paths (std.grid), gliding
+# between cells with an eased tween (std.tween, std.math). Headless: the host calls reset(n) once,
+# then tick(n, dt) and draw(n) every frame. std.grid keeps the walls and its search state in the
+# PathGrid resource (up to 256 cells), not in entities; the agent is entity 0, so any n >= 1 works.
+#
+#   y\x 0 1 2 3 4 5 6 7         walls: x = 3 for y 0..4, x = 5 for y 2..7
+#   0   A . . # . . . .         the agent (on entity 0) starts at cell 0 and visits
+#   1   . . . # . . . .         63, 7, 56, 0, 63, ... (corner, by leg)
+#   2   . . . # . # . .
+#   3   . . . # . # . .
+#   4   . . . # . # . .
+#   5   . . . . . # . .
+#   6   . . . . . # . .
+#   7   . . . . . # . .
+use std.grid
+use std.tween
+use std.math
+
+const W 8
+const H 8
+const STEP-TIME 0.25                                  # seconds per cell
+
+component Agent { cell:i32 to:i32 leg:i32 t:f32 }     # on entity 0: from cell, to cell, corner number, seconds into the step
+
+device Time   { dt ( -- f32 ) }
+device Screen { dot ( v2 f32 -- ) }                    # centre, radius
+layer Host  Time arg  Screen draw-list ;
+
+: corner ( leg:i32 -- i32 )  leg 4 imod :> k   k 0 i= [ 63 ] [ k 1 i= [ 7 ] [ k 2 i= [ 56 ] [ 0 ] if ] if ] if ;
+: cell-pos ( i:i32 -- v2 )  i W grid-x i>f  i W grid-y i>f  v2 ;
+# where the agent is drawn: from -> to, eased
+: glide ( a:Agent -- v2 )  a.cell cell-pos  a.to cell-pos  a.t STEP-TIME f/ clamp01 ease-cubic-in-out  v2.lerp ;
+
+: wall-col ( x:i32 y0:i32 y1:i32 -- ) +PathGrid
+  y0 y1 i<=  [ x y0 W grid-index true grid-set-wall   x y0 1 i+ y1 wall-col ]  when ;
+# at a cell: count the leg when it is the corner, then plan the next step toward the current corner
+: arrive ( a:Agent -- Agent ) +PathGrid
+  a.to :> here   here a.leg corner i=  [ a.leg 1 i+ ] [ a.leg ] if :> leg
+  leg corner :> goal   here goal W H grid-path drop
+  here  here goal grid-next  leg 0.0 Agent ;
+system step-agent ( e:Entity a:Agent -- Agent ) +PathGrid +Time
+  a  e 0 i=  [ a.t Time.dt f+ >>t   dup .t STEP-TIME f>=  [ arrive ] when ]  when ;
+system start-agent ( -- Agent )  0 0 0 STEP-TIME Agent ;   # "arrived" at cell 0: the first tick plans
+
+system draw-agent ( e:Entity a:Agent -- ) +Screen  e 0 i=  [ a glide 0.4 Screen.dot ]  when ;
+# the walls, cell by cell
+: draw-walls ( i:i32 -- ) +PathGrid +Screen
+  i W H i* i<  [ i grid-wall?  [ i cell-pos 0.5 Screen.dot ]  when   i 1 i+ draw-walls ]  when ;
+
+: reset ( World -- World ) +PathGrid  PathGrid.reset  3 0 4 wall-col  5 2 7 wall-col  [ start-agent ] each ;
+: tick ( World -- World ) +PathGrid +Time  [ step-agent ] each ;
+: draw ( World -- World ) +PathGrid +Screen  0 draw-walls  [ draw-agent ] each ;
+export reset tick draw
+
+# kiln prove: the agent only ever stands on, or heads for, an open cell of the maze
+system off-path? ( e:Entity a:Agent -- bool ) +PathGrid
+  e 0 i=  a.cell 0 i<  a.cell W H i* i>=  or  a.to 0 i<  or  a.to W H i* i>=  or  [ true ]  [ a.cell grid-wall?  a.to grid-wall?  or ]  if  and ;
+invariant agent-on-path [ [ off-path? ] count 0 i= ]
+
+test corners     { }  [ 0 corner  1 corner  2 corner  7 corner ]  =>  { 63 7 56 0 } ;
+test cell-pos-it { 19 }  [ cell-pos ]  =>  { 3.0 2.0 v2 } ;
+test glide-start { 9 10 0 0.0 Agent }  [ glide ]  =>  { 1.0 1.0 v2 } ;
+test glide-half  { 9 10 0 0.125 Agent }  [ glide ]  =>  { 1.5 1.0 v2 } ;
+test glide-eased { 9 17 0 0.0625 Agent }  [ glide ]  =>  { 1.0 1.0625 v2 } ;
+test glide-done  { 9 10 0 0.5 Agent }  [ glide ]  =>  { 2.0 1.0 v2 } ;

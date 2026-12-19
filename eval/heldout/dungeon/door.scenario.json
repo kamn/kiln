@@ -1,0 +1,398 @@
+{
+ "name": "both goblins, the key, the door (opens, the hero stays), then the ogre kills the hero",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 4
+  }
+ ],
+ "expect": [
+  {
+   "label": "second-potion",
+   "at": 20,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "second-goblin-fight",
+   "at": 25,
+   "event": "Hit",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "second-kill",
+   "at": 26,
+   "resource": "Hud.kills",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "one-foe-left",
+   "at": 26,
+   "resource": "Hud.foes",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "key-picked",
+   "at": 32,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "at-door",
+   "at": 42,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 7
+  },
+  {
+   "label": "door-opens-hero-stays",
+   "at": 43,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 7
+  },
+  {
+   "label": "key-used",
+   "at": 43,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "door-is-a-turn",
+   "at": 43,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 43
+  },
+  {
+   "label": "through-door",
+   "at": 44,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 8
+  },
+  {
+   "label": "ogre-hits-2",
+   "at": 45,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "ogre-and-hero-hit",
+   "at": 45,
+   "event": "Hit",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "dead-at-46",
+   "at": 46,
+   "resource": "Hud.state",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "hp-0",
+   "at": 46,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "ogre-alive",
+   "at": 46,
+   "resource": "Hud.foes",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "frozen-after-death",
+   "at": 50,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 46
+  }
+ ]
+}

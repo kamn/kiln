@@ -1,0 +1,63 @@
+# std.sort: stable sorting, binary search and min/max by a key, over arrays T[N] (and data tables T[] for the
+# words that only read), written in Kiln.
+#   use std.sort
+# A key is a quotation ( T -- K ) with K a number type (i32 u32 f32): [ .score ] or [ ] for numbers themselves.
+# Stable: equal keys keep their order in the input. Keys must not be NaN.
+# sort-by places each element at its rank (keys smaller than it, plus equal keys before it): O(N^2) key reads and
+# N array writes, deterministic and allocation-free. N is at most 256 (std.array, skill/arrays-data.md).
+use std.array
+
+: sort-by ( xs:T[*] key:[ T -- K ] -- T[*] ) T:any K:num
+  xs  xs [ :> e :> i  e key call :> ki
+    0 xs [ :> f :> j  f key call :> kj  kj ki n<  kj ki n=  j i i<  and  or  [ 1 i+ ] when ] each-in :> r
+    r e set ] each-in ;
+: sort-by-desc ( xs:T[*] key:[ T -- K ] -- T[*] ) T:any K:num                # largest first, ties in input order
+  xs  xs [ :> e :> i  e key call :> ki
+    0 xs [ :> f :> j  f key call :> kj  kj ki n>  kj ki n=  j i i<  and  or  [ 1 i+ ] when ] each-in :> r
+    r e set ] each-in ;
+: sort ( xs:N[*] -- N[*] ) N:num  xs [ ] sort-by ;
+: sort-desc ( xs:N[*] -- N[*] ) N:num  xs [ ] sort-by-desc ;
+# the n largest by key, largest first (ties: earlier first)
+: top-k-by ( xs:T[*] key:[ T -- K ] n:i32 -- T[*] ) T:any K:num  xs key sort-by-desc n truncate ;
+
+# ---- searching a sorted array (ascending by key) ----
+# the first index whose key is >= k (len when none): where k would go before its equals
+: lower-bound-by ( xs:T[*] key:[ T -- K ] k:K -- i32 ) T:any K:num
+  0 xs len [ :> hi :> lo  lo hi  lo hi i< ] [ :> hi :> lo  lo hi lo i- 2 i/ i+ :> mid
+    xs mid at key call k n<  [ mid 1 i+ hi ]  [ lo mid ]  if ] while max 32  drop ;
+# the first index whose key is > k: where k goes after its equals
+: upper-bound-by ( xs:T[*] key:[ T -- K ] k:K -- i32 ) T:any K:num
+  0 xs len [ :> hi :> lo  lo hi  lo hi i< ] [ :> hi :> lo  lo hi lo i- 2 i/ i+ :> mid
+    xs mid at key call k n<=  [ mid 1 i+ hi ]  [ lo mid ]  if ] while max 32  drop ;
+: lower-bound ( xs:N[*] x:N -- i32 ) N:num  xs [ ] x lower-bound-by ;
+: bsearch ( xs:N[*] x:N -- i32 ) N:num                                         # an index holding x, or -1
+  xs x lower-bound :> i  i xs len i<  [ xs i at x n= ] [ false ] if  [ i ] [ -1 ] if ;
+# insert x after the elements whose key is <= its own, keeping xs sorted and equal keys in arrival order
+: insert-sorted-by ( xs:T[*] key:[ T -- K ] x:T -- T[*] ) T:any K:num !Full
+  xs  xs key x key call upper-bound-by  x insert-at ;
+
+# ---- extremes: an index, -1 when empty; the first one wins a tie ----
+: min-by ( xs:T[*] key:[ T -- K ] -- i32 ) T:any K:num
+  -1 0 K xs [ :> e :> i :> best :> bi  e key call :> k  bi 0 i<  k best n<  or  [ i k ] [ bi best ] if ] each-in drop ;
+: max-by ( xs:T[*] key:[ T -- K ] -- i32 ) T:any K:num
+  -1 0 K xs [ :> e :> i :> best :> bi  e key call :> k  bi 0 i<  k best n>  or  [ i k ] [ bi best ] if ] each-in drop ;
+
+# ---- tests: bun run src/cli.ts test std/sort.kiln ----
+private record SortRow { id:i32 score:i32 }
+private : sort-rows ( -- SortRow[6] )  [ 1 30 SortRow  2 10 SortRow  3 30 SortRow  4 20 SortRow  5 10 SortRow ] SortRow[6] ;
+test sort-ints       { [ 5 3 9 1 3 ] i32[8] }  [ sort ]  =>  { [ 1 3 3 5 9 ] i32[8] } ;
+test sort-f32        { [ 2.5 -1.0 0.0 ] f32[3] }  [ sort ]  =>  { [ -1.0 0.0 2.5 ] f32[3] } ;
+test sort-desc-it    { [ 5 3 9 ] i32[4] }  [ sort-desc ]  =>  { [ 9 5 3 ] i32[4] } ;
+test sort-stable     { sort-rows }  [ [ .score ] sort-by ]  =>  { [ 2 10 SortRow  5 10 SortRow  4 20 SortRow  1 30 SortRow  3 30 SortRow ] SortRow[6] } ;
+test sort-desc-ties  { sort-rows }  [ [ .score ] sort-by-desc ]  =>  { [ 1 30 SortRow  3 30 SortRow  4 20 SortRow  2 10 SortRow  5 10 SortRow ] SortRow[6] } ;
+test sort-empty      { i32[4] }  [ sort ]  =>  { i32[4] } ;
+test top-2           { sort-rows }  [ [ .score ] 2 top-k-by ]  =>  { [ 1 30 SortRow  3 30 SortRow ] SortRow[6] } ;
+test lower-it        { [ 1 3 3 5 ] i32[8] 3 }  [ lower-bound ]  =>  { 1 } ;
+test lower-past      { [ 1 3 3 5 ] i32[8] 9 }  [ lower-bound ]  =>  { 4 } ;
+test upper-it        { [ 1 3 3 5 ] i32[8] }  [ [ ] 3 upper-bound-by ]  =>  { 3 } ;
+test bsearch-hit     { [ 1 3 3 5 ] i32[8] 5 }  [ bsearch ]  =>  { 3 } ;
+test bsearch-miss    { [ 1 3 3 5 ] i32[8] 4 }  [ bsearch ]  =>  { -1 } ;
+test insert-sorted   { [ 1 10 SortRow  2 20 SortRow ] SortRow[4] }  [ [ [ .score ] 3 10 SortRow insert-sorted-by ] Full [ ] catch ]  =>  { [ 1 10 SortRow  3 10 SortRow  2 20 SortRow ] SortRow[4] } ;
+test min-it          { sort-rows }  [ [ .score ] min-by ]  =>  { 1 } ;
+test max-it          { sort-rows }  [ [ .score ] max-by ]  =>  { 0 } ;
+test min-empty       { i32[4] }  [ [ ] min-by ]  =>  { -1 } ;

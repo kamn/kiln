@@ -1,0 +1,29 @@
+use std.math
+use std.sort
+
+# One group per sprite and its effects. Flush each pass independently.
+# Up to 128 groups per pass, sorted in stable depth order.
+device Batch { count ( -- i32 ) }
+device Queue {
+  depth ( i32 -- f32 )
+  anchor ( i32 -- v2 v2 v2 )
+  show ( i32 i32 i32 -- )
+  overflow ( -- )
+}
+extern handler sorting for Queue
+layer Order Batch arg Queue sorting ;
+
+# Kiln.bind has already interpolated the Pos field. Translate every primitive
+# in the group by the same whole-pixel offset from the current anchor.
+: offset ( blended:v2 current:v2 scale:v2 -- i32 i32 )
+  blended.x current.x f- scale.x f* round>i
+  blended.y current.y f- scale.y f* round>i ;
+
+: paint-order ( World -- World ) +Batch +Queue
+  i32[128] Batch.count [ :> group
+    [ [ Queue.depth ] group insert-sorted-by ] Full [ Queue.overflow ] catch
+  ] times
+  [ :> id drop id id Queue.anchor offset Queue.show ] each-in ;
+
+test order-negative-half { 3.5 1.5 v2 5.0 0.0 v2 1.0 1.0 v2 } [ offset ] => { -1 2 } ;
+test order-current { 2.5 4.0 v2 2.5 4.0 v2 3.0 1.0 v2 } [ offset ] => { 0 0 } ;

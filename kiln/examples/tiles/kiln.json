@@ -1,0 +1,9 @@
+{
+  "name": "tiles",
+  "main": "tiles.kiln",
+  "title": "Kiln tiles",
+  "clear": [0.55, 0.76, 0.93],
+  "session": { "init": "reset", "per_tick": ["tick"] },
+  "kinds": { "tiles": { "ports": ["Screen.layer", "Screen.chunk", "Screen.tile"], "camera": "Camera.view" } },
+  "out": "../../build/tiles"
+}

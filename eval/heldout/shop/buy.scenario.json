@@ -1,0 +1,99 @@
+{
+ "name": "buying arrows: the tick of the purchase still shows the old screen; the next one shows the new money, bag, receipt and stock",
+ "script": [
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "ui-accept": true
+   }
+  },
+  {
+   "ticks": 2
+  }
+ ],
+ "expect": [
+  {
+   "label": "accept-tick-money",
+   "at": 4,
+   "column": "Shop.money",
+   "entities": 0,
+   "op": "==",
+   "value": 2955
+  },
+  {
+   "label": "accept-tick-bought",
+   "at": 4,
+   "column": "Shop.bought",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "accept-tick-bag",
+   "at": 4,
+   "column": "Shop.bag",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "accept-tick-old-screen",
+   "at": 4,
+   "ui": "texts",
+   "value": [
+    "Gold: 30.00",
+    "Bag: empty",
+    "Welcome",
+    "Arrows 0.45 x20",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Bow 12.50 x1",
+    "Sword 12.50 x2",
+    "Lantern 6.00 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "after-texts",
+   "at": 5,
+   "ui": "texts",
+   "value": [
+    "Gold: 29.55",
+    "Bag: Arrows",
+    "Bought Arrows for 0.45",
+    "Arrows 0.45 x19",
+    "Potion 1.55 x5",
+    "Shield 9.00 x1",
+    "Bow 12.50 x1",
+    "Sword 12.50 x2",
+    "Lantern 6.00 x0",
+    "Sort: price",
+    "Sell"
+   ]
+  },
+  {
+   "label": "sell-enabled",
+   "at": 5,
+   "ui": "disabled",
+   "value": [
+    "Lantern 6.00 x0"
+   ]
+  },
+  {
+   "label": "focus-stays",
+   "at": 5,
+   "ui": "focused",
+   "value": "Arrows 0.45 x19"
+  }
+ ]
+}

@@ -1,0 +1,89 @@
+use std.physics2d
+use std.canvas
+use std.text
+layer Paint Canvas draw-list ;
+
+const ICE 0xe6f4edffu
+const INK 0x101926ffu
+const JADE 0x3ce6c4ffu
+const SUN 0xffc75affu
+const ORANGE 0xe88637ffu
+const STEEL 0x546f83ffu
+
+: label ( t:Text x:f32 y:f32 scale:f32 ink:u32 -- ) +Canvas
+  t text-len [ :> i
+    t i text-at x i 6 i* i>f scale f* f+ y v2 scale ink 0 Canvas.glyph
+  ] times ;
+: panel ( x:f32 y:f32 w:f32 h:f32 ink:u32 -- ) +Canvas  x y v2 w h v2 ink Canvas.rect ;
+: spot ( p:v2 r:f32 ink:u32 -- ) +Canvas  p r r v2 ink Canvas.oval ;
+: line ( a:v2 b:v2 w:f32 ink:u32 -- ) +Canvas
+  w 0.5 f* ffloor dup v2 :> shift  a shift v2.sub b shift v2.sub w ink Canvas.line ;
+: offset ( p:v2 x:f32 y:f32 -- v2 )  p x y v2 v2.add ;
+: local ( b:Body2 x:f32 y:f32 -- v2 )
+  b.pos 20.0 v2.scale x y v2 b.angle v2.rotate v2.add ;
+: round-art ( b:Body2 -- ) +Canvas
+  b.pos 20.0 v2.scale :> p
+  p 0.0 2.0 offset 11.0 INK spot  p 10.5 0x0b7a7fffu spot  p 0.0 -1.5 offset 9.0 JADE spot
+  p 6.0 0x137d81ffu spot  p 4.0 0x154659ffu spot
+  b -3.0 0.0 local b 3.0 0.0 local 2.0 ICE line
+  p -3.0 -6.0 offset 1.5 ICE spot ;
+: crate-art ( b:Body2 -- ) +Canvas
+  b -11.0 -11.0 local :> a  b 11.0 -11.0 local :> c
+  b 11.0 11.0 local :> d   b -11.0 11.0 local :> e
+  a c d 0xa84d34ffu Canvas.triangle  a d e 0xa84d34ffu Canvas.triangle
+  a c 3.0 SUN line c d 3.0 ORANGE line d e 3.0 ORANGE line e a 3.0 SUN line
+  a d 2.0 ORANGE line c e 2.0 SUN line
+  a 1.0 ICE spot d 1.0 INK spot ;
+: ramp ( b:Body2 -- ) +Canvas
+  b -50.0 0.0 local b 50.0 0.0 local 7.0 0x415a71ffu line
+  b -50.0 -3.0 local b 50.0 -3.0 local 2.0 ICE line
+  10 [ :> i i 10 i* i>f 47.0 f- :> x
+    b x 2.0 local b x 3.0 f+ -1.0 local 3.0 SUN line ] times ;
+system object-art ( b:Body2 s:Collider2 -- ) +Canvas
+  s.inv-mass 0.0 f> [ b s.disk [ round-art ] [ crate-art ] if ]
+  [ b.angle fabs 0.0 f> [ b ramp ] when ] if ;
+
+data backdrop u32[] {
+  0x192d43ffu 0x192c42ffu 0x192b40ffu 0x192a3fffu
+  0x19293dffu 0x19283cffu 0x19273bffu 0x192639ffu
+  0x1b293cffu 0x1c2b3fffu 0x1e2d42ffu 0x1f3045ffu
+  0x213249ffu 0x22344cffu 0x24374fffu 0x253952ffu
+}
+: workshop ( -- ) +Canvas
+  480.0 270.0 v2 Canvas.size
+  0.0 0.0 480.0 270.0 INK panel
+  # Fixed palette bands keep the same colours at every display scale.
+  16 [ :> j 20.0 40.0 j 12 i* i>f f+ 440.0 12.0 backdrop j at panel ] times
+  21 [ i>f 20.0 f* 40.0 f+ 40.0 1.0 188.0 0x26394dffu panel ] times
+  9 [ i>f 20.0 f* 40.0 f+ 20.0 swap 440.0 1.0 0x26394dffu panel ] times
+  2 [ i>f 440.0 f* 10.0 f+ :> x
+    x 31.0 10.0 207.0 STEEL panel  x 1.0 f+ 32.0 8.0 200.0 0x24384effu panel
+    13 [ i>f 15.0 f* 42.0 f+ :> y  x y 9.0 3.0 STEEL panel ] times
+  ] times
+  10.0 30.0 460.0 10.0 0x3d536bffu panel  10.0 32.0 460.0 2.0 0x7c9aa9ffu panel
+  10.0 228.0 460.0 11.0 0x3d536bffu panel  10.0 228.0 460.0 2.0 0xa4c2caffu panel
+  32 [ i>f 14.0 f* 20.0 f+ :> x  x 237.0 v2 x 5.0 f+ 232.0 v2 4.0 0x192839ffu line ] times
+  "DROPWORKS" 14.0 8.0 2.0 ICE label  129.0 8.0 4.0 14.0 JADE panel
+  "RIG 02" 143.0 12.0 1.0 0x89acbeffu label ;
+: crane-art ( x:f32 box:bool cooldown:i32 surface:f32 -- ) +Canvas
+  15 [ i>f 10.0 f* 71.0 f+ :> y  y 8.0 f+ surface f< [ x y 1.0 4.0 0x427277ffu panel ] when ] times
+  surface 78.0 f> [
+    x 4.0 f- surface 6.0 f- v2  x 4.0 f+ surface 6.0 f- v2  x surface 1.0 f- v2  JADE Canvas.triangle
+  ] when
+  x 20.0 f- 27.0 40.0 16.0 INK panel x 18.0 f- 29.0 36.0 12.0 SUN panel
+  x 11.0 f- 32.0 22.0 6.0 0x825539ffu panel x 1.0 f- 41.0 3.0 12.0 STEEL panel
+  x 0.05 f* 2.8 v2 body2 :> payload
+  cooldown 10 i< [ payload box [ crate-art ] [ round-art ] if ] when
+  2 [ i>f 2.0 f* 1.0 f- :> side
+    x 6.0 side f* f+ 42.0 v2 x 16.0 side f* f+ 52.0 v2 4.0 ICE line
+    x 16.0 side f* f+ 52.0 v2 x 16.0 side f* f+ 64.0 v2 4.0 STEEL line
+  ] times ;
+: controls ( n:i32 flash:i32 -- ) +Canvas
+  "LOAD" 213.0 12.0 1.0 0x89acbeffu label
+  n 2 fmt-pad "/38" concat 247.0 8.0 2.0 n 38 i= [ SUN ] [ JADE ] if label
+  "MOVE" 16.0 252.0 1.0 ICE label "A D" 47.0 252.0 1.0 JADE label
+  "DROP" 92.0 252.0 1.0 ICE label "SPACE" 123.0 252.0 1.0 JADE label
+  "SHAPE" 181.0 252.0 1.0 ICE label "X" 218.0 252.0 1.0 JADE label
+  "BLAST" 263.0 252.0 1.0 ICE label "Y" 300.0 252.0 1.0 SUN label
+  flash 0 i> [ 262.0 262.0 flash i>f 1.9 f* 1.0 SUN panel ] when
+  "RESET" 419.0 252.0 1.0 ICE label "R" 456.0 252.0 1.0 JADE label ;

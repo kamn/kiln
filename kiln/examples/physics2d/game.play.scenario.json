@@ -1,0 +1,102 @@
+{
+  "name": "Move the crane, choose a crate, drop it, launch the stack and reset",
+  "entities": 44,
+  "script": [
+    {
+      "ticks": 10
+    },
+    {
+      "ticks": 27,
+      "input": {
+        "move": 1
+      }
+    },
+    {
+      "ticks": 4,
+      "input": {
+        "move": 1,
+        "switch": true
+      }
+    },
+    {
+      "ticks": 4,
+      "input": {
+        "move": 1,
+        "release": true
+      }
+    },
+    {
+      "ticks": 44
+    },
+    {
+      "ticks": 95,
+      "input": {
+        "burst": true
+      }
+    },
+    {
+      "ticks": 6,
+      "input": {
+        "restart": true
+      }
+    }
+  ],
+  "expect": [
+    {
+      "label": "Crane.x@t11",
+      "at": 11,
+      "resource": "Crane.x",
+      "op": "==",
+      "value": 12.125
+    },
+    {
+      "label": "Crane.x@t190",
+      "at": 190,
+      "resource": "Crane.x",
+      "op": "==",
+      "value": 12
+    },
+    {
+      "label": "Crane.box@t38",
+      "at": 38,
+      "resource": "Crane.box",
+      "op": "==",
+      "value": 1
+    },
+    {
+      "label": "Crane.box@t190",
+      "at": 190,
+      "resource": "Crane.box",
+      "op": "==",
+      "value": 0
+    },
+    {
+      "label": "Crane.cooldown@t42",
+      "at": 42,
+      "resource": "Crane.cooldown",
+      "op": "==",
+      "value": 18
+    },
+    {
+      "label": "Crane.cooldown@t190",
+      "at": 190,
+      "resource": "Crane.cooldown",
+      "op": "==",
+      "value": 0
+    },
+    {
+      "label": "Crane.flash@t90",
+      "at": 90,
+      "resource": "Crane.flash",
+      "op": "==",
+      "value": 24
+    },
+    {
+      "label": "Crane.flash@t190",
+      "at": 190,
+      "resource": "Crane.flash",
+      "op": "==",
+      "value": 0
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "steering moves the player to the edge and no further; dodged rocks score",
+  "script": [ { "ticks": 1, "input": { "start": true } }, { "ticks": 600, "input": { "steer": 1.0 } } ],
+  "expect": [
+    { "label": "steer-moves-right", "at": 20, "column": "Player", "op": ">", "value": 1 },
+    { "label": "edge-clamps", "at": 120, "column": "Player", "op": "==", "value": 4 },
+    { "label": "first-rock-dodged-scores", "at": 140, "column": "Game.score", "op": ">=", "value": 1 },
+    { "label": "rock-starts-on-field", "at": 140, "column": "Rock.x", "op": "<=", "value": 4 },
+    { "label": "rock-starts-on-field-left", "at": 140, "column": "Rock.x", "op": ">=", "value": -4 }
+  ]
+}

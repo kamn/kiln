@@ -1,0 +1,138 @@
+# pegs: a peggle-like board on Box3D
+const MAX-ENTITIES 16
+
+component Pos  v3
+component Rot  { angle:f32 axis:v3 }
+component Body i32
+component Board { score:i32 dropped:i32 refused:i32 balls:i32 caught:i32 drained:i32 pegs:i32 lit:i32 contacts:i32 time:i32 }
+component Peg  { lit:bool }
+component Ball { }
+component Paddle { }
+
+device Physics {
+  sphere ( Pos f32 f32 -- i32 )
+  fixed-box ( Pos v3 f32 v3 -- i32 )
+  kinematic-box ( Pos v3 -- i32 )
+  move-to ( i32 Pos f32 v3 -- )
+  step ( -- )
+  sync ( i32 -- )
+  clear ( -- )
+  contacts ( -- i32 )
+  contact ( i32 -- i32 Entity Entity f32 )
+}
+extern handler box3d for Physics
+device Cmd {
+  spawn-board ( Pos Rot Body Board -- )
+  spawn-paddle ( Pos Rot Body Paddle -- )
+  spawn-peg ( Pos Rot Body Peg -- )
+  spawn-ball ( Pos Rot Body Ball -- )
+  despawn ( Entity -- )
+}
+layer Host  Physics box3d  Cmd world ;
+input Pad { drop:pressed  aim:axis  move:axis }
+
+# counters live here during the tick; publish copies them into Board
+resource G { score:i32 dropped:i32 refused:i32 caught:i32 drained:i32 contacts:i32 time:i32 px:f32 paddle:i32 fresh:i32 }
+
+: z-axis ( -- v3 )  0.0 0.0 1.0 v3 ;
+: flat ( -- Rot )  0.0 z-axis Rot ;
+: next-px ( px:f32 mv:f32 -- f32 )  px  0.15 mv f*  f+  -4.0 4.0 fclamp ;
+: drop-x ( aim:f32 -- f32 )  5.5  aim -1.0 1.0 fclamp  f* ;
+: full? ( used:i32 -- bool )  used MAX-ENTITIES i>= ;
+: peg-points ( lit:bool -- i32 )  lit [ 1 ] [ 10 ] if ;
+: add-score ( k:i32 -- ) +G  G.score k i+ G.set-score ;
+
+# --- step 2: last tick's contacts
+: in-play? ( e:Entity -- bool ) +World
+  [ e Ball@ drop  e despawning? not ] NoEntity [ false ] catch ;
+: catch-ball ( b:Entity -- ) +G +Cmd
+  50 add-score  G.caught 1 i+ G.set-caught  b Cmd.despawn ;
+: hit-peg ( p:Entity -- ) +G +World !NoEntity
+  p Peg@ :> pg  pg.lit peg-points add-score  pg true >>lit p Peg! ;
+: ball-meets ( b:Entity o:Entity -- ) +G +Cmd +World
+  o 1 i=  [ b catch-ball ]  [ [ o hit-peg ] NoEntity [ ] catch ]  if ;
+: on-contact ( k:i32 -- ) +Physics +G +Cmd +World
+  k Physics.contact drop :> b :> a :> kind
+  kind 0 i= [
+    a in-play?  [ a b ball-meets ]  [ b in-play? [ b a ball-meets ] when ]  if
+  ] when ;
+
+# --- step 3: paddle
+: move-paddle ( -- ) +Pad +Physics +G
+  G.px Pad.move next-px :> x  x G.set-px
+  G.paddle  x 1.0 0.0 Pos  0.0 z-axis  Physics.move-to ;
+
+# --- step 4: drop
+system live? ( b:Body -- ) ;
+: new-ball ( x:f32 -- ) +Physics +Cmd +G
+  x 12.0 0.0 Pos :> p
+  p flat  p 0.3 1.0 Physics.sphere Body  Ball Cmd.spawn-ball
+  G.dropped 1 i+ G.set-dropped  1 G.set-fresh ;
+: try-drop ( -- ) +Pad +Physics +Cmd +G +World
+  0 G.set-fresh
+  Pad.drop-pressed? [
+    [ live? ] count full?  [ G.refused 1 i+ G.set-refused ]  [ Pad.aim drop-x new-ball ]  if
+  ] when ;
+
+# --- steps 6-8: drain, clear, publish
+system drain ( e:Entity p:Pos b:Ball -- ) +Cmd +G  where alive
+  p.y -1.0 f<  [ e Cmd.despawn  G.drained 1 i+ G.set-drained ]  when ;
+system ball-in? ( b:Ball -- )  where alive ;
+system peg-in? ( p:Peg -- )  where alive ;
+system lit-peg? ( p:Peg -- bool )  where alive  p.lit ;
+system clear-lit ( e:Entity p:Peg -- ) +Cmd  where alive  p.lit [ e Cmd.despawn ] when ;
+: balls-now ( -- i32 ) +World +G  [ ball-in? ] count G.fresh i+ ;
+: maybe-clear ( World -- World ) +World +G +Cmd
+  balls-now 0 i=  [ lit-peg? ] count 0 i>  and  [ [ clear-lit ] each ] when ;
+system publish ( b:Board -- Board ) +G +World
+  G.score G.dropped G.refused balls-now G.caught G.drained
+  [ peg-in? ] count  [ lit-peg? ] count  G.contacts G.time  Board ;
+
+: tick ( World -- World ) +Physics +Cmd +G +Pad +World
+  G.time 1 i+ G.set-time
+  Physics.contacts [ on-contact ] times
+  move-paddle
+  try-drop
+  Physics.step  MAX-ENTITIES Physics.sync
+  Physics.contacts G.set-contacts
+  [ drain ] each
+  maybe-clear
+  [ publish ] each ;
+
+# --- reset
+: wall ( x:f32 -- ) +Physics  x 7.0 0.0 Pos  0.5 8.0 1.0 v3  0.0 z-axis  Physics.fixed-box drop ;
+: peg ( x:f32 y:f32 -- ) +Physics +Cmd
+  x y 0.0 Pos :> p
+  p  0.785398 z-axis Rot  p 0.25 0.25 0.5 v3 0.785398 z-axis Physics.fixed-box Body  false Peg  Cmd.spawn-peg ;
+: reset ( World -- World ) +Physics +Cmd +G
+  drop empty-world  Physics.clear  G.reset
+  -7.0 wall  7.0 wall
+  0.0 0.0 0.0 Pos flat 0 Body  0 0 0 0 0 0 8 0 0 0 Board  Cmd.spawn-board
+  0.0 1.0 0.0 Pos :> pp
+  pp 1.0 0.2 0.5 v3 Physics.kinematic-box :> pb  pb G.set-paddle
+  pp flat pb Body Paddle Cmd.spawn-paddle
+  0.0 8.0 peg  -1.5 6.5 peg  1.5 6.5 peg  -3.0 5.0 peg  0.0 5.0 peg  3.0 5.0 peg  -1.5 3.5 peg  1.5 3.5 peg ;
+export reset tick
+
+test px-step     { 0.0 1.0 }    [ next-px ]  =>  { 0.15 } ;
+test px-left     { 1.0 -1.0 }   [ next-px ]  =>  { 1.0 -0.15 f+ } ;
+test px-clamp-hi { 3.95 1.0 }   [ next-px ]  =>  { 4.0 } ;
+test px-clamp-lo { -3.95 -1.0 } [ next-px ]  =>  { -4.0 } ;
+test aim-right   { 1.0 }   [ drop-x ]  =>  { 5.5 } ;
+test aim-half    { -0.5 }  [ drop-x ]  =>  { -2.75 } ;
+test aim-over    { 3.0 }   [ drop-x ]  =>  { 5.5 } ;
+test full-16     { 16 }  [ full? ]  =>  { true } ;
+test full-15     { 15 }  [ full? ]  =>  { false } ;
+test unlit-10    { false }  [ peg-points ]  =>  { 10 } ;
+test lit-1       { true }   [ peg-points ]  =>  { 1 } ;
+test score-adds  { }  [ 10 add-score  1 add-score  G.score ]  =>  { 11 } ;
+test caught      { 3 Entity }  [ catch-ball  G.score G.caught ]  =>  { 50 1 } ;
+test meet-paddle { 3 Entity 1 Entity }  [ ball-meets  G.score G.caught ]  =>  { 50 1 } ;
+test meet-none   { 3 Entity 4 Entity }  [ ball-meets  G.score G.caught ]  =>  { 0 0 } ;
+test no-ball     { -1 Entity }  [ in-play? ]  =>  { false } ;
+test drain-low   { 3 Entity 0.0 -1.5 0.0 Pos Ball }  [ drain G.drained ]  =>  { 1 } ;
+test drain-high  { 3 Entity 0.0 -0.5 0.0 Pos Ball }  [ drain G.drained ]  =>  { 0 } ;
+test lit-q       { true Peg }   [ lit-peg? ]  =>  { true } ;
+test unlit-q     { false Peg }  [ lit-peg? ]  =>  { false } ;
+test balls-fresh { }  [ 1 G.set-fresh  balls-now ]  =>  { 1 } ;
+test publish-it  { }  [ 7 add-score  3 G.set-time  0 0 0 0 0 0 0 0 0 0 Board publish ]  =>  { 7 0 0 0 0 0 0 0 0 3 Board } ;

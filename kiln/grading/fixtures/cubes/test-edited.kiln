@@ -1,0 +1,146 @@
+# cubes.kiln: the falling-cubes simulation from docs/kiln-cubes.html
+const G 30.0
+const B 40.0
+
+# components get f32 columns in declaration order:
+# Pos.x Pos.y Pos.z Vel.x Vel.y Vel.z Spin.angle Spin.rate Spin.axis.x/y/z Tint
+component Pos  v3
+component Vel  v3
+component Spin { angle:f32 rate:f32 axis:v3 }
+component Tint f32
+
+device Time   { dt ( -- f32 ) }
+device Screen { cube ( Pos f32 v3 f32 -- ) }
+# particles are presentation: a burst record says "sparks here, this tick"; the renderer animates them
+# from their seed and age (src/fx.ts), so they are not in the state, the snapshot or the hash
+record Burst { count:i32 seed:u32 color:u32 speed:f32 life:f32 gravity:f32 size:f32 }
+device Fx     { burst ( Pos v3 Burst -- ) }
+
+# input: one record per tick, written by the host after the draw list: u32 held bits,
+# u32 edge bits (burst, ui-click), f32 wind, f32 drift, f32 x2 ui-point, then the f32 x2 viewport
+# the UI adds; 32 bytes. Pad needs no handler
+input Pad { brake:held  burst:pressed  wind:axis  drift:axis  ui-point:point  ui-click:pressed }
+
+# UI: metrics baked by scripts/bake-font.ts, laid out and hit-tested inside wasm
+font body "fonts/InstrumentSans.ttf" 14
+theme Hud
+  panel         bg 0x101214d9  radius 6  pad 12  gap 6
+  hbox          gap 10
+  label         fg 0x9aa1a8ff  font body
+  number        fg 0xe4e6e1ff
+  button        bg 0x2a47c9ff  fg 0xffffffff  radius 4  pad 6 14  font body
+  button:hover  bg 0x3a57d9ff
+;
+
+const PUSH  40.0
+const VMAX  30.0
+const BRAKE 2.5
+const BURST 22.0
+
+# the host layer: Time.dt is an export parameter, Screen.cube appends a draw record
+layer Host
+  Time   arg
+  Screen draw-list
+  Fx     fx-list
+;
+
+: bounce-floor ( y:f32 vy:f32 -- f32 f32 )
+  y 0.0 f<  [ 0.0  vy fabs ]  [ y vy ]  if ;
+
+: bounce-wall ( x:f32 vx:f32 -- f32 f32 )
+  x fabs B f>  [ B x fcopysign  vx ]  [ x vx ]  if ;   # agent: stop cubes jittering at the wall
+
+# invariants every cube state must satisfy; the systems' contracts and the swarm (runner/worker.ts) use them
+: finite ( x:f32 -- bool )  x x f-  0.0 f= ;            # NaN and +-Inf give NaN, which is not 0
+: v3-finite ( v:v3 -- bool )  v.x finite  v.y finite and  v.z finite and ;
+: above-floor ( p:Pos -- bool )  p.y 0.0 f>= ;
+: inside-walls ( p:Pos -- bool )  p.x fabs B f<=  p.z fabs B f<=  and ;
+: cube-finite ( p:Pos v:Vel s:Spin -- bool )  p v3-finite  v v3-finite and  s.angle finite and  s.rate finite and ;
+
+system fall ( p:Pos v:Vel -- Pos Vel ) +Time
+  ensures [ drop above-floor ]
+  v.y  G Time.dt f*  f-  :> vy
+  p.y  vy Time.dt f* f+  vy  bounce-floor  :> vy2 :> y
+  p y >>y   v vy2 >>y ;
+
+system drift ( p:Pos v:Vel -- Pos Vel ) +Time
+  ensures [ drop inside-walls ]
+  p.x v.x Time.dt f* f+  v.x  bounce-wall  :> vx :> x
+  p.z v.z Time.dt f* f+  v.z  bounce-wall  :> vz :> z
+  p x >>x z >>z   v vx >>x vz >>z ;
+
+system spin ( s:Spin -- Spin ) +Time
+  s  s.angle s.rate Time.dt f* f+  >>angle ;
+
+system draw-cube ( p:Pos s:Spin t:Tint -- ) +Screen
+  p s.angle s.axis t Screen.cube ;
+
+: push ( v:f32 a:f32 -- f32 ) +Time
+  a  PUSH Time.dt f*  f*  v f+  VMAX fneg VMAX fclamp ;   # a*(PUSH*dt), the reference's rounding order
+
+: brake ( v:Vel -- Vel ) +Pad +Time
+  v  Pad.brake? [ 1.0 BRAKE Time.dt f* f- v3.scale ] when ;
+
+system burst ( v:Vel -- Vel )  v dup .y BURST fmax >>y ;
+: spark ( -- Burst )  16 0u 0xffb45aff 7.0 1.2 14.0 1.4 Burst ;   # 16 amber sparks, 1.2 s, falling
+system sparks ( p:Pos -- ) +Fx  p  0.0 4.0 0.0 v3  spark  Fx.burst ;
+
+# exported on its own: the host calls steer(n, dt) and then tick(n, dt) each tick
+system steer ( v:Vel -- Vel ) +Pad +Time
+  v  v.x Pad.wind push >>x  v.z Pad.drift push >>z  brake
+  Pad.burst-pressed? [ burst ] when ;
+
+# the HUD is rebuilt every tick; the button answers from last tick's layout
+ui hud ( -- bool ) +Ui
+  [ [ "Cubes" label  entity-count number ] hbox
+    [ "Tick"  label  ui-frame number ] hbox
+    "Burst" button ] panel
+  top-left 16.0 place ;
+
+# tick runs one UI frame (it needs +Ui); a Burst click does what the B key does in steer; either throws sparks
+: tick ( World -- World ) +Time +Ui +Pad +Fx
+  hud :> clicked  clicked [ [ burst ] each ] when  clicked Pad.burst-pressed? or [ [ sparks ] each ] when
+  [ fall ] each  [ drift ] each  [ spin ] each ;
+# draw appends the UI's rect and glyph runs after the cubes (it needs the draw-list device)
+: draw ( World -- World ) +Screen  [ draw-cube ] each ;
+
+# the swarm's checks, as contracts on an empty system. Release builds strip contracts, so invariants
+# does nothing there; a debug build (--contracts on) traps with a K201 on the first cube that breaks one
+system cube-ok ( p:Pos v:Vel s:Spin -- )
+  requires cube-finite
+  requires [ drop drop above-floor ]
+  requires [ drop drop inside-walls ]
+  ;
+: invariants ( World -- World )  [ cube-ok ] each ;
+
+export tick draw steer invariants
+
+test bounce-floor-below   { -0.5 -3.0 }  [ bounce-floor ]  =>  { 0.0 3.0 } ;
+test bounce-floor-above   { 2.0 -3.0 }   [ bounce-floor ]  =>  { 2.0 -3.0 } ;
+test bounce-wall-right    { 41.0 5.0 }   [ bounce-wall ]   =>  { 40.0 5.0 } ;
+test bounce-wall-left     { -41.0 -5.0 } [ bounce-wall ]   =>  { -40.0 -5.0 } ;
+test bounce-wall-inside   { 12.0 5.0 }   [ bounce-wall ]   =>  { 12.0 5.0 } ;
+test push-clamps-high     { 100.0 0.0 }  [ push ]  =>  { 30.0 } ;
+test push-clamps-low      { -100.0 0.0 } [ push ]  =>  { -30.0 } ;
+# tests run with a fixed clock: Time.dt = 1/60
+test finite-nan  { 0.0 0.0 f/ }  [ finite ]  =>  { false } ;
+# fall and drift keep any cube in the box; their ensures clauses are the check
+prop fall-stays-above-floor
+  given p:Pos range -40.0 40.0  v:Vel range -30.0 30.0
+  { p v } [ fall ]  runs 500 ;
+prop drift-stays-inside-walls
+  given p:Pos range -40.0 40.0  v:Vel range -30.0 30.0
+  { p v } [ drift ]  runs 500 ;
+test spin-advances  { 1.0 30.0 0.0 1.0 0.0 v3 Spin }  [ spin ]  =>  { 1.5 30.0 0.0 1.0 0.0 v3 Spin } ;
+# added for kiln mutate: each kills mutants the tests above let survive (boundaries, arithmetic, argument order)
+test bounce-floor-at-zero  { 0.0 -3.0 }  [ bounce-floor ]  =>  { 0.0 -3.0 } ;
+test bounce-floor-low      { 0.5 -3.0 }  [ bounce-floor ]  =>  { 0.5 -3.0 } ;
+test bounce-wall-at-edge   { 40.0 5.0 }  [ bounce-wall ]   =>  { 40.0 5.0 } ;
+test push-accelerates      { 1.0 1.5 }   [ push ]  =>  { 2.0 } ;   # 1.5 * (40 * 1/60) + 1
+test spark-is-amber        { }  [ spark ]  =>  { 16 0u 0xffb45aff 7.0 1.2 14.0 1.4 Burst } ;
+test burst-lifts           { 1.0 2.0 3.0 Vel }  [ burst ]  =>  { 1.0 22.0 3.0 Vel } ;
+test steer-without-input   { 5.0 1.0 -5.0 Vel }  [ steer ]  =>  { 5.0 1.0 -5.0 Vel } ;   # the Pad record is all zeros in tests
+test fall-integrates       { 0.0 10.0 0.0 Pos  0.0 2.0 0.0 Vel }  [ fall ]   =>  { 0.0 10.025 0.0 Pos  0.0 1.5 0.0 Vel } ;
+test drift-integrates      { 1.0 0.0 2.0 Pos  3.0 0.0 -6.0 Vel }  [ drift ]  =>  { 1.05 0.0 1.9 Pos  3.0 0.0 -6.0 Vel } ;
+test fall-bounces          { 0.0 0.0 0.0 Pos  0.0 -6.0 0.0 Vel }  [ fall ]   =>  { 0.0 0.0 0.0 Pos  0.0 6.5 0.0 Vel } ;
+test drift-bounces         { 39.9 0.0 -39.9 Pos  12.0 0.0 -12.0 Vel }  [ drift ]  =>  { 40.0 0.0 -40.0 Pos  12.0 0.0 -12.0 Vel } ;

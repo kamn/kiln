@@ -1,0 +1,41 @@
+# Pixel primitives. The host chooses a color and blits each integer rectangle.
+use "lettering.kiln"
+use "span.kiln"
+
+device Pen {
+  x ( -- f32 ) y ( -- f32 ) u ( -- f32 ) v ( -- f32 )
+  weight ( -- i32 ) start ( -- f32 ) end ( -- f32 )
+}
+layer Brush Ink plot Pen arg Letter arg ;
+
+: b-square ( x:f32 y:f32 -- ) +Ink +Pen
+  x round>i y round>i Pen.weight Pen.weight Ink.rect ;
+: triangle ( World -- World ) +Ink +Pen
+  Pen.x Pen.y v2 Pen.u Pen.v v2 Pen.start Pen.end v2 order-edges :> e
+  e.a.y edge-pixel -4096 nmax :> top
+  e.c.y edge-pixel 8192 nmin top i- [ top i+ :> y
+    e y span-at :> r :> l  r l i> [ l y r l i- 1 Ink.rect ] when
+  ] times ;
+: stroke ( World -- World ) +Ink +Pen
+  Pen.u round>i Pen.x round>i i- nabs
+  Pen.v round>i Pen.y round>i i- nabs nmax 1 nmax :> steps
+  steps 1 i+ [ i>f :> j
+    Pen.x Pen.u Pen.x f- j f* steps i>f f/ f+
+    Pen.y Pen.v Pen.y f- j f* steps i>f f/ f+ b-square
+  ] times ;
+: oval ( World -- World ) +Ink +Pen
+  Pen.v ffloor f>i :> r
+  Pen.v 0.25 f+ dup f* :> denom
+  r 2 i* 1 i+ [ r i- :> k
+    Pen.u 1.0 k k i* i>f denom f/ f- fsqrt f* round>i :> span
+    Pen.x round>i span i- Pen.y round>i k i+ span 2 i* 1 i+ 1 Ink.rect
+  ] times ;
+: arc ( World -- World ) +Ink +Pen
+  Pen.end Pen.start f- :> sweep
+  sweep Pen.u Pen.v fmax f* 1.3 f* ceil f>i 1 nmax :> steps
+  steps 1 i+ [ i>f :> j
+    Pen.start sweep j f* steps i>f f/ f+ :> t
+    Pen.x t fcos Pen.u f* f+ Pen.y t fsin Pen.v f* f+ b-square
+  ] times ;
+
+test negative-rounding { } [ -1.5 round>i -1.6 round>i ] => { -1 -2 } ;

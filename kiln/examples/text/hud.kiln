@@ -1,0 +1,57 @@
+# hud.kiln: a score HUD and a leaderboard built from runtime text (section 24) with std.text and std.sort.
+# A practice range: every 30 ticks you fire, three shots in four hit, and each hit scores 125. The HUD shows
+# the score with thousands separators, the time as mm:ss and the hit rate as a percentage; the leaderboard
+# ranks you against four rivals from a data table, highest first, ties in table order.
+use std.text
+use std.sort
+
+font body "fonts/InstrumentSans.ttf" 16
+font big  "fonts/InstrumentSans.ttf" 22
+theme Hud
+  panel         bg 0x101214d9  radius 6  pad 12  gap 6
+  heading is label  font big  fg 0xffffffff
+  label         fg 0xc9cdd2ff  font body
+  grid          gap 6
+;
+
+record Entry { who:i32 score:i32 }
+data names Str[] { "You" "Ada" "Bo" "Cy" "Dee" }
+data rivals Entry[] { 1 1250  2 3100  3 375  4 1250 }
+resource Run { ticks:i32 shots:i32 hits:i32 score:i32 }
+
+# ---- the range ----
+: hit? ( shot:i32 -- bool )  shot 4 imod 3 i= not ;                      # shots 0 1 2 hit, 3 misses, ...
+: step ( -- ) +Run
+  Run.ticks 1 i+ Run.set-ticks
+  Run.ticks 30 imod 0 i= [
+    Run.shots hit? [ Run.hits 1 i+ Run.set-hits  Run.score 125 i+ Run.set-score ] when
+    Run.shots 1 i+ Run.set-shots ] when ;
+
+# ---- text ----
+: score-text ( s:i32 -- Text )  "Score " s fmt-group concat ;
+: time-text ( ticks:i32 -- Text )  "Time " ticks i>f 60.0 f/ fmt-time concat ;   # 60 ticks a second
+: rate ( hits:i32 shots:i32 -- f32 )  shots 0 i=  [ 0.0 ]  [ hits i>f shots i>f f/ ]  if ;
+: rate-text ( hits:i32 shots:i32 -- Text )  "Hits " hits shots rate 1 fmt-percent concat ;
+: rank-text ( k:i32 -- Text )  "%d." k 1 i+ 0 fmt-args ;
+: board ( you:i32 -- Entry[5] )
+  [ 0 you Entry ] Entry[5]  rivals [ :> e drop :> b  [ b e push ] Full [ b ] catch ] each-in  [ .score ] sort-by-desc ;
+
+ui hud ( -- ) +Ui +Run
+  [ Run.score score-text heading
+    Run.ticks time-text label
+    Run.hits Run.shots rate-text label ] panel  top-left 12.0 place
+  [ "Leaderboard" heading
+    3 [ Run.score board [ :> e :> k  k rank-text label  names e.who at text label  e.score fmt-group label ] each-in ] grid
+  ] panel  top-right 12.0 place ;
+
+: tick ( World -- World ) +Ui +Run  step hud ;
+export tick
+
+test score-sep     { 1234567 }  [ score-text ]  =>  { "Score 1,234,567" } ;
+test time-mmss     { 3725 }  [ time-text ]  =>  { "Time 01:02" } ;
+test rate-none     { 0 0 }  [ rate-text ]  =>  { "Hits 0.0%" } ;
+test rate-third    { 1 3 }  [ rate-text ]  =>  { "Hits 33.3%" } ;
+test rank-first    { 0 }  [ rank-text ]  =>  { "1." } ;
+test board-order   { 1250 }  [ board ]  =>  { [ 2 3100 Entry  0 1250 Entry  1 1250 Entry  4 1250 Entry  3 375 Entry ] Entry[5] } ;
+test range-120     { }  [ 120 [ drop step ] times  Run.shots Run.hits Run.score ]  =>  { 4 3 375 } ;
+test name-of-top   { }  [ 5000 board 0 at .who names swap at text ]  =>  { "You" } ;

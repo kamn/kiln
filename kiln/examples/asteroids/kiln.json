@@ -1,0 +1,16 @@
+{
+  "name": "asteroids",
+  "title": "Asteroids",
+  "main": "game.kiln",
+  "session": { "init": "reset", "per_tick": ["tick"], "entities": 128, "seed": 42 },
+  "renderer": "2d",
+  "draw": "paint",
+  "keys": {
+    "thrust": ["ArrowUp", "KeyW", "pad:0", "pad:12", "touch:thrust"],
+    "fire": ["Space", "KeyJ", "pad:2", "pad:7", "touch:fire"],
+    "turn": { "neg": ["ArrowLeft","KeyA","pad:14","touch:left"], "pos": ["ArrowRight","KeyD","pad:15","touch:right"], "axis": 0 }
+  },
+  "audio": { "scale": 0.01 },
+  "native": { "width": 320, "height": 180, "scale": 4 },
+  "out": "../../build/asteroids"
+}

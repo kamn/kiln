@@ -1,0 +1,60 @@
+# First intersection along a finite segment. A ray that starts on or
+# inside a shape hits at zero, with no unique entrance normal. A miss
+# returns the endpoint so a set of rays can be folded with min.
+use "contact.kiln"
+
+record RayHit2 { hit:bool fraction:f32 point:v2 normal:v2 }
+private : miss ( to:v2 -- RayHit2 )  false 1.0 to 0.0 0.0 v2 RayHit2 ;
+private : inside ( from:v2 -- RayHit2 )  true 0.0 from 0.0 0.0 v2 RayHit2 ;
+
+# Stable form of the smaller root, including tangent hits. Compute the
+# discriminant via the cross product to retain precision for distant hits.
+private : ray-circle ( c:v2 r:f32 from:v2 to:v2 -- RayHit2 )
+  c from v2.sub :> offset  to from v2.sub :> d
+  offset v2.len-sq r r f* f- :> gap
+  gap 0.0 f<= [ from inside ] [
+    offset d v2.dot :> along
+    r r f* d v2.len-sq f* offset d v2.cross dup f* f- :> disc
+    along 0.0 f<= disc 0.0 f< or [ to miss ] [
+      gap along disc fsqrt f+ f/ :> t
+      t 1.0 f> [ to miss ] [
+        from to t v2.lerp :> p  true t p p c v2.sub v2.normalize RayHit2
+      ] if
+    ] if
+  ] if ;
+
+# Times at the two parallel faces of one slab. For a parallel ray,
+# return either the whole segment or an empty interval.
+private : slab ( p:f32 d:f32 h:f32 -- f32 f32 )
+  d 0.0 f= [ p fabs h f<= [ -1.0 2.0 ] [ 2.0 -1.0 ] if ] [
+    h fneg p f- d f/ :> a  h p f- d f/ :> b  a b fmin a b fmax
+  ] if ;
+private : outward ( v:f32 -- f32 )  v 0.0 f< [ 1.0 ] [ -1.0 ] if ;
+private : ray-box ( b:Body2 half:v2 from:v2 to:v2 -- RayHit2 )
+  from b.pos v2.sub b.angle fneg v2.rotate :> p
+  p.x fabs half.x f<= p.y fabs half.y f<= and [ from inside ] [
+    to from v2.sub b.angle fneg v2.rotate :> d
+    p.x d.x half.x slab :> x1 :> x0  p.y d.y half.y slab :> y1 :> y0
+    x0 y0 fmax :> t
+    t 0.0 f< t x1 y1 fmin 1.0 fmin f> or [ to miss ] [
+      x0 y0 f>= [ d.x outward 0.0 v2 ] [ 0.0 d.y outward v2 ] if :> n
+      true t from to t v2.lerp n b.angle v2.rotate RayHit2
+    ] if
+  ] if ;
+: ray2 ( b:Body2 s:Collider2 from:v2 to:v2 -- RayHit2 )
+  s.disk [ b.pos s.half.x from to ray-circle ] [ b s.half from to ray-box ] if ;
+
+test first-circle-hit { 3.0 0.0 v2 body2 1.0 1.0 circle2 0.0 0.0 v2 8.0 0.0 v2 }
+  [ ray2 :> h h.hit h.fraction h.normal ] => { true 0.25 -1.0 0.0 v2 } ;
+test tangent { 3.0 1.0 v2 body2 1.0 0.0 circle2 0.0 0.0 v2 6.0 0.0 v2 }
+  [ ray2 :> h h.hit h.point ] => { true 3.0 0.0 v2 } ;
+test beyond-end { 3.0 0.0 v2 body2 1.0 0.0 circle2 0.0 0.0 v2 1.9 0.0 v2 }
+  [ ray2 .hit ] => { false } ;
+test point-in-box { 0.0 0.0 v2 body2 0.5 1.0 v2 0.0 box2 0.0 0.0 v2 dup }
+  [ ray2 :> h h.hit h.fraction ] => { true 0.0 } ;
+test parallel-miss { 0.0 0.0 v2 body2 1.0 1.0 v2 0.0 box2 -3.0 1.1 v2 3.0 1.1 v2 }
+  [ ray2 .hit ] => { false } ;
+test reverse-box { 0.0 0.0 v2 body2 1.0 1.0 v2 0.0 box2 0.0 2.0 v2 0.0 -2.0 v2 }
+  [ ray2 :> h h.hit h.fraction h.normal ] => { true 0.25 0.0 1.0 v2 } ;
+test rotated-box { 0.0 0.0 v2 body2 1.5707964 >>angle 0.2 1.0 v2 0.0 box2 2.0 0.0 v2 -2.0 0.0 v2 }
+  [ ray2 :> h h.hit h.fraction 0.25 f- fabs 0.001 f< h.normal.x 0.99 f> ] => { true true true } ;

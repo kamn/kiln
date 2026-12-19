@@ -1,0 +1,90 @@
+# menu.kiln: the menu-driven scene in docs/kiln-ui.html. Title -> Settings -> Play, by mouse, keyboard or gamepad.
+# One entity (the host calls reset(1) once, then tick(1) and draw(1)) holds the settings and an orb that circles
+# the screen. Every scene draws the orb, so a Settings change shows behind the menu straight away.
+const MAX-ENTITIES 4
+
+component Prefs { size:i32 speed:i32 orbit:i32 }   # each 0..10
+component Orb   f32                                 # angle
+
+device Screen { dot ( v2 f32 -- ) }                 # centre in -1..1, radius as a fraction of the short side
+# the UI's actions: pointer, and the focus keys (arrows/WASD, Enter/Space; d-pad/stick, A on a gamepad)
+input Pad { ui-point:point  ui-click:pressed  ui-up:pressed  ui-down:pressed  ui-left:pressed  ui-right:pressed  ui-accept:pressed  back:pressed }
+layer Host  Screen draw-list ;
+
+font body "fonts/InstrumentSans.ttf" 18
+font big  "fonts/InstrumentSans.ttf" 34
+theme Menu
+  panel            bg 0x101214e6  radius 8  pad 20  gap 10  border 1 0x2b3035ff
+  heading is label font big  fg 0xffffffff
+  label            fg 0xc9cdd2ff  font body
+  number           fg 0xffffffff
+  button           bg 0x2a47c9ff  fg 0xffffffff  radius 4  pad 8 16  font body
+  button:hover     bg 0x3a57d9ff
+  button:focus     border 2 0xffd166ff
+  button:pressed   bg 0x1d3599ff
+  button:disabled  bg 0x2b3035ff  fg 0x6b7178ff
+  grid             gap 8
+  bar              bg 0x2b3035ff  fg 0x5fd197ff  radius 3  size 120 10
+;
+
+scene Title     tick title     draw show ;
+scene Settings  tick settings  draw show ;
+scene Play      tick play      draw show ;
+
+: level ( x:i32 -- f32 )  x i>f 10.0 f/ ;
+: clamp10 ( x:i32 -- i32 )  x 0 i< [ 0 ] [ x 10 i> [ 10 ] [ x ] if ] if ;
+: nudge ( x:i32 down:bool up:bool -- i32 )  x  up [ 1 ] [ 0 ] if i+  down [ 1 ] [ 0 ] if i-  clamp10 ;
+
+system defaults ( -- Prefs Orb )  4 3 6 Prefs  0.0 Orb ;
+: reset ( World -- World )  [ defaults ] each ;
+
+# ---- Title: centred on the screen; Quit is disabled (a web page can't quit) ----
+ui title-menu ( -- bool bool ) +Ui
+  [ [ "Kiln UI" heading
+      "Mouse, keyboard or gamepad" label
+      "Play" button
+      "Settings" button
+      "Quit" false button-if drop ] panel ] center fill  top-left 0.0 place ;
+: title ( World -- World ) +Ui +Scene
+  title-menu :> settings :> play
+  play [ Play Scene.go ] when  settings [ Settings Scene.go ] when ;
+
+# ---- Settings: a grid of bars and buttons, one column per setting ----
+ui mixer ( p:Prefs -- bool bool bool bool bool bool bool ) +Ui
+  [ "Settings" heading
+    3 [ "Size" label  "Speed" label  "Orbit" label
+        p.size level bar  p.speed level bar  p.orbit level bar
+        "-" button  "-" button  "-" button
+        "+" button  "+" button  "+" button ] grid
+    "Back" button ] panel  center 0.0 place ;
+system settings-step ( p:Prefs -- Prefs ) +Ui +Pad +Scene
+  p mixer :> back :> o+ :> s+ :> z+ :> o- :> s- :> z-
+  back Pad.back-pressed? or [ Title Scene.go ] when
+  p.size z- z+ nudge  p.speed s- s+ nudge  p.orbit o- o+ nudge  Prefs ;
+: settings ( World -- World ) +Ui +Pad +Scene  [ settings-step ] each ;
+
+# ---- Play: the orb circles; the HUD sits in a margin at the top left ----
+ui hud ( p:Prefs -- bool ) +Ui
+  [ [ [ "Ticks" label  ui-frame number ] hbox
+      "Speed" label  p.speed level bar
+      "Menu" button ] panel ] margin  top-left 0.0 place ;
+: spin ( o:Orb p:Prefs -- Orb )  o  p.speed i>f 0.006 f*  f+  Orb ;
+system play-step ( o:Orb p:Prefs -- Orb ) +Ui +Pad +Scene
+  p hud  Pad.back-pressed? or [ Title Scene.go ] when  o p spin ;
+: play ( World -- World ) +Ui +Pad +Scene  [ play-step ] each ;
+
+# ---- every scene draws the orb ----
+system orb ( o:Orb p:Prefs -- ) +Screen
+  p.orbit i>f 0.07 f* :> r
+  o fcos r f*  o fsin r f*  v2   p.size i>f 0.012 f* 0.02 f+  Screen.dot ;
+: show ( World -- World ) +Screen  [ orb ] each ;
+
+export tick draw reset
+
+test level-half      { 5 }             [ level ]   =>  { 0.5 } ;
+test nudge-up        { 4 false true }  [ nudge ]   =>  { 5 } ;
+test nudge-down      { 4 true false }  [ nudge ]   =>  { 3 } ;
+test nudge-top       { 10 false true } [ nudge ]   =>  { 10 } ;
+test nudge-bottom    { 0 true false }  [ nudge ]   =>  { 0 } ;
+test spin-moves      { 1.0 Orb 0 5 0 Prefs }  [ spin ]  =>  { 1.03 Orb } ;
+test defaults-set    { }  [ defaults ]  =>  { 4 3 6 Prefs 0.0 Orb } ;

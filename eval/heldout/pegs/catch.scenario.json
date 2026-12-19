@@ -1,0 +1,125 @@
+{
+ "name": "the paddle slid to x = -4 catches a ball dropped at x = -4: +50 one tick after the contact, the ball leaves play at once",
+ "script": [
+  {
+   "ticks": 30,
+   "input": {
+    "move": -1,
+    "aim": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.7272727,
+    "move": -1
+   }
+  },
+  {
+   "ticks": 150,
+   "input": {
+    "move": -1,
+    "aim": 0
+   }
+  }
+ ],
+ "expect": [
+  {
+   "mark": "touch",
+   "column": "Board.contacts",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  },
+  {
+   "label": "not-caught-on-contact-tick",
+   "after": "touch",
+   "at": 0,
+   "column": "Board.caught",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "ball-still-in-play",
+   "after": "touch",
+   "at": 0,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "caught-next-tick",
+   "after": "touch",
+   "at": 1,
+   "column": "Board.caught",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "bonus",
+   "after": "touch",
+   "at": 1,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 50
+  },
+  {
+   "label": "out-of-play",
+   "after": "touch",
+   "at": 1,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "not-drained",
+   "after": "touch",
+   "at": 30,
+   "column": "Board.drained",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "pegs-untouched",
+   "after": "touch",
+   "at": 30,
+   "column": "Board.pegs",
+   "entities": 0,
+   "op": "==",
+   "value": 8
+  },
+  {
+   "label": "still-caught-1",
+   "after": "touch",
+   "at": 30,
+   "column": "Board.caught",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "score-stays",
+   "after": "touch",
+   "at": 30,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 50
+  },
+  {
+   "label": "never-drains",
+   "never": true,
+   "column": "Board.drained",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  }
+ ]
+}

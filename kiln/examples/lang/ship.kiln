@@ -1,0 +1,27 @@
+# enum with payload variants, plus match
+enum ShipState { Alive | Dead { timer:i32 } }
+record Hit { a:i32 b:f32 }
+component Ship ShipState             # columns Ship.tag Ship.i0
+
+: alive? ( s:ShipState -- bool )
+  s {
+    Alive [ true ]
+    Dead  [ drop false ]             # Dead pushes its timer; the arm drops it
+  } match ;
+
+: tick-respawn ( s:ShipState -- ShipState )
+  s {
+    Alive [ Alive ]
+    Dead  [ 1 i- :> t  t 0 i<= [ Alive ] [ t Dead ] if ]
+  } match ;
+
+system respawn ( s:Ship -- Ship )  s tick-respawn Ship ;
+
+: tick ( World -- World )  [ respawn ] each ;
+export tick
+
+test alive-is-alive   { Alive }      [ alive? ]        =>  { true } ;
+test dead-is-not      { 120 Dead }   [ alive? ]        =>  { false } ;
+test dead-counts-down { 3 Dead }     [ tick-respawn ]  =>  { 2 Dead } ;
+test dead-respawns    { 1 Dead }     [ tick-respawn ]  =>  { Alive } ;
+test record-and-enum  { 2 Dead 9 0.5 Hit }  [ .a swap tick-respawn ]  =>  { 9 1 Dead } ;

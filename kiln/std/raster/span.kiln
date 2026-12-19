@@ -1,0 +1,20 @@
+# Scan conversion shared by flat Canvas triangles and depth-tested faces.
+# Pixel centres are at n + 0.5. Include top/left, exclude bottom/right,
+# so a shared edge is covered by exactly one of its triangles.
+use std.math
+record Edges { a:v2 b:v2 c:v2 }
+: order-edges ( a:v2 b:v2 c:v2 -- Edges )
+  a.y b.y f> [ b a ] [ a b ] if :> q :> p
+  q.y c.y f> [ p.y c.y f> [ c p q Edges ] [ p c q Edges ] if ] [ p q c Edges ] if ;
+: edge-pixel ( x:f32 -- i32 )  x 0.5 f- ceil f>i ;
+private : cut ( a:v2 b:v2 y:f32 -- f32 )
+  a.y b.y f= [ a.x ] [ a.x b.x a.y b.y y inv-lerp lerp ] if ;
+: span-at ( e:Edges row:i32 -- i32 i32 )
+  row i>f 0.5 f+ :> y  e.a e.c y cut edge-pixel :> x
+  y e.b.y f< [ e.a e.b y cut ] [ e.b e.c y cut ] if edge-pixel :> u
+  x u nmin x u nmax ;
+
+test edges-reversed { 2.0 2.0 v2 2.0 0.0 v2 0.0 0.0 v2 }
+  [ order-edges 0 span-at ] => { 0 2 } ;
+test edges-bottom { 0.0 0.0 v2 2.0 2.0 v2 0.0 2.0 v2 }
+  [ order-edges 1 span-at ] => { 0 1 } ;

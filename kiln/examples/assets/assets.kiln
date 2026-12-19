@@ -1,0 +1,175 @@
+# assets.kiln: a fox and three cubs run laps around a pond in a meadow of tiles, pines and fireflies.
+# They speed up and slow down: the skeleton walks at low speed and runs at high speed, each clip played at
+# the rate that matches the ground speed, crossfaded in between. The sim only keeps clip ids and times
+# (Anim); the renderer poses the skeleton. A firefly rides the lead fox's tail tip, found with bone-pos.
+# The simulation ticks at 30 Hz and owns the camera: it chases the lead fox, and the draw list carries it,
+# so a replay shows exactly the same shot. Pos, Rot and Eye are interpolated: every draw record holds the
+# previous and the current tick's value, and the renderer blends them at display rate.
+const MAX-ENTITIES 512
+
+const PI    3.1415927
+const TAU   6.2831855
+const SPEED 0.32       # path radians per second, on average
+const WALK  0.9        # metres per second at which the walk clip's feet don't slide (fox size 0.01)
+const RUN   2.4        # the same for the run clip
+const GRID  16         # tiles per side; tiles are 2 m, the ground is -16..16
+const POND  4.2        # tiles closer than this to the centre are water
+
+asset fox     "models/Fox/Fox.glb"
+asset tile    "art/tile.kmesh"
+asset rock    "art/rock.kmesh"
+asset tree    "art/tree.png"
+asset firefly "art/firefly.png"
+
+component Pos  v3 interpolated
+component Rot  v3 interpolated            # pitch yaw roll, radians
+component Eye  v3 interpolated            # the camera, carried by the lead fox
+component Fox  { t:f32 lag:f32 size:f32 } # t: path parameter; lag: how far behind the leader
+component Anim { clip:u32 time:f32 clip2:u32 time2:f32 blend:f32 } interpolated  # walk, run, how much run
+component Tip  v3                         # the lead fox's tail tip, in the world
+component Tile { tint:u32 }
+component Rock { size:f32 }
+component Tree { size:f32 }
+component Fly  { cx:f32 cz:f32 r:f32 w:f32 a:f32 }
+
+device Time   { dt ( -- f32 ) }
+device Rng    { unit ( -- f32 ) }
+device Cmd    { spawn-lead ( Pos Rot Fox Eye Anim Tip -- )  spawn-fox ( Pos Rot Fox Anim -- )  spawn-tile ( Pos Tile -- )
+                spawn-rock ( Pos Rot Rock -- )  spawn-tree ( Pos Tree -- )  spawn-fly ( Pos Fly -- ) }
+device Screen { mesh ( Pos Rot v3 Asset u32 -- )      # position, rotation, scale, mesh, tint
+                sprite ( Pos f32 f32 Asset u32 -- )   # centre, rotation, height, image, tint
+                skinned ( Pos Rot v3 Asset u32 Anim -- )   # a mesh posed by its clips
+                light ( Pos u32 f32 -- )                  # a point light: position, colour, radius
+                spot ( Pos v3 u32 f32 f32 -- ) }          # a spot light: position, direction, colour, range, cone (degrees)
+device Camera { look ( Eye Pos f32 -- ) }             # eye, target, vertical fov in degrees
+
+: xorshift32 ( x:u32 -- u32 )
+  x  x 13 shl xor :> a  a  a 17 shr xor :> b  b  b 5 shl xor ;
+handler seeded for Rng ( seed:u32 )
+  state s u32 seed
+  : unit ( -- f32 )  s xorshift32 dup set-s  u32>unit ;
+;
+handler fixed for Time ( step:f32 )
+  : dt ( -- f32 )  step ;
+;
+layer Host  Time 1/30 fixed  Rng 7u seeded  Screen draw-list  Camera draw-list  Cmd world ;
+
+# ---------------------------------------------------------------- the path and the foxes
+
+: path ( s:f32 -- v3 )  7.5 s fcos f*  0.0  5.5 s fsin f*  v3 ;
+: heading ( s:f32 -- f32 )  -7.5 s fsin f*  5.5 s fcos f*  fatan2 ;   # yaw that faces along the path
+: wrap-pi ( x:f32 -- f32 )  x PI f+  TAU fmod  TAU f+  TAU fmod  PI f- ;
+: unwrap ( prev:f32 want:f32 -- f32 )  want prev f- wrap-pi  prev f+ ;  # no 2π jumps, so it blends
+: trot ( s:f32 -- f32 )  s 14.0 f* fsin fabs 0.08 f* ;                  # a little hop per stride
+
+: pace ( t:f32 -- f32 )  t 0.5 f* fsin 0.75 f* 1.0 f+ SPEED f* ;      # path radians per second, 0.08..0.56
+: ground ( s:f32 -- f32 )  -7.5 s fsin f*  5.5 s fcos f*  v2 v2.len ;  # metres per path radian at s
+
+system run ( p:Pos r:Rot f:Fox -- Pos Rot Fox ) +Time
+  f.t  f.t pace Time.dt f* f+ :> t  t f.lag f- :> s
+  s path :> q  q.x  s trot  q.z Pos
+  r.x  r.y s heading unwrap  r.z Rot
+  f t >>t ;
+
+# the camera eases toward a point behind and above the lead fox, swinging slowly from side to side
+: behind ( p:Pos yaw:f32 t:f32 -- v3 )
+  yaw PI f+  t 0.7 f* fsin 0.9 f*  f+ :> a
+  p.x  a fsin 6.5 f*  f+   p.y 3.2 f+   p.z  a fcos 6.5 f*  f+  v3 ;
+system follow ( p:Pos r:Rot f:Fox e:Eye -- Eye ) +Time
+  p r.y f.t behind :> want  Time.dt 2.5 f* 1.0 fmin :> k
+  e  want e v3.sub k v3.scale  v3.add ;
+
+# the gait: both clips advance at the rate that matches the ground speed; blend 0 walks, 1 runs
+: unit ( x:f32 -- f32 )  x 0.0 fmax 1.0 fmin ;
+system gait ( f:Fox a:Anim -- Anim ) +Time
+  f.t f.lag f- ground  f.t pace f* :> v  f.size 100.0 f* :> k   # m/s; k: 1 for the lead, smaller for cubs
+  fox.walk  a.time  v WALK k f* f/ Time.dt f* f+
+  fox.run   a.time2 v RUN k f* f/ Time.dt f* f+
+  v 1.4 k f* f-  1.0 k f* f/ unit  Anim ;
+
+# the tail tip: the joint's model-space position from both clips, blended, then placed like the mesh
+: to-world ( b:v3 p:Pos yaw:f32 k:f32 -- v3 )
+  yaw fcos :> c  yaw fsin :> sn
+  p.x  c b.x f* sn b.z f* f+ k f* f+   p.y b.y k f* f+   p.z  c b.z f* sn b.x f* f- k f* f+  v3 ;
+: tail ( a:Anim -- v3 )
+  a.clip a.time fox.b-tail03-014 bone-pos :> w  a.clip2 a.time2 fox.b-tail03-014 bone-pos :> r
+  w  r w v3.sub a.blend v3.scale  v3.add ;
+system wag ( p:Pos r:Rot f:Fox a:Anim t:Tip -- Tip )  a tail p r.y f.size to-world :> q  q.x q.y q.z Tip ;
+
+system flutter ( p:Pos f:Fly -- Pos Fly ) +Time
+  f.a  f.w Time.dt f* f+ :> a
+  f.cx  a fcos f.r f*  f+   a 2.3 f* fsin 0.35 f* 1.3 f+   f.cz  a fsin f.r f*  f+  Pos
+  f a >>a ;
+
+: tick ( World -- World ) +Time  [ run ] each  [ gait ] each  [ wag ] each  [ follow ] each  [ flutter ] each ;
+
+# ---------------------------------------------------------------- the meadow at reset
+
+: rand ( lo:f32 hi:f32 -- f32 ) +Rng  hi lo f-  Rng.unit f*  lo f+ ;
+: polar ( r:f32 a:f32 y:f32 -- Pos )  a fcos r f*  y  a fsin r f*  Pos ;
+: still ( -- Rot )  0.0 0.0 0.0 Rot ;
+: on-path ( s:f32 -- Pos )  s path :> q  q.x q.y q.z Pos ;
+
+: water? ( x:f32 z:f32 -- bool )  x z v2 v2.len POND f< ;
+: grass ( -- u32 ) +Rng
+  Rng.unit :> u  u 0.33 f<  [ 0x7aa84fff ]  [ u 0.66 f< [ 0x6c9b45ff ] [ 0x86b35aff ] if ]  if ;
+: tile-at ( x:f32 z:f32 -- ) +Rng +Cmd
+  x z water?  [ x -0.12 z Pos  0x3f7fa6ff Tile ]  [ x 0.0 z Pos  grass Tile ]  if  Cmd.spawn-tile ;
+: row ( i:i32 j:i32 -- ) +Rng +Cmd
+  j GRID i<  [ i 2 i* 15 i- i>f  j 2 i* 15 i- i>f  tile-at  i j 1 i+ row ] when ;
+: tiles ( i:i32 -- ) +Rng +Cmd  i GRID i<  [ i 0 row  i 1 i+ tiles ] when ;
+
+: trees ( k:i32 -- ) +Rng +Cmd
+  k 0 i>  [ 4.0 7.0 rand :> h  9.6 15.0 rand  0.0 TAU rand  h 0.5 f*  polar  h Tree  Cmd.spawn-tree  k 1 i- trees ] when ;
+: rocks ( k:i32 -- ) +Rng +Cmd
+  k 0 i>  [ POND 0.3 f-  POND 0.5 f+ rand  0.0 TAU rand  0.0 polar
+            0.0  0.0 TAU rand  0.0 Rot  0.3 0.7 rand Rock  Cmd.spawn-rock  k 1 i- rocks ] when ;
+: flies ( k:i32 -- ) +Rng +Cmd
+  k 0 i>  [ 2.0 13.0 rand  0.0 TAU rand  0.0 polar :> c
+            c  c.x c.z  0.5 1.6 rand  0.6 1.8 rand  0.0 TAU rand  Fly  Cmd.spawn-fly  k 1 i- flies ] when ;
+: walking ( -- Anim )  fox.walk 0.0 fox.run 0.0 0.0 Anim ;
+: cub ( lag:f32 -- ) +Cmd  lag fneg on-path  0.0  lag fneg heading  0.0 Rot  0.0 lag 0.006 Fox  walking  Cmd.spawn-fox ;
+
+: reset ( World -- World ) +Rng +Cmd
+  drop empty-world
+  0.0 on-path  still  0.0 0.0 0.01 Fox  7.5 3.2 -6.5 Eye  walking  7.5 0.0 0.0 Tip  Cmd.spawn-lead
+  0.3 cub  0.55 cub  0.8 cub
+  0 tiles  36 trees  12 rocks  24 flies ;
+
+# ---------------------------------------------------------------- drawing
+
+system draw-fox ( p:Pos r:Rot f:Fox a:Anim -- ) +Screen  p r  f.size f.size f.size v3  fox 0xffffffff a Screen.skinned ;
+system draw-tip ( t:Tip -- ) +Screen  t.x t.y t.z Pos 0.0 0.3 firefly 0xffd27aff Screen.sprite ;
+system draw-tile ( p:Pos t:Tile -- ) +Screen  p still  2.0 1.0 2.0 v3  tile t.tint Screen.mesh ;
+system draw-rock ( p:Pos r:Rot k:Rock -- ) +Screen  p r  k.size  k.size 0.8 f*  k.size v3  rock 0xffffffff Screen.mesh ;
+system draw-tree ( p:Pos t:Tree -- ) +Screen  p 0.0 t.size tree 0xffffffff Screen.sprite ;
+system draw-fly ( p:Pos f:Fly -- ) +Screen  p 0.0 0.22 firefly 0xfff5a8ff Screen.sprite ;
+system glow ( p:Pos f:Fly -- ) +Screen  p 0xffc860ff 3.5 Screen.light ;   # a point light: colour (alpha: intensity), radius
+# the lead fox's lantern: above and ahead of it, shining forward and down (only the lead has an Eye)
+system lantern ( p:Pos r:Rot e:Eye -- ) +Screen
+  r.y fsin :> sx  r.y fcos :> cz
+  p.x sx 0.6 f* f+  2.2  p.z cz 0.6 f* f+  Pos   sx -0.9 cz v3   0xffd08aff 9.0 32.0 Screen.spot ;
+system aim ( p:Pos e:Eye -- ) +Camera  e  p 0.0 0.6 0.0 v3 v3.add  50.0 Camera.look ;
+
+: draw ( World -- World ) +Screen +Camera
+  [ aim ] each  [ draw-tile ] each  [ draw-rock ] each  [ draw-fox ] each  [ draw-tree ] each  [ draw-fly ] each  [ glow ] each  [ lantern ] each  [ draw-tip ] each ;
+
+export reset tick draw
+
+# ---------------------------------------------------------------- tests (Time.dt is 1/30)
+
+test path-0        { 0.0 }  [ path ]  =>  { 7.5 0.0 0.0 v3 } ;
+test heading-0     { 0.0 }  [ heading ]  =>  { 0.0 } ;
+test wrap-pi-big   { 4.0 }  [ wrap-pi ]  =>  { -2.2831852 } ;
+test unwrap-across { 3.0 -3.0 }  [ unwrap ]  =>  { 3.2831855 } ;
+test unwrap-near   { 1.0 1.5 }  [ unwrap ]  =>  { 1.4999998 } ;
+test water-centre  { 1.0 1.0 }  [ water? ]  =>  { true } ;
+test water-edge    { 4.0 3.0 }  [ water? ]  =>  { false } ;
+test assets-handles { }  [ fox tree ]  =>  { 1u Asset 4u Asset } ;
+test run-advances  { 7.5 0.0 0.0 Pos  0.0 0.0 0.0 Rot  0.0 0.0 0.01 Fox }  [ run drop drop .x ]  =>  { 7.4995737 } ;
+test clips         { }  [ fox.survey fox.walk fox.run ]  =>  { 1u Clip 2u Clip 3u Clip } ;
+test walk-length   { }  [ fox.walk.duration ]  =>  { 0.7083333 } ;
+test slow-walks    { -3.1415927 0.0 0.01 Fox  walking }  [ gait .blend ]  =>  { 0.0 } ;
+test tail-bind     { }  [ 0u 0.0 fox.b-tail03-014 bone-pos ]  =>  { -0.000032086396 28.084059 -67.301575 v3 } ;
+test tail-world    { 0.0 28.0 -100.0 v3  1.0 0.0 2.0 Pos  0.0  0.01 }  [ to-world ]  =>  { 1.0 0.28 1.0 v3 } ;
+test mid-blends      { 0.0 0.0 0.01 Fox  walking }  [ gait .blend ]  =>  { 0.36000001 } ;

@@ -1,0 +1,143 @@
+const MAX-ENTITIES 64
+const TAU 6.2831855
+
+enum PlayerState { Active | Hurt { timer:i32 } | Down }
+
+component Pos    v2
+component Enemy  { speed:f32 }
+component Player PlayerState
+component Game   { clock:i32 alive:i32 spawned:i32 hp:i32 }
+
+device Time { dt ( -- f32 ) }
+device Rng  { unit ( -- f32 ) }
+device Cmd  { spawn-player ( Pos Player Game -- )  spawn-enemy ( Pos Enemy -- )  despawn ( Entity -- ) }
+input Pad { move-x:axis  move-y:axis }
+
+: xorshift32 ( x:u32 -- u32 )
+  x  x 13 shl xor :> a
+  a  a 17 shr xor :> b
+  b  b 5 shl xor ;
+
+handler seeded for Rng ( seed:u32 )
+  state s u32 seed
+  : unit ( -- f32 )  s xorshift32 dup set-s  u32>unit ;
+;
+
+layer Host  Time arg  Rng 2024u seeded  Cmd world ;
+
+# ---- pure words ----
+
+: in-arena ( p:Pos -- bool )
+  p.x 0.0 f>=  p.x 320.0 f<= and  p.y 0.0 f>= and  p.y 180.0 f<= and ;
+
+: clamp-arena ( p:Pos -- Pos )
+  ensures in-arena
+  p.x 0.0 320.0 fclamp  p.y 0.0 180.0 fclamp  Pos ;
+
+: walk ( p:Pos ax:f32 ay:f32 -- Pos ) +Time
+  p.x ax 100.0 f* Time.dt f* f+
+  p.y ay 100.0 f* Time.dt f* f+  Pos  clamp-arena ;
+
+: steer-to ( from:Pos to:Pos speed:f32 -- Pos ) +Time
+  requires [ drop drop drop speed 0.0 f>= ]
+  speed Time.dt f* :> step
+  from to v2.dist :> d
+  d step f<=  [ to ]  [ from  to from v2.sub step d f/ v2.scale  v2.add ]  if ;
+
+: down? ( s:Player -- bool )
+  s { Active [ false ]  Hurt [ drop false ]  Down [ true ] } match ;
+
+: hurt-active ( g:Game -- Player Game )
+  g  g.hp 1 i- >>hp :> g1
+  g1.hp 0 i<=  [ Down Player ]  [ 30 Hurt Player ]  if  g1 ;
+
+: hurt ( s:Player g:Game -- Player Game )
+  s { Active [ g hurt-active ]  Hurt [ drop s g ]  Down [ s g ] } match ;
+
+: due? ( clock:i32 alive:i32 -- bool )
+  clock 30 imod 0 i=  alive 8 i<  and ;
+
+: spawn-pos ( u:f32 -- Pos )
+  u TAU f* :> a
+  a fcos 80.0 f* 160.0 f+   a fsin 80.0 f* 90.0 f+  Pos ;
+
+: enemy-speed ( u:f32 -- f32 )  40.0 u f* 20.0 f+ ;
+
+# ---- systems ----
+
+system move-player ( p:Pos s:Player -- Pos ) +Time +Pad
+  s down?  [ p ]  [ p Pad.move-x Pad.move-y walk ]  if ;
+
+system recover ( s:Player -- Player )
+  s {
+    Active [ Active Player ]
+    Hurt   [ 1 i- :> t  t 0 i<= [ Active Player ] [ t Hurt Player ] if ]
+    Down   [ Down Player ]
+  } match ;
+
+pairs chase ( ep:Pos k:Enemy & pp:Pos s:Player -- Pos ) +Time
+  ep pp k.speed steer-to ;
+
+pairs touch ( e:Entity ep:Pos k:Enemy & s:Player g:Game pp:Pos -- Enemy & Player Game ) +Cmd
+  k.speed 0.0 f>  ep pp v2.dist 8.0 f<  and
+  [ e Cmd.despawn  k 0.0 >>speed  s  g g.alive 1 i- >>alive  hurt ]
+  [ k s g ]  if ;
+
+: do-spawn ( g:Game -- Game ) +Rng +Cmd
+  Rng.unit :> u1  Rng.unit :> u2
+  u1 spawn-pos  u2 enemy-speed Enemy  Cmd.spawn-enemy
+  g  g.alive 1 i+ >>alive  g.spawned 1 i+ >>spawned ;
+
+system spawn ( s:Player g:Game -- Game ) +Rng +Cmd
+  g  g.clock 1 i+ >>clock :> g1
+  s down? not  g1.clock g1.alive due?  and  [ g1 do-spawn ]  [ g1 ]  if ;
+
+# ---- exports ----
+
+: reset ( World -- World ) +Cmd
+  drop empty-world  160.0 90.0 Pos  Active Player  0 0 0 3 Game  Cmd.spawn-player ;
+
+: tick ( World -- World ) +Time +Pad +Rng +Cmd
+  [ move-player ] each  [ recover ] each  [ chase ] each-pair  [ touch ] each-pair  [ spawn ] each ;
+
+export reset tick
+
+# ---- tests ----
+
+test clamp-low     { -5.0 200.0 Pos }  [ clamp-arena ]  =>  { 0.0 180.0 Pos } ;
+test clamp-high    { 330.0 -1.0 Pos }  [ clamp-arena ]  =>  { 320.0 0.0 Pos } ;
+test clamp-inside  { 12.5 7.5 Pos }    [ clamp-arena ]  =>  { 12.5 7.5 Pos } ;
+test walk-zero     { 10.0 20.0 Pos 0.0 0.0 }  [ walk ]  =>  { 10.0 20.0 Pos } ;
+test walk-wall     { 320.0 0.0 Pos 1.0 -1.0 }  [ walk ]  =>  { 320.0 0.0 Pos } ;
+test walk-right    { 10.0 20.0 Pos 0.6 0.0 }  [ walk :> r r.x ]  =>  { 11.0 } ;
+test steer-arrive  { 0.0 0.0 Pos 0.25 0.0 Pos 30.0 }  [ steer-to ]  =>  { 0.25 0.0 Pos } ;
+test steer-step    { 0.0 0.0 Pos 10.0 0.0 Pos 30.0 }  [ steer-to ]  =>  { 0.5 0.0 Pos } ;
+test steer-still   { 0.0 0.0 Pos 10.0 0.0 Pos 0.0 }  [ steer-to ]  =>  { 0.0 0.0 Pos } ;
+test hurt-active   { Active Player 0 0 0 3 Game }  [ hurt ]  =>  { 30 Hurt Player 0 0 0 2 Game } ;
+test hurt-last     { Active Player 0 0 0 1 Game }  [ hurt ]  =>  { Down Player 0 0 0 0 Game } ;
+test hurt-hurt     { 5 Hurt Player 0 0 0 2 Game }  [ hurt ]  =>  { 5 Hurt Player 0 0 0 2 Game } ;
+test hurt-down     { Down Player 0 0 0 0 Game }  [ hurt ]  =>  { Down Player 0 0 0 0 Game } ;
+test recover-tick  { 5 Hurt Player }  [ recover ]  =>  { 4 Hurt Player } ;
+test recover-done  { 1 Hurt Player }  [ recover ]  =>  { Active Player } ;
+test recover-act   { Active Player }  [ recover ]  =>  { Active Player } ;
+test recover-down  { Down Player }  [ recover ]  =>  { Down Player } ;
+test due-yes       { 30 7 }  [ due? ]  =>  { true } ;
+test due-full      { 30 8 }  [ due? ]  =>  { false } ;
+test due-off       { 31 0 }  [ due? ]  =>  { false } ;
+test due-zero      { 0 0 }  [ due? ]  =>  { true } ;
+test spawn-pos-0   { 0.0 }  [ spawn-pos ]  =>  { 240.0 90.0 Pos } ;
+test speed-half    { 0.5 }  [ enemy-speed ]  =>  { 40.0 } ;
+test speed-zero    { 0.0 }  [ enemy-speed ]  =>  { 20.0 } ;
+test down-yes      { Down Player }  [ down? ]  =>  { true } ;
+test down-no       { 3 Hurt Player }  [ down? ]  =>  { false } ;
+test touch-hit     { 1 Entity 160.0 90.0 Pos 30.0 Enemy  Active Player 0 2 2 3 Game 163.0 90.0 Pos }  [ touch ]
+                   =>  { 0.0 Enemy 30 Hurt Player 0 1 2 2 Game } ;
+test touch-far     { 1 Entity 160.0 90.0 Pos 30.0 Enemy  Active Player 0 2 2 3 Game 168.0 90.0 Pos }  [ touch ]
+                   =>  { 30.0 Enemy Active Player 0 2 2 3 Game } ;
+test touch-spent   { 1 Entity 160.0 90.0 Pos 0.0 Enemy  Active Player 0 2 2 3 Game 160.0 90.0 Pos }  [ touch ]
+                   =>  { 0.0 Enemy Active Player 0 2 2 3 Game } ;
+test spawn-tick    { Active Player 0 0 0 3 Game }  [ spawn ]  =>  { 1 0 0 3 Game } ;
+test spawn-due     { Active Player 29 0 0 3 Game }  [ spawn ]  =>  { 30 1 1 3 Game } ;
+test spawn-down    { Down Player 29 0 0 0 Game }  [ spawn ]  =>  { 30 0 0 0 Game } ;
+test chase-step    { 0.0 0.0 Pos 30.0 Enemy 10.0 0.0 Pos Active Player }  [ chase ]  =>  { 0.5 0.0 Pos } ;
+test rng-first     { }  [ Rng.unit Rng.unit f< ]  =>  { true } ;

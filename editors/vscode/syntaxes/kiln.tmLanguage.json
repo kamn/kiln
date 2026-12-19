@@ -1,0 +1,312 @@
+{
+ "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+ "name": "Kiln",
+ "scopeName": "source.kiln",
+ "fileTypes": [
+  "kiln"
+ ],
+ "patterns": [
+  {
+   "include": "#comment"
+  },
+  {
+   "include": "#string"
+  },
+  {
+   "include": "#signature"
+  },
+  {
+   "include": "#items"
+  },
+  {
+   "include": "#quotation"
+  },
+  {
+   "include": "#braces"
+  },
+  {
+   "include": "#effects"
+  },
+  {
+   "include": "#bind"
+  },
+  {
+   "include": "#keywords"
+  },
+  {
+   "include": "#numbers"
+  },
+  {
+   "include": "#types"
+  }
+ ],
+ "repository": {
+  "comment": {
+   "name": "comment.line.number-sign.kiln",
+   "match": "(?<!\\S)(#).*$",
+   "captures": {
+    "1": {
+     "name": "punctuation.definition.comment.kiln"
+    }
+   }
+  },
+  "string": {
+   "name": "string.quoted.double.kiln",
+   "begin": "(?<!\\S)\"",
+   "end": "\"",
+   "beginCaptures": {
+    "0": {
+     "name": "punctuation.definition.string.begin.kiln"
+    }
+   },
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.definition.string.end.kiln"
+    }
+   }
+  },
+  "signature": {
+   "name": "meta.signature.kiln",
+   "begin": "(?<!\\S)\\((?![^\\s\\[\\]{}()])",
+   "end": "(?<!\\S)\\)(?![^\\s\\[\\]{}()])",
+   "beginCaptures": {
+    "0": {
+     "name": "punctuation.section.signature.begin.kiln"
+    }
+   },
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.section.signature.end.kiln"
+    }
+   },
+   "patterns": [
+    {
+     "include": "#comment"
+    },
+    {
+     "match": "(?<!\\S)--(?![^\\s\\[\\]{}()])",
+     "name": "keyword.operator.stack-separator.kiln"
+    },
+    {
+     "match": "(?<!\\S)([^\\s:()\\[\\]{}]+)(:)(?=\\S)",
+     "captures": {
+      "1": {
+       "name": "variable.parameter.kiln"
+      },
+      "2": {
+       "name": "punctuation.separator.type.kiln"
+      }
+     }
+    },
+    {
+     "include": "#types"
+    },
+    {
+     "include": "#numbers"
+    }
+   ]
+  },
+  "items": {
+   "patterns": [
+    {
+     "match": "(?<!\\S)(?:(private)\\s+)?(:)\\s+([^\\s\\[\\]{}()]+)",
+     "captures": {
+      "1": {
+       "name": "storage.modifier.private.kiln"
+      },
+      "2": {
+       "name": "keyword.declaration.word.kiln"
+      },
+      "3": {
+       "name": "entity.name.function.kiln"
+      }
+     }
+    },
+    {
+     "match": "(?<!\\S)(system|pairs|ui|test|prop|export)\\s+([^\\s\\[\\]{}()]+)",
+     "captures": {
+      "1": {
+       "name": "keyword.declaration.$1.kiln"
+      },
+      "2": {
+       "name": "entity.name.function.kiln"
+      }
+     }
+    },
+    {
+     "match": "(?<!\\S)(?:(private)\\s+)?(const)\\s+([^\\s\\[\\]{}()]+)",
+     "captures": {
+      "1": {
+       "name": "storage.modifier.private.kiln"
+      },
+      "2": {
+       "name": "storage.type.const.kiln"
+      },
+      "3": {
+       "name": "variable.other.constant.kiln"
+      }
+     }
+    },
+    {
+     "match": "(?<!\\S)(?:(private)\\s+)?(component|record|enum|error|device|layer|resource|event|input|font|theme|scene|asset|data|effects)\\s+([^\\s\\[\\]{}()]+)",
+     "captures": {
+      "1": {
+       "name": "storage.modifier.private.kiln"
+      },
+      "2": {
+       "name": "storage.type.$2.kiln"
+      },
+      "3": {
+       "name": "entity.name.type.kiln"
+      }
+     }
+    },
+    {
+     "match": "(?<!\\S)(extern\\s+)?(handler)\\s+([^\\s\\[\\]{}()]+)",
+     "captures": {
+      "1": {
+       "name": "storage.modifier.extern.kiln"
+      },
+      "2": {
+       "name": "storage.type.handler.kiln"
+      },
+      "3": {
+       "name": "entity.name.function.kiln"
+      }
+     }
+    },
+    {
+     "match": "(?<!\\S)(use)(?![^\\s\\[\\]{}()])",
+     "name": "keyword.control.import.kiln"
+    },
+    {
+     "match": "(?<!\\S)(private)(?![^\\s\\[\\]{}()])",
+     "name": "storage.modifier.private.kiln"
+    },
+    {
+     "match": "(?<!\\S);(?![^\\s\\[\\]{}()])",
+     "name": "punctuation.terminator.kiln"
+    }
+   ]
+  },
+  "quotation": {
+   "name": "meta.quotation.kiln",
+   "begin": "(?<!\\S)\\[(?![^\\s\\[\\]{}()])",
+   "end": "(?<!\\S)\\](?![^\\s\\[\\]{}()])",
+   "beginCaptures": {
+    "0": {
+     "name": "punctuation.section.quotation.begin.kiln"
+    }
+   },
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.section.quotation.end.kiln"
+    }
+   },
+   "patterns": [
+    {
+     "include": "$self"
+    }
+   ]
+  },
+  "braces": {
+   "name": "meta.block.kiln",
+   "begin": "(?<!\\S)\\{(?![^\\s\\[\\]{}()])",
+   "end": "(?<!\\S)\\}(?![^\\s\\[\\]{}()])",
+   "beginCaptures": {
+    "0": {
+     "name": "punctuation.section.block.begin.kiln"
+    }
+   },
+   "endCaptures": {
+    "0": {
+     "name": "punctuation.section.block.end.kiln"
+    }
+   },
+   "patterns": [
+    {
+     "include": "$self"
+    }
+   ]
+  },
+  "effects": {
+   "patterns": [
+    {
+     "match": "(?<!\\S)\\+[A-Z][\\w-]*(?![^\\s\\[\\]{}()])",
+     "name": "storage.modifier.need.kiln"
+    },
+    {
+     "match": "(?<!\\S)![A-Z][\\w-]*(?![^\\s\\[\\]{}()])",
+     "name": "support.type.exception.fail.kiln"
+    }
+   ]
+  },
+  "bind": {
+   "match": "(?<!\\S)(:>)\\s+([^\\s\\[\\]{}()]+)",
+   "captures": {
+    "1": {
+     "name": "keyword.operator.bind.kiln"
+    },
+    "2": {
+     "name": "variable.other.kiln"
+    }
+   }
+  },
+  "keywords": {
+   "patterns": [
+    {
+     "match": "(?<!\\S)(if|when|unless|each|each-pair|each-in|match|catch|fail|provide|for|find|count)(?![^\\s\\[\\]{}()])",
+     "name": "keyword.control.kiln"
+    },
+    {
+     "match": "(?<!\\S)(given|range|runs|requires|ensures|where|with|without|near|first|second|alive|emits|is|place|interpolated|state)(?![^\\s\\[\\]{}()])",
+     "name": "keyword.other.kiln"
+    },
+    {
+     "match": "(?<!\\S)=>(?![^\\s\\[\\]{}()])",
+     "name": "keyword.operator.expect.kiln"
+    },
+    {
+     "match": "(?<!\\S)(dup|drop|swap)(?![^\\s\\[\\]{}()])",
+     "name": "support.function.stack.kiln"
+    },
+    {
+     "match": "(?<!\\S)(true|false)(?![^\\s\\[\\]{}()])",
+     "name": "constant.language.boolean.kiln"
+    }
+   ]
+  },
+  "numbers": {
+   "patterns": [
+    {
+     "match": "(?<!\\S)0x[0-9a-fA-F]+u?(?![^\\s\\[\\]{}()])",
+     "name": "constant.numeric.hex.kiln"
+    },
+    {
+     "match": "(?<!\\S)-?\\d+\\.\\d+(?![^\\s\\[\\]{}()])",
+     "name": "constant.numeric.float.kiln"
+    },
+    {
+     "match": "(?<!\\S)-?\\d+/\\d+(?![^\\s\\[\\]{}()])",
+     "name": "constant.numeric.fraction.kiln"
+    },
+    {
+     "match": "(?<!\\S)-?\\d+u?(?![^\\s\\[\\]{}()])",
+     "name": "constant.numeric.integer.kiln"
+    }
+   ]
+  },
+  "types": {
+   "patterns": [
+    {
+     "match": "(?<!\\S)(i32|u32|f32|bool|v2|v3|Entity|World)(\\[\\d*\\])?(?![^\\s\\[\\]{}()])",
+     "name": "storage.type.primitive.kiln"
+    },
+    {
+     "match": "(?<!\\S)[A-Z][\\w-]*(?:\\[\\d*\\])?(?=[\\s\\[\\]{}().]|$)",
+     "name": "entity.name.type.kiln"
+    }
+   ]
+  }
+ }
+}

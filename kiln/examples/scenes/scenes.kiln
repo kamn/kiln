@@ -1,0 +1,98 @@
+# scenes.kiln: title -> play -> game over -> title.
+# One entity (the host calls tick(1)) holds the game: the player's x, one falling rock, a timer and the score.
+# Dodge the rock; when it hits you the game is over. The Rng is a Kiln handler, so its state is in snapshots.
+const MAX-ENTITIES 16          # a small world: 16 entries per column instead of 262,144
+
+component Player f32           # x
+component Rock   v2
+component Game   { timer:i32 score:i32 }
+
+device Time   { dt ( -- f32 ) }
+device Screen { dot ( v2 f32 -- ) }
+
+input Pad { start:pressed  steer:axis  ui-point:point  ui-click:pressed }
+
+font body "fonts/InstrumentSans.ttf" 16
+theme Menu
+  panel         bg 0x101214e6  radius 6  pad 16  gap 8
+  hbox          gap 8
+  label         fg 0xe4e6e1ff  font body
+  button        bg 0x2a47c9ff  fg 0xffffffff  radius 4  pad 6 14  font body
+  button:hover  bg 0x3a57d9ff
+;
+
+use std.random   # device Rng, the seeded xorshift32 handler (kiln/std/random.kiln)
+handler fixed for Time ( step:f32 )
+  : dt ( -- f32 )  step ;
+;
+layer Game  Time 1/60 fixed  Rng 7u seeded  Screen draw-list ;
+
+const W     4.0                # the field is -W..W wide
+const TOP   10.0               # rocks start here and fall to 0
+const FALL  5.0
+const SPEED 6.0
+
+# ---- the scenes: each names its tick word and, optionally, a draw word; the first one starts ----
+scene Title     tick title ;
+scene Play      tick play  draw play-draw ;
+scene GameOver  tick ended ;
+
+# transitions as plain words, so Kiln tests can check every edge
+: title-next ( start:bool -- Scene )  start [ Play ] [ Title ] if ;
+: play-next  ( hit:bool -- Scene )    hit [ GameOver ] [ Play ] if ;
+: over-next  ( back:bool -- Scene )   back [ Title ] [ GameOver ] if ;
+
+: start? ( clicked:bool -- bool ) +Pad  clicked Pad.start-pressed? or ;
+
+# ---- Title ----
+ui title-menu ( -- bool ) +Ui
+  [ "Kiln Scenes" label  "Start" button ] panel  center 0.0 place ;
+system new-game ( -- Player Rock Game )  0.0 Player  0.0 TOP Rock  0 0 Game ;
+: title ( World -- World ) +Ui +Pad +Scene
+  title-menu start? :> go
+  go [ [ new-game ] each ] when
+  go title-next Scene.go ;
+
+# ---- Play ----
+: hit? ( p:Player r:Rock -- bool )  r.y 1.0 f<  r.x p f- fabs 1.0 f<  and ;
+: slide ( p:Player -- Player ) +Pad +Time  p  Pad.steer SPEED Time.dt f* f*  f+  W fneg W fclamp  Player ;
+# the rock falls; below 0 it starts again at the top at a random x, and the player scores
+: fall ( r:Rock g:Game -- Rock Game ) +Time +Rng
+  r.y FALL Time.dt f* f-  :> y
+  y 0.0 f<
+  [ Rng.unit 2.0 f* 1.0 f- W f*  TOP Rock  g g.score 1 i+ >>score ]
+  [ r y >>y  g ]  if ;
+ui play-hud ( score:i32 -- ) +Ui
+  [ "Score" label  score number ] hbox  top-left 16.0 place ;
+system play-step ( p:Player r:Rock g:Game -- Player Rock Game ) +Pad +Time +Rng +Ui +Scene
+  p slide :> p2
+  r g fall :> g2 :> r2
+  g2.score play-hud
+  p2 r2 hit? play-next Scene.go
+  p2 r2  g2 g2.timer 1 i+ >>timer ;
+: play ( World -- World ) +Pad +Time +Rng +Ui +Scene  [ play-step ] each ;
+
+system draw-play ( p:Player r:Rock -- ) +Screen  p 0.0 v2 0.5 Screen.dot  r 0.3 Screen.dot ;
+: play-draw ( World -- World ) +Screen  [ draw-play ] each ;
+
+# ---- GameOver ----
+ui over-menu ( score:i32 -- bool ) +Ui
+  [ "Game over" label  [ "Score" label  score number ] hbox  "Title" button ] panel  center 0.0 place ;
+system over-step ( g:Game -- ) +Ui +Pad +Scene  g.score over-menu start? over-next Scene.go ;
+: ended ( World -- World ) +Ui +Pad +Scene  [ over-step ] each ;
+
+export tick draw
+
+test title-stays        { false }  [ title-next ]  =>  { Title } ;
+test title-starts       { true }   [ title-next ]  =>  { Play } ;
+test play-continues     { false }  [ play-next ]   =>  { Play } ;
+test play-ends-on-hit   { true }   [ play-next ]   =>  { GameOver } ;
+test over-stays         { false }  [ over-next ]   =>  { GameOver } ;
+test over-back-to-title { true }   [ over-next ]   =>  { Title } ;
+test hit-close          { 0.0 Player  0.5 0.5 Rock }  [ hit? ]  =>  { true } ;
+test miss-wide          { 0.0 Player  3.0 0.5 Rock }  [ hit? ]  =>  { false } ;
+test miss-high          { 0.0 Player  0.0 5.0 Rock }  [ hit? ]  =>  { false } ;
+test new-game-resets    { }  [ new-game ]  =>  { 0.0 Player  0.0 TOP Rock  0 0 Game } ;
+test click-starts       { true }  [ start? ]  =>  { true } ;
+# Scene.go only takes effect at the end of the tick
+test go-is-deferred     { }  [ GameOver Scene.go  Scene.current ]  =>  { Title } ;

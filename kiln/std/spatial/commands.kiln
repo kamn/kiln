@@ -1,0 +1,89 @@
+# Wire format generated from the project's draw-list metadata. Row
+# per tag: record length in words, command, then up to 12 slot offsets.
+# Low byte is the current offset, high byte the previous one, or zero
+# for an uninterpolated field. See runtime/spatial.ts.
+use "mesh.kiln"
+layer Commands3 Store3 32 buffers ;
+
+const STRIDE3 14
+const LOOK3 1
+const SKY3 2
+const LIGHT3 3
+const SHADOWS3 4
+const SOLID3 5
+const TRIANGLE3 6
+const MODEL3 7
+const BODY3 8
+const CUBE3 9
+const PROP3 10
+const MESH3 11
+record Draw3 { start:i32 row:i32 op:i32 alpha:f32 }
+record SceneSettings { view:View3 top:i32 bottom:i32 sun:v3 ambient:f32 focus:v3 radius:f32 }
+
+: command3 ( i:i32 tagged:i32 alpha:f32 -- Draw3 i32 ) +Store3
+  tagged 0 i= [ 1 ] [ LIST3 i Store3.read ] if STRIDE3 i* :> row
+  i row LAYOUT3 row 1 i+ Store3.read alpha Draw3 i LAYOUT3 row Store3.read i+ ;
+private : descriptor ( d:Draw3 slot:i32 -- i32 ) +Store3
+  LAYOUT3 d.row slot i+ 2 i+ Store3.read ;
+private : int ( d:Draw3 slot:i32 -- i32 ) +Store3
+  LIST3 d.start d slot descriptor 256 imod i+ Store3.read ;
+private : scalar ( d:Draw3 slot:i32 -- f32 ) +Store3
+  d slot descriptor :> k
+  LIST3 d.start k 256 imod i+ Store3.read-f32 :> cur
+  k 256 i< d.alpha 1.0 f>= or [ cur ] [
+    LIST3 d.start k 256 i/ 1 i- i+ Store3.read-f32 cur d.alpha lerp
+  ] if ;
+private : xyz ( d:Draw3 i:i32 -- v3 ) +Store3
+  d i scalar d i 1 i+ scalar d i 2 i+ scalar v3 ;
+
+: settings3 ( w:i32 h:i32 -- SceneSettings )
+  15.0 14.0 23.0 v3 0.0 2.2 0.0 v3 43.0 w h perspective
+  0x192741ffu 0x80abc2ffu -0.48 0.84 0.32 v3 v3.normalize 0.40 0.0 0.0 0.0 v3 18.0 SceneSettings ;
+: configure3 ( s:SceneSettings d:Draw3 -- SceneSettings ) +Store3
+  d.op LOOK3 i= [ s d 0 xyz d 3 xyz d 6 scalar s.view.width s.view.height perspective >>view ] [
+  d.op SKY3 i= [ s d 0 int >>top d 1 int >>bottom ] [
+  d.op LIGHT3 i= [ s d 0 xyz vertical safe-unit >>sun d 3 scalar clamp01 >>ambient ] [
+  d.op SHADOWS3 i= [ s d 0 xyz >>focus d 3 scalar 0.0 4096.0 fclamp >>radius ] [ s ] if
+  ] if ] if ] if ;
+
+# Existing Screen ports. The body list uses hue, with 2 for stationary
+# geometry and 3 for markers. Prop has a fixed, indexed palette.
+private : hue-channel ( x:f32 -- f32 )
+  x 6.0 fmod 3.0 f- fabs 1.0 f- clamp01 165.0 f* 84.0 f+ ;
+private : hue ( h:f32 -- v3 )
+  h 2.5 f>= [ 255.0 249.0 220.0 v3 ] [
+    h 1.5 f>= [ 121.0 145.0 163.0 v3 ] [
+      h 6.0 f* :> x x hue-channel x 4.0 f+ hue-channel x 2.0 f+ hue-channel v3
+    ] if
+  ] if ;
+data props3 u32[] { 0x6b8c4dffu 0x8c8780ffu 0x9e8066ffu 0x5c4029ffu 0x336b38ffu 0x2b47c9ffu 0x4d544dffu 0xf2591affu }
+private : body ( p:Pass3 d:Draw3 -- ) +Store3
+  d 8 scalar f>i :> kind
+  kind 0 i>= [
+    d 9 xyz :> size
+    p kind d 0 xyz d 3 scalar d 4 xyz pose3
+    kind 0 i= [ size ] [
+      kind 1 i= [ size.x size.x size.x v3 ] [ size.y size.x size.y v3 ] if
+    ] if
+    d 7 scalar hue solid3
+  ] when ;
+private : prop ( p:Pass3 d:Draw3 -- ) +Store3
+  d 7 scalar f>i :> kind
+  kind 0 i>= [
+    p kind 2 i>= [ kind 1 i+ ] [ kind ] if
+    d 0 xyz 0.0 vertical pose3 d 3 xyz props3 d 6 scalar f>i 0 7 clamp-int at rgb3 solid3
+  ] when ;
+: emit3 ( p:Pass3 d:Draw3 -- ) +Store3
+  d.op SOLID3 i= [
+    p d 0 int d 1 xyz d 7 scalar d 8 xyz pose3 d 4 xyz d 11 int rgb3 solid3
+  ] when
+  d.op TRIANGLE3 i= [ p d 0 xyz d 3 xyz d 6 xyz d 9 int rgb3 surface3 ] when
+  d.op MODEL3 i= [
+    p d 0 int d 1 xyz d 7 scalar d 8 xyz pose3 d 4 xyz d 11 int rgb3 mesh3
+  ] when
+  d.op BODY3 i= [ p d body ] when
+  d.op CUBE3 i= [ p 0 d 0 xyz d 3 scalar d 4 xyz pose3 0.5 0.5 0.5 v3 d 7 scalar hue solid3 ] when
+  d.op PROP3 i= [ p d prop ] when
+  d.op MESH3 i= [ p d 9 int d 0 xyz d 3 xyz euler3 d 6 xyz d 10 int rgb3 mesh3 ] when ;
+
+test marker { 3.0 } [ hue ] => { 255.0 249.0 220.0 v3 } ;

@@ -1,0 +1,341 @@
+{
+ "name": "two goblins in a corridor: the second waits behind the first; a goblin killed this turn neither acts nor blocks",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "hp-35",
+   "at": 35,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "one-hit-36",
+   "at": 36,
+   "event": "Hit",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "hp-36",
+   "at": 36,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "y-37",
+   "at": 37,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "kills-37",
+   "at": 37,
+   "resource": "Hud.kills",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "foes-37",
+   "at": 37,
+   "resource": "Hud.foes",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "hp-40",
+   "at": 40,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 6
+  }
+ ]
+}

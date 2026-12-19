@@ -1,0 +1,205 @@
+{
+ "name": "start values; a wall bump, an empty drink and a blocked first action take no turn; moves do",
+ "script": [
+  {
+   "ticks": 1
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "up": true,
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drink": true,
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drink": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true,
+    "down": true
+   }
+  },
+  {
+   "ticks": 3
+  }
+ ],
+ "expect": [
+  {
+   "label": "start-x",
+   "at": 0,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "start-y",
+   "at": 0,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "start-hp",
+   "at": 0,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "start-foes",
+   "at": 0,
+   "resource": "Hud.foes",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "start-bag",
+   "at": 0,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "start-state",
+   "at": 0,
+   "resource": "Hud.state",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "idle-tick-counts",
+   "at": 1,
+   "resource": "Hud.time",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "idle-no-turn",
+   "at": 1,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "wall-no-turn",
+   "at": 2,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "wall-no-move",
+   "at": 2,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "up-first-blocks-right",
+   "at": 3,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "up-first-no-turn",
+   "at": 3,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "drink-first-blocks-right",
+   "at": 4,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "empty-drink-no-turn",
+   "at": 5,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "moves-right",
+   "at": 6,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "move-is-a-turn",
+   "at": 6,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "moves-left",
+   "at": 7,
+   "resource": "Hud.x",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "left-before-down-blocked",
+   "at": 8,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "left-blocked-no-turn",
+   "at": 8,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "no-hits",
+   "at": 8,
+   "event": "Hit",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "time-at-11",
+   "at": 11,
+   "resource": "Hud.time",
+   "op": "==",
+   "value": 11
+  }
+ ]
+}

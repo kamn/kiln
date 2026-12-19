@@ -1,0 +1,6 @@
+node_modules/
+kiln/build/
+.DS_Store
+__pycache__/
+kiln/examples/audio/sounds/
+kiln/examples/asteroids/sounds/

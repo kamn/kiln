@@ -1,0 +1,158 @@
+{
+ "name": "stand, jump straight up, run right, both keys, run into the left wall",
+ "script": [
+  {
+   "ticks": 3
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "jump": true
+   }
+  },
+  {
+   "ticks": 20
+  },
+  {
+   "ticks": 10,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 5,
+   "input": {
+    "left": true,
+    "right": true
+   }
+  },
+  {
+   "ticks": 30,
+   "input": {
+    "left": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "start-x",
+   "at": 0,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 20
+  },
+  {
+   "label": "start-y",
+   "at": 0,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  },
+  {
+   "label": "stands-still",
+   "at": 3,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  },
+  {
+   "label": "stands-vy-0",
+   "at": 3,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "jump-launches-y",
+   "at": 4,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 106
+  },
+  {
+   "label": "jump-launches-vy",
+   "at": 4,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": -8
+  },
+  {
+   "label": "apex-y",
+   "at": 12,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 78
+  },
+  {
+   "label": "apex-vy",
+   "at": 12,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "fall-speed-capped",
+   "at": 19,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "airborne-at-20",
+   "at": 20,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 111
+  },
+  {
+   "label": "lands-on-floor",
+   "at": 21,
+   "column": "Player.y",
+   "entities": 0,
+   "op": "==",
+   "value": 114
+  },
+  {
+   "label": "landing-stops-fall",
+   "at": 21,
+   "column": "Player.vy",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "runs-right",
+   "at": 34,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 40
+  },
+  {
+   "label": "both-keys-cancel",
+   "at": 39,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 40
+  },
+  {
+   "label": "left-wall-stops",
+   "at": 69,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 16
+  }
+ ]
+}

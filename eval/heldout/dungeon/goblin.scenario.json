@@ -1,0 +1,173 @@
+{
+ "name": "a potion, then a goblin chases from 8 steps away; two hits kill it; a killed goblin doesn't strike back",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "down": true
+   }
+  },
+  {
+   "ticks": 3
+  }
+ ],
+ "expect": [
+  {
+   "label": "not-chasing-yet",
+   "at": 6,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "potion-picked",
+   "at": 9,
+   "resource": "Hud.bag",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "goblin-adjacent-no-hit",
+   "at": 10,
+   "event": "Hit",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "exchange-hits",
+   "at": 11,
+   "event": "Hit",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "hero-hurt",
+   "at": 11,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "still-3-foes",
+   "at": 11,
+   "resource": "Hud.foes",
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "kill",
+   "at": 12,
+   "resource": "Hud.kills",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "foes-after-kill",
+   "at": 12,
+   "resource": "Hud.foes",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "dead-goblin-no-hit",
+   "at": 12,
+   "event": "Hit",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "hp-after-kill",
+   "at": 12,
+   "resource": "Hud.hp",
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "hero-stays-on-attack",
+   "at": 12,
+   "resource": "Hud.y",
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "turns",
+   "at": 12,
+   "resource": "Hud.turn",
+   "op": "==",
+   "value": 12
+  },
+  {
+   "label": "quiet-after",
+   "at": 13,
+   "event": "Hit",
+   "op": "==",
+   "value": 0
+  }
+ ]
+}

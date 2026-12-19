@@ -1,0 +1,61 @@
+# std.random: a seeded xorshift32 generator written as a Kiln handler, so its state is in snapshots
+# and hot reload carries it across. Declare nothing yourself: this module brings the device.
+#
+#   use std.random
+#   layer Host  Rng 1u seeded ... ;        # the seed is a u32 literal; Rng.reseed sets it at runtime
+#
+# Rng.unit ( -- f32 ) is uniform in [0, 1): the next state's top 24 bits / 2^24.
+# Rng.reseed ( u32 -- ) restarts the sequence; the state is (seed << 1) ^ 1, odd, so never 0.
+device Rng { unit ( -- f32 )  reseed ( u32 -- ) }
+
+# xorshift32 (Marsaglia): x ^= x<<13; x ^= x>>17; x ^= x<<5. A nonzero state never becomes 0.
+: xorshift32 ( x:u32 -- u32 )
+  x  x 13 shl xor :> a  a  a 17 shr xor :> b  b  b 5 shl xor ;
+handler seeded for Rng ( seed:u32 )
+  state s u32 seed
+  : unit ( -- f32 )  s xorshift32 dup set-s  u32>unit ;
+  : reseed ( u32 -- )  1 shl 1u xor set-s ;
+;
+
+: rng-range ( lo:f32 hi:f32 -- f32 ) +Rng  hi lo f-  Rng.unit f*  lo f+ ;   # uniform in [lo, hi)
+: rng-spread ( r:f32 -- f32 ) +Rng  r fneg r rng-range ;                     # uniform in [-r, r)
+# uniform integer in [lo, hi), hi > lo; exact while hi - lo < 2^24
+: rng-int ( lo:i32 hi:i32 -- i32 ) +Rng  hi lo i- i>f  Rng.unit f*  ffloor f>i  lo i+ ;
+: rng-chance? ( p:f32 -- bool ) +Rng  Rng.unit p f< ;                         # true with probability p
+: rng-coin? ( -- bool ) +Rng  0.5 rng-chance? ;
+# weighted pick: index 0, 1 or 2 with probability w_k / (w0 + w1 + w2); weights >= 0, not all 0
+: rng-pick3 ( w0:f32 w1:f32 w2:f32 -- i32 ) +Rng
+  w0 w1 f+ w2 f+  Rng.unit f* :> r
+  r w0 f<  [ 0 ]  [ r w0 w1 f+ f< [ 1 ] [ 2 ] if ]  if ;
+# the same over four weights: index 0..3
+: rng-pick4 ( w0:f32 w1:f32 w2:f32 w3:f32 -- i32 ) +Rng
+  w0 w1 f+ w2 f+ w3 f+  Rng.unit f* :> r
+  r w0 f<  [ 0 ]  [ r w0 w1 f+ f< [ 1 ] [ r w0 w1 f+ w2 f+ f< [ 2 ] [ 3 ] if ] if ]  if ;
+# Fisher-Yates from the back: each order equally likely (up to Rng.unit's 24 bits); the same seed, the same order
+: shuffle ( xs:T[*] -- T[*] ) T:any +Rng
+  xs len :> n  xs  n 1 i- [ :> k :> a  n 1 i- k i- :> i  0 i 1 i+ rng-int :> j  a i at :> x  a i  a j at set  j x set ] times ;
+
+# ---- tests: run with  bun run src/cli.ts test std/random.kiln  (an importer drops them and this layer) ----
+layer RandomTest  Rng 42u seeded ;
+
+test xorshift-1        { 1u }  [ xorshift32 ]  =>  { 270369u } ;
+test unit-42           { }  [ Rng.unit ]  =>  { 0.002643883228302002 } ;       # (xorshift32(42) >> 8) / 2^24
+test unit-sequence     { }  [ Rng.unit drop Rng.unit ]  =>  { 0.6603119373321533 } ;
+test reseed-repeats    { }  [ 7u Rng.reseed Rng.unit  7u Rng.reseed Rng.unit  f= ]  =>  { true } ;
+test range-in          { }  [ 10.0 20.0 rng-range ]  =>  { 10.026438474655151 } ;
+test spread-in         { }  [ 4.0 rng-spread ]  =>  { -3.978848934173584 } ;
+test int-range         { }  [ Rng.unit drop  3 9 rng-int ]  =>  { 6 } ;
+test int-first         { }  [ 3 9 rng-int ]  =>  { 3 } ;
+test chance-low        { }  [ 0.001 rng-chance? ]  =>  { false } ;
+test chance-high       { }  [ 0.01 rng-chance? ]  =>  { true } ;
+test coin-first        { }  [ rng-coin? ]  =>  { true } ;
+test coin-second       { }  [ Rng.unit drop rng-coin? ]  =>  { false } ;
+test pick3-first       { }  [ 1.0 1.0 1.0 rng-pick3 ]  =>  { 0 } ;
+test pick3-middle      { }  [ Rng.unit drop  1.0 1.0 1.0 rng-pick3 ]  =>  { 1 } ;
+test pick3-zero-weight { }  [ 0.0 1.0 1.0 rng-pick3 ]  =>  { 1 } ;
+test pick3-last        { }  [ 0.0 0.0 1.0 rng-pick3 ]  =>  { 2 } ;
+test pick4-last        { }  [ Rng.unit drop  1.0 0.0 0.0 1.0 rng-pick4 ]  =>  { 3 } ;
+test pick4-third       { }  [ 0.0 0.0 1.0 1.0 rng-pick4 ]  =>  { 2 } ;
+test shuffle-seeded    { [ 1 2 3 4 5 6 ] i32[8] }  [ shuffle ]  =>  { [ 5 2 3 6 4 1 ] i32[8] } ;
+test shuffle-same      { }  [ [ 1 2 3 4 5 ] i32[5] :> a  9u Rng.reseed a shuffle  9u Rng.reseed a shuffle ]  =>  { [ 3 5 4 2 1 ] i32[5]  [ 3 5 4 2 1 ] i32[5] } ;
+test shuffle-keeps     { [ 3 1 2 ] i32[4] }  [ shuffle :> s  s 1 index-of 0 i>=  s 2 index-of 0 i>=  s 3 index-of 0 i>=  and and  s len ]  =>  { true 3 } ;

@@ -1,0 +1,10 @@
+# held-out: scenes rules
+test rock-falls-and-keeps-score  { 0.0 5.0 Rock 0 3 Game }   [ fall :> g :> r  g.score  r.y 5.0 f< ]  =>  { 3 true } ;
+test passed-rock-scores          { 0.0 0.01 Rock 0 3 Game }  [ fall :> g drop  g.score ]  =>  { 4 } ;
+test passed-rock-back-on-top     { 0.0 0.01 Rock 0 3 Game }  [ fall drop :> r  r.y TOP f=  r.x W f<=  and  r.x W fneg f>=  and ]  =>  { true } ;
+test hit-at-edge-of-reach        { 0.0 Player  0.9 0.5 Rock }  [ hit? ]  =>  { true } ;
+test rock-above-head-misses      { 0.0 Player  0.0 1.5 Rock }  [ hit? ]  =>  { false } ;
+test start-key-starts            { false }  [ start? ]  =>  { false } ;
+test title-start-goes-to-play    { true }   [ title-next ]  =>  { Play } ;
+test hit-goes-to-game-over       { true }   [ play-next ]   =>  { GameOver } ;
+test new-game-player-centred     { }  [ new-game drop drop ]  =>  { 0.0 Player } ;

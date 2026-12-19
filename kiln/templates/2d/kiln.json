@@ -1,0 +1,10 @@
+{
+  "main": "game.kiln",
+  "renderer": "2d",
+  "session": { "entities": 1, "init": "reset", "per_tick": ["tick"] },
+  "native": { "scale": 4 },
+  "keys": {
+    "dx": { "neg": ["ArrowLeft", "KeyA", "pad:14"], "pos": ["ArrowRight", "KeyD", "pad:15"], "axis": 0 },
+    "dy": { "neg": ["ArrowUp", "KeyW", "pad:12"], "pos": ["ArrowDown", "KeyS", "pad:13"], "axis": 1 }
+  }
+}

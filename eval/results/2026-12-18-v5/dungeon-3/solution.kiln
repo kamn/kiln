@@ -1,0 +1,163 @@
+# Dungeon: a turn-based 16 x 12 roguelike floor. All state lives in resources.
+use "lib/bag.kiln"
+use std.grid
+
+const MAX-ENTITIES 16
+const W 16
+const H 12
+const DOOR 139          # (11, 8)
+const EXIT 173          # (13, 10)
+const SIGHT 8
+
+input Pad { up:pressed right:pressed down:pressed left:pressed drink:pressed }
+
+event Hit { attacker:i32 target:i32 dmg:i32 } cap 8     # -1 is the hero, 0..2 the enemies
+
+resource Hud { x:i32 1 y:i32 1 hp:i32 6 bag:i32 turn:i32 kills:i32 foes:i32 3 state:i32 time:i32 runs:i32 }
+# eloc/ehp: enemies in map order; taken: the floor items picked up; ended: tick the run ended on
+resource G { bag:Item[4] door:bool true ended:i32 eloc:i32[3] ehp:i32[3] taken:bool[5] }
+
+data walls i32[] {
+  1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+  1 0 0 0 0 1 0 0 0 0 0 0 0 0 0 1
+  1 0 1 1 0 1 0 1 1 0 1 1 1 0 0 1
+  1 0 1 0 0 1 0 0 1 0 0 0 1 0 0 1
+  1 0 1 0 1 1 1 0 1 0 1 0 1 1 0 1
+  1 0 0 0 0 0 1 0 0 0 1 0 0 0 0 1
+  1 1 1 0 1 0 1 1 1 1 1 0 1 1 1 1
+  1 0 0 0 1 0 0 0 0 0 0 0 0 0 0 1
+  1 0 1 1 1 1 1 0 1 1 1 0 1 1 1 1
+  1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 1
+  1 0 0 0 0 0 0 0 1 0 0 0 0 0 0 1
+  1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1
+}
+data item-cells i32[] { 84 87 123 147 162 }
+
+: item-kind ( k:i32 -- Item )  k 1 i=  [ Key ]  [ k 3 i=  [ Sword ]  [ Potion ]  if ]  if ;
+
+# 0 nothing, 1 drink, 2 up, 3 right, 4 down, 5 left: the first pressed wins
+: pick-action ( drink:bool up:bool right:bool down:bool left:bool -- i32 )
+  drink [ 1 ] [ up [ 2 ] [ right [ 3 ] [ down [ 4 ] [ left [ 5 ] [ 0 ] if ] if ] if ] if ] if ;
+: dir-dx ( a:i32 -- i32 )  a 3 i=  [ 1 ]  [ a 5 i=  [ -1 ]  [ 0 ]  if ]  if ;
+: dir-dy ( a:i32 -- i32 )  a 2 i=  [ -1 ]  [ a 4 i=  [ 1 ]  [ 0 ]  if ]  if ;
+: wall? ( c:i32 -- bool )  walls c at 1 i= ;
+: enemy-dmg ( k:i32 -- i32 )  k 2 i=  [ 2 ]  [ 1 ]  if ;
+
+private : hero-cell ( -- i32 )  Hud.y W i*  Hud.x i+ ;
+private : alive? ( k:i32 -- bool )  G.ehp k at 0 i> ;
+private : living ( -- i32 )  0 3 [ alive? [ 1 i+ ] when ] times ;
+private : bag ( -- Bag )  G.bag Bag ;
+
+# the living enemy on cell c other than enemy `skip`, or -1
+private : enemy-at ( c:i32 skip:i32 -- i32 )
+  -1 3 [ :> k  k alive?  G.eloc k at c i=  and  k skip i= not  and  [ drop k ] when ] times ;
+
+private : end-run ( s:i32 -- )  s Hud.set-state  Hud.time G.set-ended ;
+
+private : drink ( -- bool )
+  bag Potion bag-has?
+  [ bag Potion bag-take drop G.set-bag  Hud.hp 3 i+ 6 nmin Hud.set-hp  true ]  [ false ]  if ;
+
+private : open-door ( -- bool )
+  bag Key bag-has?
+  [ bag Key bag-take drop G.set-bag  false G.set-door  true ]  [ false ]  if ;
+
+private : hero-attack ( k:i32 -- )
+  bag Sword bag-has?  [ 2 ]  [ 1 ]  if :> d
+  -1 k d Hit.emit
+  G.ehp k at d i- :> hp
+  G.ehp k hp set G.set-ehp
+  hp 0 i<=  [ Hud.kills 1 i+ Hud.set-kills ]  when ;
+
+private : pick-up ( c:i32 -- )
+  5 [ :> k
+    item-cells k at c i=  G.taken k at not  and  bag len 4 i<  and
+    [ bag k item-kind bag-add drop G.set-bag  G.taken k true set G.set-taken ]  when
+  ] times ;
+
+private : move-hero ( nx:i32 ny:i32 c:i32 -- )
+  nx Hud.set-x  ny Hud.set-y  c pick-up
+  c EXIT i=  [ 1 end-run ]  when ;
+
+# a move toward (x+dx, y+dy); true when it was a turn
+private : try-move ( dx:i32 dy:i32 -- bool )
+  Hud.x dx i+ :> nx  Hud.y dy i+ :> ny  ny W i* nx i+ :> c
+  c wall?  [ false ]  [
+    c DOOR i=  G.door and  [ open-door ]  [
+      c -1 enemy-at :> k
+      k 0 i>=  [ k hero-attack  true ]  [ nx ny c move-hero  true ]  if
+    ]  if
+  ]  if ;
+
+private : hero-act ( a:i32 -- bool )
+  a 0 i=  [ false ]  [ a 1 i=  [ drink ]  [ a dir-dx a dir-dy try-move ]  if ]  if ;
+
+private : load-walls ( -- )
+  192 [ :> i  i  i wall?  i DOOR i= G.door and  or  grid-set-wall ] times ;
+
+private : enemy-act ( k:i32 -- )
+  G.eloc k at :> c  hero-cell :> h
+  c h W grid-manhattan 1 i=
+  [ k -1 k enemy-dmg Hit.emit  Hud.hp k enemy-dmg i- Hud.set-hp ]
+  [ c h W H grid-path
+    [ h grid-cost SIGHT i<=
+      [ c h grid-next :> nx
+        nx k enemy-at 0 i<  [ G.eloc k nx set G.set-eloc ]  when ]  when ]  when ]
+  if ;
+
+private : enemies-act ( -- )
+  load-walls
+  3 [ :> k  k alive?  [ k enemy-act ]  when ] times
+  Hud.hp 0 i<=  [ 2 end-run ]  when ;
+
+private : play ( -- )
+  Pad.drink-pressed? Pad.up-pressed? Pad.right-pressed? Pad.down-pressed? Pad.left-pressed?
+  pick-action hero-act
+  [ Hud.turn 1 i+ Hud.set-turn
+    Hud.state 0 i=  [ enemies-act ]  when ]  when ;
+
+private : new-floor ( -- )
+  G.reset
+  [ 26 120 170 ] i32[3] G.set-eloc
+  [ 2 2 4 ] i32[3] G.set-ehp
+  [ false false false false false ] bool[5] G.set-taken ;
+
+private : restart ( -- )
+  Hud.time :> t  Hud.runs :> r
+  Hud.reset  new-floor
+  t Hud.set-time  r 1 i+ Hud.set-runs ;
+
+# a per-entity copy of the hero's state, so the world columns move as the game does
+component View { x:i32 y:i32 hp:i32 time:i32 }
+system mirror ( -- View ) +Hud  Hud.x Hud.y Hud.hp Hud.time View ;
+
+private : finish ( -- )  living Hud.set-foes  bag len Hud.set-bag ;
+
+: reset ( World -- World ) +Hud +G  Hud.reset  new-floor ;
+
+: tick ( World -- World ) +Hud +G +PathGrid +Hit +Pad
+  Hud.time 1 i+ Hud.set-time
+  Hud.state 0 i=  [ play ]  [ Hud.time G.ended 60 i+ i=  [ restart ]  when ]  if
+  finish  [ mirror ] each ;
+
+export reset tick
+
+test action-first   { true true false false true }  [ pick-action ]  =>  { 1 } ;
+test action-right   { false false true true false }  [ pick-action ]  =>  { 3 } ;
+test action-left    { false false false false true }  [ pick-action ]  =>  { 5 } ;
+test action-none    { false false false false false }  [ pick-action ]  =>  { 0 } ;
+test dirs           { }  [ 2 dir-dx 2 dir-dy 3 dir-dx 4 dir-dy 5 dir-dx ]  =>  { 0 -1 1 1 -1 } ;
+test walls-map      { }  [ 0 wall? 17 wall? DOOR wall? 21 wall? ]  =>  { true false false true } ;
+test kinds          { }  [ 0 item-kind 1 item-kind 3 item-kind ]  =>  { Potion Key Sword } ;
+test ogre-hits-two  { }  [ 2 enemy-dmg 0 enemy-dmg ]  =>  { 2 1 } ;
+test reset-hud      { }  [ new-floor Hud.x Hud.y Hud.hp Hud.foes living ]  =>  { 1 1 6 3 3 } ;
+test walk-right     { }  [ new-floor 1 0 try-move Hud.x ]  =>  { true 2 } ;
+test bump-wall      { }  [ new-floor 0 -1 try-move Hud.x Hud.y ]  =>  { false 1 1 } ;
+test drink-empty    { }  [ new-floor 1 hero-act ]  =>  { false } ;
+test attack-goblin  { }  [ new-floor 0 hero-attack 0 hero-attack G.ehp 0 at Hud.kills living ]
+  =>  { 0 1 2 }  emits Hit { Hit -1 0 1  Hit -1 0 1 } ;
+test goblin-chases  { }  [ new-floor 6 Hud.set-x 1 Hud.set-y 0 enemy-act G.eloc 0 at ]  =>  { 25 } ;
+test far-waits      { }  [ new-floor 1 enemy-act G.eloc 1 at ]  =>  { 120 } ;
+test restart-keeps  { }  [ new-floor 50 Hud.set-time 2 Hud.set-runs 3 Hud.set-turn restart Hud.time Hud.runs Hud.turn ]
+  =>  { 50 3 0 } ;
+test mirror-hud     { }  [ mirror ]  =>  { 1 1 6 0 View } ;

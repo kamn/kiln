@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Physics Determinism</title>
+<style>
+  :root { --bg: #fff; --fg: #111; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111; --fg: #eee; } }
+  body { background: var(--bg); color: var(--fg); font: 14px/1.5 ui-monospace, monospace; margin: 16px; }
+  pre { white-space: pre-wrap; word-break: break-all; }
+</style>
+<!-- Serve the physics/ folder over HTTP (`bun serve.ts`), then open /determinism.html. -->
+<script type="importmap">
+{ "imports": {
+  "@dimforge/rapier3d-compat": "./node_modules/@dimforge/rapier3d-compat/dist/rapier.mjs",
+  "@dimforge/rapier3d-simd-compat": "./node_modules/@dimforge/rapier3d-simd-compat/dist/rapier.mjs",
+  "@dimforge/rapier3d-deterministic-compat": "./node_modules/@dimforge/rapier3d-deterministic-compat/dist/rapier.mjs"
+} }
+</script>
+</head>
+<body>
+<h1>Physics determinism, N = 1,000, 600 ticks</h1>
+<p>Compare these hashes with <code>bun bench.ts 1000</code>.</p>
+<pre id="out">running…</pre>
+<script type="module">
+import { VARIANTS, box3d, rapier, run } from "./scene.js";
+const out = document.getElementById("out"), results = {};
+for (const [name, v] of Object.entries(VARIANTS)) {
+  try {
+    let engine;
+    if (v.kind === "box3d") engine = await box3d(await (await fetch(v.wasm)).arrayBuffer());
+    else { const R = (await import(v.pkg)).default; await R.init(); engine = rapier(R); }
+    const r = run(engine, 1000, 600);
+    results[name] = { hashes: r.hashes, chain600: r.chain600, resting: r.resting, minY: r.minY };
+  } catch (e) { results[name] = { error: String(e) }; }
+  out.textContent = JSON.stringify(results, null, 2);
+}
+window.__results = results;
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "name": "all three actions on one tick, pulling up a seedling, watering three ticks running, re-watering a dry crop",
+  "script": [
+    { "ticks": 1, "input": { "aim": [120, 50], "plant": true, "water": true, "harvest": true } },
+    { "ticks": 1, "input": { "aim": [360, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [600, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [840, 50], "plant": true } },
+    { "ticks": 1, "input": { "aim": [840, 50], "water": true } },
+    { "ticks": 1, "input": { "aim": [840, 50], "water": true } },
+    { "ticks": 1, "input": { "aim": [840, 50], "water": true } },
+    { "ticks": 2 },
+    { "ticks": 1, "input": { "aim": [600, 50], "harvest": true } },
+    { "ticks": 189 },
+    { "ticks": 1, "input": { "aim": [360, 50], "water": true } },
+    { "ticks": 420 }
+  ],
+  "expect": [
+    { "label": "plant-water-harvest-uproots", "at": 1, "column": "Plot.planted", "entities": 0, "op": "==", "value": 0 },
+    { "label": "plant-water-harvest-no-points", "at": 1, "column": "Plot.score", "entities": 0, "op": "==", "value": 0 },
+    { "label": "pulled-seedling-no-points", "at": 10, "column": "Plot.score", "entities": 2, "op": "==", "value": 0 },
+    { "label": "pulled-seedling-empty", "at": 10, "column": "Plot.planted", "entities": 2, "op": "==", "value": 0 },
+    { "label": "triple-water-not-ripe", "at": 250, "column": "Plot.ripe", "entities": 3, "op": "==", "value": 0 },
+    { "label": "triple-water-alive-at-425", "at": 425, "column": "Plot.planted", "entities": 3, "op": "==", "value": 1 },
+    { "label": "triple-water-withers-at-426", "at": 426, "column": "Plot.planted", "entities": 3, "op": "==", "value": 0 },
+    { "label": "rewatered-alive-at-500", "at": 500, "column": "Plot.planted", "entities": 1, "op": "==", "value": 1 },
+    { "label": "rewatered-alive-at-618", "at": 618, "column": "Plot.planted", "entities": 1, "op": "==", "value": 1 },
+    { "label": "rewatered-withers-at-619", "at": 619, "column": "Plot.planted", "entities": 1, "op": "==", "value": 0 }
+  ]
+}

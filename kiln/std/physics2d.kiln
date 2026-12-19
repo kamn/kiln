@@ -1,0 +1,35 @@
+# Rigid bodies for small 2D worlds, in metres, seconds and radians.
+# Use Body2 and Collider2 together on each physical entity.
+#   : tick ( World -- World ) +Physics2  step2 ;
+# No host state. All the settings below are part of a Kiln snapshot.
+use "physics2d/dynamics.kiln"
+use "physics2d/ray.kiln"
+
+resource Physics2 { gx:f32 gy:f32 9.81 dt:f32 1/60 substeps:i32 2 iterations:i32 9 }
+
+: gravity2 ( g:v2 -- ) +Physics2  g.x Physics2.set-gx g.y Physics2.set-gy ;
+private : steps ( -- i32 ) +Physics2  Physics2.substeps 1 nmax 32 nmin ;
+system integrate2 ( b:Body2 s:Collider2 -- Body2 ) +Physics2
+  Physics2.dt steps i>f f/ :> dt
+  s.inv-mass 0.0 f> [
+    b.velocity Physics2.gx Physics2.gy v2 dt v2.scale v2.add
+  ] [ b.velocity ] if :> v
+  b v >>velocity  b.pos v dt v2.scale v2.add >>pos  b.angle b.spin dt f* f+ >>angle ;
+
+pairs collide2 ( i:Entity a:Body2 sa:Collider2 & j:Entity b:Body2 sb:Collider2 -- Body2 & Body2 )
+  i j i< [ a sa b sb resolve2 ] [ a b ] if ;
+
+: step2 ( World -- World ) +Physics2
+  Physics2.dt 0.0 f> [
+    steps [ drop
+      [ integrate2 ] each
+      Physics2.iterations 1 nmax 32 nmin [ drop [ collide2 ] each-pair ] times
+    ] times
+  ] when ;
+
+test falls { 0.0 0.0 v2 body2 1.0 1.0 circle2 }
+  [ integrate2 :> b b.velocity.y 0.0 f> b.pos.y 0.0 f> and ] => { true } ;
+test fixed { 0.0 0.0 v2 body2 1.0 0.0 circle2 }
+  [ integrate2 .pos ] => { 0.0 0.0 v2 } ;
+test moving-platform { 0.0 0.0 v2 body2 1.0 0.0 v2 >>velocity 5.0 0.2 v2 0.0 box2 }
+  [ integrate2 :> b b.pos.x 0.0 f> b.pos.y b.velocity ] => { true 0.0 1.0 0.0 v2 } ;

@@ -1,0 +1,192 @@
+{
+ "name": "no input: the first turrets alone; raiders ram, truck A goes down with its turret, then B; lost; then only the clock",
+ "script": [
+  {
+   "ticks": 300
+  }
+ ],
+ "expect": [
+  {
+   "label": "start-money",
+   "at": 0,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 40
+  },
+  {
+   "label": "start-trucks",
+   "at": 0,
+   "column": "Base.trucks",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "start-turrets",
+   "at": 0,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "start-raiders",
+   "at": 0,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "no-raider-19",
+   "at": 19,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "first-raider-20",
+   "at": 20,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "no-shot-155",
+   "at": 155,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "first-shot-156",
+   "at": 156,
+   "event": "Shot",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "two-shots-171",
+   "at": 171,
+   "event": "Shot",
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "shots-171",
+   "at": 171,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "no-ram-175",
+   "at": 175,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "first-ram",
+   "at": 176,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "rams-221",
+   "at": 221,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "a-destroyed",
+   "at": 236,
+   "column": "Base.trucks",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "its-turret-gone",
+   "at": 236,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "raiders-236",
+   "at": 236,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "still-driving-250",
+   "at": 250,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "lost-251",
+   "at": 251,
+   "column": "Base.state",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "no-trucks",
+   "at": 251,
+   "column": "Base.trucks",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "no-turrets",
+   "at": 251,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "frozen-lost",
+   "at": 300,
+   "column": "Base.lost",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "frozen-raiders",
+   "at": 300,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "clock-runs",
+   "at": 300,
+   "column": "Base.time",
+   "entities": 0,
+   "op": "==",
+   "value": 300
+  }
+ ]
+}

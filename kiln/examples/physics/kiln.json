@@ -1,0 +1,19 @@
+{
+  "name": "playground",
+  "main": "playground.kiln",
+  "title": "Kiln • Physics Playground",
+  "session": { "entities": 256, "init": "reset", "per_tick": ["tick"], "seed": 37 },
+  "renderer": "3d",
+  "keys": {
+    "move-x": { "neg": ["KeyA", "ArrowLeft", "pad:14"], "pos": ["KeyD", "ArrowRight", "pad:15"], "axis": 0 },
+    "move-z": { "neg": ["KeyW", "ArrowUp", "pad:12"], "pos": ["KeyS", "ArrowDown", "pad:13"], "axis": 1 },
+    "jump": ["Space", "pad:0"],
+    "drop": ["KeyE", "pad:1"],
+    "pop": ["KeyQ", "pad:2"],
+    "zap": ["KeyZ", "pad:3"],
+    "cut": ["KeyC", "pad:4"],
+    "moon": ["KeyM", "pad:5"]
+  },
+  "native": { "width": 640, "height": 360, "scale": 2 },
+  "out": "../../build/playground"
+}

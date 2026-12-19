@@ -1,0 +1,199 @@
+const MAX-ENTITIES 4
+font body "fonts/InstrumentSans.ttf" 14
+input Pad { ui-up:pressed  ui-down:pressed  ui-accept:pressed }
+
+# The table is in name order, so the name sort is the index order.
+record Item { name:Str price:i32 stock:i32 }
+data items Item[] {
+  "Arrows" 45 20
+  "Bow" 1250 1
+  "Lantern" 600 0
+  "Potion" 155 5
+  "Shield" 900 1
+  "Sword" 1250 2
+}
+
+# receipt kinds
+const R-WELCOME 0
+const R-FULL 1
+const R-NEED 2
+const R-BOUGHT 3
+const R-SOLD 4
+
+const BAG-MAX 6
+
+component Shop { money:i32 bought:i32 bag:i32 sort:i32 time:i32 rkind:i32 ritem:i32 ramt:i32 }
+component Inv { stock:i32[6] held:i32[6] paid:i32[6] }
+
+# ---- pure logic ----
+
+: cur-price ( base:i32 bought:i32 -- i32 )
+  bought 3 i>=  [ base  base 10 i/  i- ]  [ base ]  if ;
+
+: price-of ( i:i32 bought:i32 -- i32 )  items i at .price  bought cur-price ;
+
+: two-digits ( n:i32 -- Text )
+  n 10 i<  [ "0" n fmt-int concat ]  [ n fmt-int ]  if ;
+
+: money-text ( c:i32 -- Text )
+  c 100 i/ fmt-int "." concat  c 100 imod two-digits concat ;
+
+: name-of ( i:i32 -- Text )  items i at .name text ;
+
+# sort key for the price order: in stock by current price then name; then sold out by name
+: item-key ( i:i32 stock:i32[6] bought:i32 -- i32 )
+  stock i at 0 i>
+  [ i bought price-of 8 i*  i i+ ]
+  [ 100000 i i+ ]  if ;
+
+: rank-of ( i:i32 stock:i32[6] bought:i32 -- i32 )
+  i stock bought item-key :> ki
+  0  6 [ :> j  j stock bought item-key ki i<  [ 1 i+ ] when ] times ;
+
+: price-at ( p:i32 stock:i32[6] bought:i32 -- i32 )
+  0  6 [ :> i  i stock bought rank-of p i=  [ drop i ] when ] times ;
+
+: item-at ( p:i32 sort:i32 stock:i32[6] bought:i32 -- i32 )
+  sort 1 i=  [ p ]  [ p stock bought price-at ]  if ;
+
+: item-label ( i:i32 stock:i32[6] bought:i32 -- Text )
+  i name-of " " concat  i bought price-of money-text concat
+  " x" concat  stock i at fmt-int concat ;
+
+: bag-text ( held:i32[6] -- Text )
+  held len 0 i=
+  [ "Bag: empty" ]
+  [ "Bag: "  held [ :> it :> k  k 0 i> [ ", " concat ] when  it name-of concat ] each-in ]
+  if ;
+
+: receipt-text ( s:Shop -- Text )
+  s.rkind R-FULL i=  [ "Bag full" ]  [
+    s.rkind R-NEED i=  [ "Need " s.ramt money-text concat " more" concat ]  [
+      s.rkind R-BOUGHT i=  [ "Bought " s.ritem name-of concat " for " concat s.ramt money-text concat ]  [
+        s.rkind R-SOLD i=  [ "Sold " s.ritem name-of concat " for " concat s.ramt money-text concat ]
+        [ "Welcome" ]  if
+      ] if
+    ] if
+  ] if ;
+
+: sort-text ( sort:i32 -- Text )  sort 1 i=  [ "Sort: name" ]  [ "Sort: price" ]  if ;
+
+: buy ( s:Shop v:Inv i:i32 -- Shop Inv )
+  i s.bought price-of :> price
+  v.held len BAG-MAX i>=
+  [ s R-FULL >>rkind  v ]
+  [ s.money price i<
+    [ s R-NEED >>rkind  price s.money i- >>ramt  v ]
+    [ s  s.money price i- >>money  s.bought 1 i+ >>bought
+        R-BOUGHT >>rkind  i >>ritem  price >>ramt
+      v  v.stock i  v.stock i at 1 i- set >>stock
+         [ v.held i push ] Full [ v.held ] catch >>held
+         [ v.paid price push ] Full [ v.paid ] catch >>paid ]
+    if ]
+  if :> v2 :> s2
+  s2 v2.held len >>bag  v2 ;
+
+: sell ( s:Shop v:Inv -- Shop Inv )
+  v.held len 0 i=
+  [ s v ]
+  [ v.held len 1 i- :> k
+    v.held k at :> it
+    v.paid k at 2 i/ :> amt
+    s  s.money amt i+ >>money  R-SOLD >>rkind  it >>ritem  amt >>ramt  k >>bag
+    v  v.stock it  v.stock it at 1 i+ set >>stock
+       [ v.held pop drop ] Empty [ v.held ] catch >>held
+       [ v.paid pop drop ] Empty [ v.paid ] catch >>paid ]
+  if ;
+
+: toggle-sort ( s:Shop -- Shop )  s  1 s.sort i- >>sort ;
+
+# action: -1 none, 0..5 item position, 6 sort, 7 sell
+: apply ( s:Shop v:Inv act:i32 -- Shop Inv )
+  act 0 i>=  act 6 i<  and
+  [ s v  act s.sort v.stock s.bought item-at  buy ]
+  [ act 6 i=  [ s toggle-sort v ]  [ act 7 i=  [ s v sell ]  [ s v ]  if ]  if ]
+  if :> v2 :> s2
+  s2  s2.time 1 i+ >>time  v2 ;
+
+: start-shop ( -- Shop )  3000 0 0 0 0 R-WELCOME 0 0 Shop ;
+: start-inv ( -- Inv )  [ 20 1 0 5 1 2 ] i32[6]  i32[6]  i32[6]  Inv ;
+
+# ---- UI ----
+
+ui item-btn ( acc:i32 p:i32 s:Shop v:Inv -- i32 ) +Ui
+  p s.sort v.stock s.bought item-at :> i
+  i v.stock s.bought item-label  v.stock i at 0 i>  button-if
+  [ p ] [ acc ] if ;
+
+ui screen ( s:Shop v:Inv -- i32 ) +Ui
+  [ "Gold: " s.money money-text concat label
+    v.held bag-text label
+    s receipt-text label
+    -1
+    0 s v item-btn  1 s v item-btn  2 s v item-btn
+    3 s v item-btn  4 s v item-btn  5 s v item-btn
+    s.sort sort-text button  [ drop 6 ] when
+    "Sell"  v.held len 0 i>  button-if  [ drop 7 ] when
+  ] panel  center 0.0 place ;
+
+system run-shop ( e:Entity s:Shop v:Inv -- Shop Inv ) +Ui
+  e 0 i=  [ s v  s v screen  apply ]  [ s v ]  if ;
+
+system init-shop ( -- Shop Inv )  start-shop start-inv ;
+
+: reset ( World -- World )  [ init-shop ] each ;
+: tick ( World -- World ) +Ui  [ run-shop ] each ;
+export reset tick
+
+# ---- tests ----
+
+test money-3000   { 3000 }  [ money-text ]  =>  { "30.00" } ;
+test money-1125   { 1125 }  [ money-text ]  =>  { "11.25" } ;
+test money-36     { 36 }    [ money-text ]  =>  { "0.36" } ;
+test money-5      { 5 }     [ money-text ]  =>  { "0.05" } ;
+test price-full   { 1250 2 }  [ cur-price ]  =>  { 1250 } ;
+test price-disc   { 1250 3 }  [ cur-price ]  =>  { 1125 } ;
+test price-arrows { 45 3 }    [ cur-price ]  =>  { 41 } ;
+test price-potion { 155 4 }   [ cur-price ]  =>  { 140 } ;
+
+test sort-price-order { }
+  [ start-inv .stock :> st
+    0 0 st 0 item-at  1 0 st 0 item-at  2 0 st 0 item-at
+    3 0 st 0 item-at  4 0 st 0 item-at  5 0 st 0 item-at ]
+  =>  { 0 3 4 1 5 2 } ;
+test sort-name-order { }
+  [ start-inv .stock :> st  0 1 st 0 item-at  5 1 st 0 item-at ]  =>  { 0 5 } ;
+test sort-sold-out { }
+  [ [ 20 0 0 5 1 2 ] i32[6] :> st  4 0 st 0 item-at  5 0 st 0 item-at ]  =>  { 1 2 } ;
+
+test label-arrows { }  [ 0 start-inv .stock 0 item-label ]  =>  { "Arrows 0.45 x20" } ;
+test label-lantern { }  [ 2 start-inv .stock 0 item-label ]  =>  { "Lantern 6.00 x0" } ;
+
+test bag-empty { }  [ i32[6] bag-text ]  =>  { "Bag: empty" } ;
+test bag-three { }  [ [ 1 3 3 ] i32[6] bag-text ]  =>  { "Bag: Bow, Potion, Potion" } ;
+
+test buy-bow { }
+  [ start-shop start-inv 1 buy :> v :> s
+    s.money s.bought s.bag v.stock 1 at  s receipt-text ]
+  =>  { 1750 1 1 0 "Bought Bow for 12.50" } ;
+test buy-need { }
+  [ start-shop 100 >>money start-inv 1 buy :> v :> s  s.money s receipt-text ]
+  =>  { 100 "Need 11.50 more" } ;
+test buy-full { }
+  [ start-shop start-inv [ 0 0 0 0 0 0 ] i32[6] >>held  0 buy drop receipt-text ]
+  =>  { "Bag full" } ;
+test sell-bow { }
+  [ start-shop start-inv 1 buy sell :> v :> s
+    s.money s.bought s.bag v.stock 1 at  s receipt-text ]
+  =>  { 2375 1 0 1 "Sold Bow for 6.25" } ;
+test sell-empty { }
+  [ start-shop start-inv sell drop receipt-text ]  =>  { "Welcome" } ;
+test apply-sort { }
+  [ start-shop start-inv 6 apply drop :> s  s.sort s.time s receipt-text ]  =>  { 1 1 "Welcome" } ;
+test apply-none { }
+  [ start-shop start-inv -1 apply drop .time ]  =>  { 1 } ;
+test apply-item { }
+  [ start-shop start-inv 0 apply drop .money ]  =>  { 2955 } ;
+test discount-after-3 { }
+  [ start-shop start-inv 0 buy 0 buy 0 buy 1 buy drop :> s  s.money s.ramt ]
+  =>  { 3000 135 i- 1125 i- 1125 } ;

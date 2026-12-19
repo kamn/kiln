@@ -1,0 +1,252 @@
+# walk.kiln: a first-person walk through a seeded field of rocks, blocks and trees.
+# The world is a 200 x 200 m square, -HALF..HALF on x and z. One walker (slot 0) and a few hundred
+# static obstacles, placed by a seeded Rng at reset. Ground positions are v2: Pos.x is world x and
+# Pos.y is world z (the height axis is only used for drawing).
+#
+# Collision: move, then settle. One round of settle pushes the walker's circle out of each obstacle it
+# overlaps (circle vs circle for rocks and trunks, circle vs box for blocks) and clamps it to the world, so
+# the walls are part of the same solver; eight rounds run every tick. If the walker still overlaps anything
+# by more than TOL after that (a gap narrower than its body, a rock against the wall), the move is rejected
+# and it stays where the tick started. The bug hunt in hunt.ts looks for where this goes wrong; the bugs
+# it found in the first version (bugs/builds/walk-v1) are fixed here.
+const MAX-ENTITIES 1024
+
+const HALF  100.0      # the world is -HALF..HALF on both axes
+const R     0.4        # walker radius
+const WALK  4.0        # m/s
+const RUN   8.0        # m/s with run held
+const TURN  6.0        # rad/s at full turn axis
+const LOOK  4.0        # rad/s at full look axis
+const PITCH 1.4        # look up/down limit, rad
+const TAU   6.2831855
+const CLEAR 4.0        # nothing is placed within this distance of the spawn point
+const TOL   0.002      # m: overlap left after the last settle round that still counts as touching
+
+const ROCKS    120
+const TREES    160
+const BLOCKS   40
+const CLUSTERS 24
+const SPREAD   3.0     # cluster members fall within ±SPREAD m of the cluster centre
+
+component Pos    v2                          # x, z
+component Prev   v2                          # where the walker was at the start of the tick
+component Walker { yaw:f32 pitch:f32 speed:f32 ticks:i32 }
+component Rock   { r:f32 h:f32 }             # a boulder: a circle of radius r on the ground
+component Tree   { r:f32 h:f32 }             # a trunk: a circle of radius r
+component Block  { hx:f32 hz:f32 h:f32 }     # an axis-aligned box, half extents hx hz
+
+device Time   { dt ( -- f32 ) }
+device Boot   { seed ( -- i32 ) }
+device Cmd    { spawn-walker ( Pos Prev Walker -- )  spawn-rock ( Pos Rock -- )
+                spawn-tree ( Pos Tree -- )  spawn-block ( Pos Block -- ) }
+device Screen { prop ( v3 v3 f32 f32 -- ) }  # centre, half size, tint, mesh
+
+# input record: u32 held bits (run), u32 edge bits (none), f32 forward strafe turn look
+input Pad { forward:axis  strafe:axis  turn:axis  look:axis  run:held }
+
+use std.random   # device Rng, the seeded xorshift32 handler (kiln/std/random.kiln)
+handler fixed for Time ( step:f32 )
+  : dt ( -- f32 )  step ;
+;
+
+font body "fonts/InstrumentSans.ttf" 14
+theme Hud
+  panel   bg 0x101214cc  radius 6  pad 10 12  gap 4
+  hbox    gap 8
+  label   fg 0x9aa1a8ff  font body
+  number  fg 0xe4e6e1ff
+;
+
+layer Host  Time 1/60 fixed  Boot arg  Rng 1u seeded  Screen draw-list  Cmd world ;
+
+# ---------------------------------------------------------------- movement
+
+: heading ( yaw:f32 -- v2 )  yaw fcos  yaw fsin  v2 ;                # forward on the ground
+: side ( yaw:f32 -- v2 )  yaw fsin fneg  yaw fcos  v2 ;               # right of forward
+: wish ( yaw:f32 fwd:f32 str:f32 -- v2 )
+  yaw heading fwd v2.scale  yaw side str v2.scale  v2.add ;
+: capped ( d:v2 -- v2 )                                                # diagonal is not faster
+  d v2.len :> l  l 1.0 f>  [ d  1.0 l f/  v2.scale ]  [ d ]  if ;
+: pace ( run:bool -- f32 )  run [ RUN ] [ WALK ] if ;
+: stride ( p:Pos yaw:f32 fwd:f32 str:f32 run:bool -- Pos ) +Time
+  yaw fwd str wish capped  run pace Time.dt f*  v2.scale :> d  p d v2.add ;
+: spin ( yaw:f32 turn:f32 -- f32 ) +Time  yaw  turn TURN f* Time.dt f*  f+  TAU fmod ;
+: tilt ( pitch:f32 look:f32 -- f32 ) +Time
+  pitch  look LOOK f* Time.dt f*  f+  PITCH fneg PITCH fclamp ;
+
+system look ( w:Walker -- Walker ) +Pad +Time
+  w  w.yaw Pad.turn spin >>yaw  w.pitch Pad.look tilt >>pitch ;
+system walk ( p:Pos w:Walker -- Pos Prev ) +Pad +Time
+  p w.yaw Pad.forward Pad.strafe Pad.run? stride  p.x p.y Prev ;
+
+# ---------------------------------------------------------------- collision
+
+# push p out of a circle of radius r (plus the walker's) around c
+: push-circle ( p:Pos c:v2 r:f32 -- Pos )
+  p c v2.sub :> d  d v2.len :> l  r R f+ :> min
+  l min f<  [ p  d  min l f- l f/  v2.scale  v2.add ]  [ p ]  if ;
+
+# push p out of an axis-aligned box: from the closest point on the box, out to the walker's radius
+: closest ( p:Pos c:v2 hx:f32 hz:f32 -- v2 )
+  p.x  c.x hx f-  c.x hx f+  fclamp   p.y  c.y hz f-  c.y hz f+  fclamp  v2 ;
+: push-box ( p:Pos c:v2 hx:f32 hz:f32 -- Pos )
+  p c hx hz closest :> q  p q v2.sub :> d  d v2.len :> l
+  l R f<  [ p  d  R l f- l f/  v2.scale  v2.add ]  [ p ]  if ;
+
+pairs hit-rock ( wp:Pos & op:Pos k:Rock -- Pos )  near 8.0  where with Walker
+  wp op k.r push-circle ;
+pairs hit-tree ( wp:Pos & op:Pos t:Tree -- Pos )  near 8.0  where with Walker
+  wp op t.r push-circle ;
+pairs hit-block ( wp:Pos & op:Pos b:Block -- Pos )  near 8.0  where with Walker
+  wp op b.hx b.hz push-box ;
+
+: clamp-world ( p:Pos -- Pos )
+  HALF fneg R f+ :> lo  HALF R f- :> hi
+  p.x lo hi fclamp  p.y lo hi fclamp  Pos ;
+system bound ( p:Pos -- Pos )  where with Walker  p clamp-world ;
+
+# one pass over every obstacle near the walker, in slot order
+: resolve ( World -- World )  [ hit-rock ] each-pair  [ hit-tree ] each-pair  [ hit-block ] each-pair ;
+# one round: push out of the obstacles, then out of the walls. Repeating it lets the pushes and the clamp
+# agree where they can; where they can't (no room), the overlap stays and reject sees it.
+: settle ( World -- World )  resolve  [ bound ] each ;
+: settle4 ( World -- World )  settle settle settle settle ;
+# ponytail: a fixed 8 rounds, no early exit (that needs the walker's Pos read back into the word: T@);
+# 8 x (3 pair passes + clamp) is still microseconds per tick at MAX-ENTITIES 1024
+
+# still inside an obstacle after the last round: put the walker back where the tick started.
+# Prev ended the last tick touching nothing deeper than TOL, so it is a valid place to stand.
+: inside-circle? ( p:Pos c:v2 r:f32 -- bool )  p c v2.dist  r R f+ TOL f-  f< ;
+: inside-box? ( p:Pos c:v2 hx:f32 hz:f32 -- bool )  p  p c hx hz closest  v2.dist  R TOL f-  f< ;
+: back ( p:Pos q:Prev hit:bool -- Pos )  hit [ q.x q.y Pos ] [ p ] if ;
+pairs stay-rock ( wp:Pos q:Prev & op:Pos k:Rock -- Pos )  near 8.0  where with Walker
+  wp q  wp op k.r inside-circle?  back ;
+pairs stay-tree ( wp:Pos q:Prev & op:Pos t:Tree -- Pos )  near 8.0  where with Walker
+  wp q  wp op t.r inside-circle?  back ;
+pairs stay-block ( wp:Pos q:Prev & op:Pos b:Block -- Pos )  near 8.0  where with Walker
+  wp q  wp op b.hx b.hz inside-box?  back ;
+: reject ( World -- World )  [ stay-rock ] each-pair  [ stay-tree ] each-pair  [ stay-block ] each-pair ;
+
+# ---------------------------------------------------------------- HUD and the tick
+
+system gauge ( p:Pos q:Prev w:Walker -- Walker ) +Time
+  w  p q v2.dist Time.dt f/ >>speed  dup .ticks 1 i+ >>ticks ;
+
+ui hud ( x:i32 z:i32 t:i32 v:i32 -- ) +Ui
+  [ [ "X" label  x number  "Z" label  z number ] hbox
+    [ "Tick" label  t number ] hbox
+    [ "Speed cm/s" label  v number ] hbox ] panel
+  top-left 12.0 place ;
+system hud-step ( p:Pos w:Walker -- ) +Ui
+  p.x f>i  p.y f>i  w.ticks  w.speed 100.0 f* f>i  hud ;
+
+: tick ( World -- World ) +Pad +Time +Ui
+  [ look ] each  [ walk ] each  settle4 settle4  reject
+  [ gauge ] each  [ hud-step ] each ;
+
+# ---------------------------------------------------------------- the world at reset
+
+: rand ( lo:f32 hi:f32 -- f32 ) +Rng  hi lo f-  Rng.unit f*  lo f+ ;
+: anywhere ( -- Pos ) +Rng  HALF fneg HALF rand  HALF fneg HALF rand  Pos ;
+: near-by ( c:v2 -- Pos ) +Rng
+  c.x  SPREAD fneg SPREAD rand f+  c.y  SPREAD fneg SPREAD rand f+  Pos ;
+: clear? ( p:Pos -- bool )  p v2.len CLEAR f> ;          # keep the spawn point free
+
+: rock-at ( p:Pos -- ) +Rng +Cmd
+  0.5 2.5 rand :> r  r  0.8 1.6 rand f* :> h
+  p clear? [ p  r h Rock  Cmd.spawn-rock ] when ;
+: tree-at ( p:Pos -- ) +Rng +Cmd
+  0.15 0.45 rand :> r  5.0 9.0 rand :> h
+  p clear? [ p  r h Tree  Cmd.spawn-tree ] when ;
+: block-at ( p:Pos -- ) +Rng +Cmd
+  0.5 2.5 rand :> hx  0.5 2.5 rand :> hz  0.8 3.0 rand :> h
+  p clear? [ p  hx hz h Block  Cmd.spawn-block ] when ;
+
+: rocks ( k:i32 -- ) +Rng +Cmd   k 0 i> [ anywhere rock-at   k 1 i- rocks ] when ;
+: trees ( k:i32 -- ) +Rng +Cmd   k 0 i> [ anywhere tree-at   k 1 i- trees ] when ;
+: blocks ( k:i32 -- ) +Rng +Cmd  k 0 i> [ anywhere block-at  k 1 i- blocks ] when ;
+# a cluster: three rocks, three trees and a block within a few metres of each other
+: cluster ( c:Pos -- ) +Rng +Cmd
+  c near-by rock-at  c near-by rock-at  c near-by rock-at
+  c near-by tree-at  c near-by tree-at  c near-by tree-at  c near-by block-at ;
+: clusters ( k:i32 -- ) +Rng +Cmd  k 0 i> [ anywhere cluster  k 1 i- clusters ] when ;
+
+: reset ( World -- World ) +Boot +Rng +Cmd
+  drop empty-world  Boot.seed u32 Rng.reseed
+  0.0 0.0 Pos  0.0 0.0 Prev  0.0 0.0 0.0 0 Walker  Cmd.spawn-walker
+  ROCKS rocks  TREES trees  BLOCKS blocks  CLUSTERS clusters ;
+
+# ---------------------------------------------------------------- drawing
+# one 32-byte record per shape: centre (x, y, z), half size (x, y, z), tint, mesh; a mesh of -1 ends the list
+
+const BOX    0.0
+const SPHERE 1.0
+const CYL    2.0
+const CONE   3.0
+const END    -1.0
+const T-GROUND 0.0
+const T-ROCK   1.0
+const T-BLOCK  2.0
+const T-TRUNK  3.0
+const T-LEAVES 4.0
+const T-WALKER 5.0
+const T-EDGE   6.0
+
+system draw-rock ( p:Pos k:Rock -- ) +Screen
+  p.x  k.h 0.2 f*  p.y v3   k.r  k.h 0.5 f*  k.r v3   T-ROCK SPHERE Screen.prop ;
+system draw-block ( p:Pos b:Block -- ) +Screen
+  p.x  b.h 0.5 f*  p.y v3   b.hx  b.h 0.5 f*  b.hz v3   T-BLOCK BOX Screen.prop ;
+system draw-tree ( p:Pos t:Tree -- ) +Screen
+  p.x  t.h 0.5 f*  p.y v3   t.r  t.h 0.5 f*  t.r v3   T-TRUNK CYL Screen.prop
+  p.x  t.h 0.72 f*  p.y v3   t.r 6.0 f*  t.h 0.34 f*  t.r 6.0 f* v3   T-LEAVES CONE Screen.prop ;
+system draw-walker ( p:Pos w:Walker -- ) +Screen
+  p.x 0.9 p.y v3  R 0.9 R v3  T-WALKER CYL Screen.prop ;
+: draw ( World -- World ) +Screen
+  0.0 -0.06 0.0 v3  HALF 40.0 f+ 0.05 HALF 40.0 f+ v3  T-EDGE BOX Screen.prop    # outside the bounds
+  0.0 -0.05 0.0 v3  HALF 0.05 HALF v3  T-GROUND BOX Screen.prop                  # the walkable square
+  [ draw-rock ] each  [ draw-block ] each  [ draw-tree ] each  [ draw-walker ] each
+  0.0 0.0 0.0 v3  0.0 0.0 0.0 v3  0.0 END Screen.prop ;
+
+export reset tick draw
+
+# ---------------------------------------------------------------- tests (Time.dt is 1/60)
+
+test heading-0        { 0.0 }  [ heading ]  =>  { 1.0 0.0 v2 } ;
+test side-0           { 0.0 }  [ side ]  =>  { -0.0 1.0 v2 } ;
+test wish-forward     { 0.0 1.0 0.0 }  [ wish ]  =>  { 1.0 0.0 v2 } ;
+test wish-strafe      { 0.0 0.0 -1.0 }  [ wish ]  =>  { 0.0 -1.0 v2 } ;
+test capped-long      { 3.0 4.0 v2 }  [ capped v2.len 1.0 f- fabs 0.000001 f< ]  =>  { true } ;
+test capped-short     { 0.5 0.25 v2 }  [ capped ]  =>  { 0.5 0.25 v2 } ;
+test pace-walk        { false }  [ pace ]  =>  { WALK } ;
+test pace-run         { true }  [ pace ]  =>  { RUN } ;
+test stride-walk      { 1.0 2.0 Pos 0.0 0.75 0.0 false }  [ stride ]  =>  { 1.05 2.0 Pos } ;
+test stride-run       { 0.0 0.0 Pos 0.0 1.5 0.0 true }  [ stride .x ]  =>  { 8.0 1/60 f* } ;
+test spin-turns       { 1.0 0.5 }  [ spin ]  =>  { 1.05 } ;
+test spin-wraps       { 6.25 1.0 }  [ spin 0.2 f< ]  =>  { true } ;
+test tilt-limits      { 1.39 1.0 }  [ tilt ]  =>  { PITCH } ;
+test tilt-down        { 0.0 -0.75 }  [ tilt 0.05 f+ fabs 0.000001 f< ]  =>  { true } ;
+test look-turns       { 0.0 0.0 0.0 0 Walker }  [ look ]  =>  { 0.0 0.0 0.0 0 Walker } ;
+test walk-still       { 3.0 4.0 Pos 0.0 0.0 0.0 0 Walker }  [ walk ]  =>  { 3.0 4.0 Pos 3.0 4.0 Prev } ;
+# collision: rock of radius 1 at the origin, so the walker is pushed to 1 + R
+test circle-push      { 1.0 0.0 Pos 0.0 0.0 v2 1.0 }  [ push-circle ]  =>  { 1.0 R f+ 0.0 Pos } ;
+test circle-clear     { 2.0 0.0 Pos 0.0 0.0 v2 1.0 }  [ push-circle ]  =>  { 2.0 0.0 Pos } ;
+test circle-touching  { 1.5 0.0 Pos 0.0 0.0 v2 1.0 }  [ push-circle ]  =>  { 1.5 0.0 Pos } ;
+test circle-diagonal  { 0.5 0.5 Pos 0.0 0.0 v2 1.0 }  [ push-circle v2.len 1.4 f- fabs 0.000001 f< ]  =>  { true } ;
+test closest-side     { 3.0 0.5 Pos 0.0 0.0 v2 2.0 1.0 }  [ closest ]  =>  { 2.0 0.5 v2 } ;
+test closest-corner   { 3.0 -4.0 Pos 0.0 0.0 v2 2.0 1.0 }  [ closest ]  =>  { 2.0 -1.0 v2 } ;
+test box-push-side    { 2.25 0.5 Pos 0.0 0.0 v2 2.0 1.0 }  [ push-box ]  =>  { 2.0 R f+ 0.5 Pos } ;
+test box-clear        { 3.0 0.5 Pos 0.0 0.0 v2 2.0 1.0 }  [ push-box ]  =>  { 3.0 0.5 Pos } ;
+test box-push-corner  { 2.125 -1.125 Pos 0.0 0.0 v2 2.0 1.0 }  [ push-box 2.0 -1.0 v2 v2.dist R f- fabs 0.000001 f< ]  =>  { true } ;
+test clamp-inside     { 5.0 -7.0 Pos }  [ clamp-world ]  =>  { 5.0 -7.0 Pos } ;
+test clamp-outside    { 150.0 -150.0 Pos }  [ clamp-world ]  =>  { HALF R f-  HALF fneg R f+  Pos } ;
+test inside-touching  { 1.4 0.0 Pos 0.0 0.0 v2 1.0 }  [ inside-circle? ]  =>  { false } ;
+test inside-deep      { 1.3 0.0 Pos 0.0 0.0 v2 1.0 }  [ inside-circle? ]  =>  { true } ;
+test inside-box-face  { 2.399 0.5 Pos 0.0 0.0 v2 2.0 1.0 }  [ inside-box? ]  =>  { false } ;
+test inside-box-core  { 1.0 0.5 Pos 0.0 0.0 v2 2.0 1.0 }  [ inside-box? ]  =>  { true } ;
+test stay-rock-back   { 1.3 0.0 Pos 2.0 0.0 Prev  0.0 0.0 Pos 1.0 0.5 Rock }  [ stay-rock ]  =>  { 2.0 0.0 Pos } ;
+test stay-rock-keeps  { 1.5 0.0 Pos 2.0 0.0 Prev  0.0 0.0 Pos 1.0 0.5 Rock }  [ stay-rock ]  =>  { 1.5 0.0 Pos } ;
+test stay-block-back  { 2.2 0.5 Pos 3.0 0.5 Prev  0.0 0.0 Pos 2.0 1.0 1.0 Block }  [ stay-block ]  =>  { 3.0 0.5 Pos } ;
+test gauge-speed      { 1.0 0.0 Pos 0.0 0.0 Prev 0.0 0.0 0.0 7 Walker }  [ gauge .speed 60.0 f- fabs 0.0001 f< ]  =>  { true } ;
+test gauge-ticks      { 1.0 0.0 Pos 0.0 0.0 Prev 0.0 0.0 0.0 7 Walker }  [ gauge .ticks ]  =>  { 8 } ;
+test clear-spawn      { 1.0 1.0 Pos }  [ clear? ]  =>  { false } ;
+test clear-far        { 10.0 1.0 Pos }  [ clear? ]  =>  { true } ;

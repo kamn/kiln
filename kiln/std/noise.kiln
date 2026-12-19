@@ -1,0 +1,31 @@
+# std.noise: deterministic 2D value noise and fractal noise from a seed, written in Kiln (pure: no device).
+#   use std.noise      (brings std.math too)
+# Each integer lattice point gets a value in [0, 1) from a hash of (x, y, seed); between points the values are
+# blended with smoothstep, so the noise is continuous. Same inputs, same bits, on every host.
+use std.math
+
+# a lattice point's value: an integer hash, top 24 bits / 2^24
+: noise-hash ( x:i32 y:i32 seed:u32 -- f32 )
+  x u32 374761393u n*  y u32 668265263u n*  xor  seed xor :> h0
+  h0  h0 13 shr xor  1274126177u n* :> h1   h1  h1 16 shr xor  u32>unit ;
+private : noise-fade ( t:f32 -- f32 )  t t f*  3.0  2.0 t f*  f-  f* ;
+: noise2 ( x:f32 y:f32 seed:u32 -- f32 )                                    # in [0, 1)
+  x ffloor :> fx  y ffloor :> fy  x fx f- noise-fade :> u  y fy f- noise-fade :> v
+  fx f>i :> ix  fy f>i :> iy
+  ix iy seed noise-hash  ix 1 i+ iy seed noise-hash  u lerp
+  ix iy 1 i+ seed noise-hash  ix 1 i+ iy 1 i+ seed noise-hash  u lerp   v lerp ;
+# octaves of noise2, each at twice the frequency and half the weight (seed + k for octave k), in [0, 1)
+: fbm2 ( x:f32 y:f32 seed:u32 octaves:i32 -- f32 )
+  0.0 1.0 1.0 0.0 octaves [ :> k :> norm :> f :> a :> s
+    s  x f f*  y f f*  seed k u32 n+  noise2 a f* f+   a 0.5 f*  f 2.0 f*  norm a f+ ] times
+  :> norm drop drop :> s   norm 0.0 f>  [ s norm f/ ]  [ 0.0 ]  if ;
+
+# ---- tests: bun run src/cli.ts test std/noise.kiln ----
+test hash-fixed      { 3 7 1u }  [ noise-hash ]  =>  { 0.6991581320762634 } ;
+test at-lattice      { 3.0 7.0 1u }  [ noise2 ]  =>  { 3 7 1u noise-hash } ;
+test seed-changes    { }  [ 0.5 0.5 1u noise2  0.5 0.5 2u noise2  f= ]  =>  { false } ;
+test in-range        { }  [ 0 200 [ :> i  i i>f 0.37 f*  i i>f -0.61 f*  9u noise2 :> n  n 0.0 f>=  n 1.0 f<  and [ 1 i+ ] when ] times ]  =>  { 200 } ;
+test continuous      { }  [ 2.0 3.5 4u noise2  2.0001 3.5 4u noise2  f-  fabs 0.001 f< ]  =>  { true } ;
+test fbm-one         { }  [ 1.3 2.7 5u 1 fbm2  1.3 2.7 5u noise2  f= ]  =>  { true } ;
+test fbm-range       { }  [ 0.3 0.9 5u 4 fbm2 :> n  n 0.0 f>=  n 1.0 f<  and ]  =>  { true } ;
+test fbm-none        { 1.0 1.0 5u 0 }  [ fbm2 ]  =>  { 0.0 } ;

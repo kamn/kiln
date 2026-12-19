@@ -1,0 +1,158 @@
+const MAX-ENTITIES 32
+
+input Pad { cursor:point  place:pressed }
+
+component Base { money:i32 lives:i32 kills:i32 spawned:i32 alive:i32 towers:i32 state:i32 time:i32 }
+
+# All game state lives here; `publish` copies the scoreboard into Base each tick.
+resource G {
+  money:i32 60 lives:i32 5 kills:i32 spawned:i32 alive:i32 towers:i32 state:i32 time:i32
+  ed:i32[10] ehp:i32[10] eon:i32[10]
+  tcell:i32[32] trel:i32[32] ttg:i32[32]
+}
+
+record Spawn { t:i32 hp:i32 speed:i32 bounty:i32 }
+data spawns Spawn[] {
+  20 3 2 4  40 3 2 4  60 3 2 4  80 3 2 4
+  300 6 3 6  315 6 3 6  330 6 3 6  345 6 3 6
+  347 1 4 10  362 1 4 10
+}
+
+# position on the path at distance d
+: pos-of ( d:i32 -- i32 i32 )
+  d 200 i<= [ 20 d i+  60 ] [
+  d 360 i<= [ 220  d 140 i- ] [
+  d 520 i<= [ d 140 i-  220 ] [
+  d 640 i<= [ 380  740 d i- ] [
+  d 260 i-  100 ] if ] if ] if ] if ;
+
+: path-cell? ( c:i32 r:i32 -- bool )
+  r 1 i=  c 5 i<= and
+  c 5 i=  r 1 i>= and  r 5 i<= and  or
+  r 5 i=  c 5 i>= and  c 9 i<= and  or
+  c 9 i=  r 2 i>= and  r 5 i<= and  or
+  r 2 i=  c 9 i>= and  or ;
+
+# cell index c + 12r under the cursor, or -1
+: cell-at ( x:f32 y:f32 -- i32 )
+  x 0.0 f<  y 0.0 f< or  x 480.0 f>= or  y 320.0 f>= or
+  [ -1 ] [ x 40.0 f/ ffloor f>i  y 40.0 f/ ffloor f>i 12 i* i+ ] if ;
+
+: in-range? ( tc:i32 d:i32 -- bool )
+  d pos-of :> py :> px
+  px  tc 12 imod 40 i* 20 i+  i- :> dx
+  py  tc 12 i/ 40 i* 20 i+  i- :> dy
+  dx dx i*  dy dy i* i+  3600 i<= ;
+
+# greatest d in range, earlier spawn on a tie; -1 if none
+: pick-target ( tc:i32 -- i32 ) +G
+  -1 -1 G.spawned [ :> k :> bd :> bk
+    G.ed k at :> d
+    G.eon k at 1 i=  tc d in-range? and  d bd i> and
+    [ k d ] [ bk bd ] if
+  ] times drop ;
+
+: move-enemies ( -- ) +G
+  G.spawned [ :> k
+    G.eon k at 1 i= [
+      G.ed k at  spawns k at .speed i+ :> d
+      d 720 i>=
+      [ G.eon k 0 set G.set-eon  G.lives 1 i- G.set-lives ]
+      [ G.ed k d set G.set-ed ] if
+    ] when
+  ] times ;
+
+: shoot ( -- ) +G
+  G.tcell len [ :> t
+    G.trel t at :> r0
+    r0 0 i> [ r0 1 i- ] [ r0 ] if :> r1
+    r1 0 i= [ G.tcell t at pick-target ] [ -1 ] if :> tg
+    G.ttg t tg set G.set-ttg
+    G.trel t  tg 0 i>= [ 10 ] [ r1 ] if  set G.set-trel
+  ] times
+  G.tcell len [ :> t
+    G.ttg t at :> tg
+    tg 0 i>= [ G.ehp tg  G.ehp tg at 1 i-  set G.set-ehp ] when
+  ] times
+  G.spawned [ :> k
+    G.eon k at 1 i=  G.ehp k at 0 i<= and [
+      G.eon k 0 set G.set-eon
+      G.money  spawns k at .bounty i+ G.set-money
+      G.kills 1 i+ G.set-kills
+    ] when
+  ] times ;
+
+: build ( x:f32 y:f32 pressed:bool -- ) +G
+  x y cell-at :> cell
+  pressed  cell 0 i>= and  G.money 20 i>= and [
+    cell 12 imod  cell 12 i/ path-cell?  G.tcell cell index-of 0 i>= or
+    [ ] [
+      [ G.tcell cell push G.set-tcell
+        G.trel 0 push G.set-trel
+        G.ttg -1 push G.set-ttg
+        G.money 20 i- G.set-money
+        G.towers 1 i+ G.set-towers ] Full [ ] catch
+    ] if
+  ] when ;
+
+: spawn-enemy ( -- ) +G
+  G.spawned 10 i< [
+    spawns G.spawned at :> s
+    s.t G.time i= [
+      [ G.ed 0 push G.set-ed
+        G.ehp s.hp push G.set-ehp
+        G.eon 1 push G.set-eon
+        G.spawned 1 i+ G.set-spawned ] Full [ ] catch
+    ] when
+  ] when ;
+
+: finish ( -- ) +G
+  G.eon sum G.set-alive
+  G.lives 0 i<= [ 2 G.set-state ] [
+    G.spawned 10 i=  G.alive 0 i= and [ 1 G.set-state ] when
+  ] if ;
+
+: step ( x:f32 y:f32 pressed:bool -- ) +G
+  G.time 1 i+ G.set-time
+  G.state 0 i= [
+    move-enemies shoot  x y pressed build  spawn-enemy finish
+  ] when ;
+
+system publish ( -- Base ) +G
+  G.money G.lives G.kills G.spawned G.alive G.towers G.state G.time Base ;
+
+: tick ( World -- World ) +G +Pad
+  Pad.cursor :> p  p.x p.y Pad.place-pressed? step
+  [ publish ] each ;
+
+: reset ( World -- World ) +G  G.reset [ publish ] each ;
+
+export reset tick
+
+: run ( n:i32 -- ) +G  n [ drop -1.0 -1.0 false step ] times ;
+
+test pos-start  { 0 }    [ pos-of ]  =>  { 20 60 } ;
+test pos-230    { 230 }  [ pos-of ]  =>  { 220 90 } ;
+test pos-400    { 400 }  [ pos-of ]  =>  { 260 220 } ;
+test pos-600    { 600 }  [ pos-of ]  =>  { 380 140 } ;
+test pos-end    { 720 }  [ pos-of ]  =>  { 460 100 } ;
+test path-yes   { 5 3 }  [ path-cell? ]  =>  { true } ;
+test path-r2    { 11 2 } [ path-cell? ]  =>  { true } ;
+test path-no    { 6 1 }  [ path-cell? ]  =>  { false } ;
+test path-no2   { 0 0 }  [ path-cell? ]  =>  { false } ;
+test cell-ok    { 85.0 130.0 }  [ cell-at ]  =>  { 38 } ;
+test cell-none  { -1.0 -1.0 }   [ cell-at ]  =>  { -1 } ;
+test cell-edge  { 480.0 10.0 }  [ cell-at ]  =>  { -1 } ;
+test range-in   { 1 0 }  [ in-range? ]  =>  { true } ;
+test range-out  { 2 0 }  [ in-range? ]  =>  { false } ;
+test publish-0  { }  [ publish ]  =>  { 60 5 0 0 0 0 0 0 Base } ;
+
+test spawn-20   { }  [ 20 run  G.spawned G.alive G.time ]  =>  { 1 1 20 } ;
+test build-one  { }  [ 60.0 20.0 true step  G.towers G.money ]  =>  { 1 40 } ;
+test build-path { }  [ 60.0 60.0 true step  G.towers G.money ]  =>  { 0 60 } ;
+test build-twice { }  [ 60.0 20.0 true step  70.0 30.0 true step  G.towers ]  =>  { 1 } ;
+test build-poor { }  [ 4 [ :> i  i 40 i* 20 i+ i>f 20.0 true step ] times  G.towers ]  =>  { 3 } ;
+test leaks-all  { }  [ 1000 run  G.lives G.state G.kills ]  =>  { 0 2 0 } ;
+test kills-one  { }  [ 60.0 20.0 true step  60 run  G.kills G.money ]  =>  { 1 44 } ;
+test win-state  { }  [ 10 G.set-spawned  finish  G.state ]  =>  { 1 } ;
+test frozen-over { }  [ 2 G.set-state  60.0 20.0 true step  G.towers G.time ]  =>  { 0 1 } ;

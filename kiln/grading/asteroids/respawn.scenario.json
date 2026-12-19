@@ -1,0 +1,13 @@
+{
+  "name": "the ship dies, stays dead for 119 ticks, then respawns at the centre",
+  "script": [ { "ticks": 2000 } ],
+  "expect": [
+    { "label": "ship-dies", "mark": "died", "column": "Ship.tag", "entities": 0, "op": "==", "value": 1 },
+    { "label": "death-counted", "after": "died", "at": 1, "resource": "Score.deaths", "op": "==", "value": 1, "why": "was at 0: the Crash event is counted by its reader one tick later" },
+    { "label": "dead-at-60", "after": "died", "at": 60, "column": "Ship.tag", "entities": 0, "op": "==", "value": 1 },
+    { "label": "dead-at-118", "after": "died", "at": 118, "column": "Ship.tag", "entities": 0, "op": "==", "value": 1 },
+    { "label": "alive-at-119", "after": "died", "at": 119, "column": "Ship.tag", "entities": 0, "op": "==", "value": 0 },
+    { "label": "respawn-x-centre", "after": "died", "at": 119, "column": "Pos.x", "entities": 0, "op": "==", "value": 160 },
+    { "label": "respawn-y-centre", "after": "died", "at": 119, "column": "Pos.y", "entities": 0, "op": "==", "value": 90 }
+  ]
+}

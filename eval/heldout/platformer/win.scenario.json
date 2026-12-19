@@ -1,0 +1,124 @@
+{
+ "name": "fall in the pit for coin c, then the long route: all three coins, the goal is reached",
+ "script": [
+  {
+   "ticks": 32,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 2
+  },
+  {
+   "ticks": 10,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 12,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 3,
+   "input": {
+    "left": true
+   }
+  },
+  {
+   "ticks": 30,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "right": true,
+    "jump": true
+   }
+  },
+  {
+   "ticks": 23,
+   "input": {
+    "right": true
+   }
+  },
+  {
+   "ticks": 30,
+   "input": {
+    "left": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "died-once",
+   "at": 34,
+   "column": "Player.deaths",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "coin-c",
+   "at": 34,
+   "column": "Player.coins",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "all-coins",
+   "at": 141,
+   "column": "Player.coins",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "not-won-before-goal",
+   "at": 141,
+   "column": "Player.won",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "won-on-touching-goal",
+   "at": 142,
+   "column": "Player.won",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "won-stays",
+   "at": 182,
+   "column": "Player.won",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "still-moves-after-win",
+   "at": 182,
+   "column": "Player.x",
+   "entities": 0,
+   "op": "==",
+   "value": 170
+  }
+ ]
+}

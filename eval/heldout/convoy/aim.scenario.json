@@ -1,0 +1,223 @@
+{
+ "name": "turrets shoot from where their truck is this tick (after the drive)",
+ "script": [
+  {
+   "ticks": 11,
+   "input": {
+    "cursor": [
+     30.847607724368572,
+     94.64034392498434
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 5,
+   "input": {
+    "cursor": [
+     46.11116545088589,
+     81.8547978810966
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 20,
+   "input": {
+    "cursor": [
+     69.87009542807937,
+     86.11611870117486
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 5,
+   "input": {
+    "cursor": [
+     59.1083923522383,
+     215.25468881241977
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 17,
+   "input": {
+    "cursor": [
+     392.32251428067684,
+     323.5005547106266
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 22,
+   "input": {
+    "cursor": [
+     82.97151215933263,
+     114.07408732920885
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 17,
+   "input": {
+    "cursor": [
+     708.8562069833279,
+     517.8637159243226
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 5,
+   "input": {
+    "cursor": [
+     153.57267836295068,
+     110.76328792609274
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 8,
+   "input": {
+    "cursor": [
+     578.1953861564398,
+     446.8839523103088
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 10,
+   "input": {
+    "cursor": [
+     154.8382951170206,
+     188.9208989776671
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 24,
+   "input": {
+    "cursor": [
+     146.74212899431586,
+     212.88581995293498
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 22,
+   "input": {
+    "cursor": [
+     184.65237681753933,
+     214.15966423228383
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     216.7545260656625,
+     201.6962745692581
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 8,
+   "input": {
+    "cursor": [
+     471.34513914585114,
+     160.00478755217046
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 7,
+   "input": {
+    "cursor": [
+     208.5694174040109,
+     200.9644326660782
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 6,
+   "input": {
+    "cursor": [
+     205.97316416166723,
+     198.94442105665803
+    ],
+    "build": false
+   }
+  },
+  {
+   "ticks": 2,
+   "input": {
+    "cursor": [
+     222.80279360339046,
+     195.24377858266234
+    ],
+    "build": true
+   }
+  }
+ ],
+ "expect": [
+  {
+   "label": "shot-152",
+   "at": 152,
+   "event": "Shot",
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "shots-152",
+   "at": 152,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "no-shot-153",
+   "at": 153,
+   "event": "Shot",
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "kill-158",
+   "at": 158,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "raiders-158",
+   "at": 158,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "shots-182",
+   "at": 182,
+   "column": "Base.shots",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  }
+ ]
+}

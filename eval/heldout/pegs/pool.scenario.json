@@ -1,0 +1,222 @@
+{
+ "name": "six balls in the free outer columns fill the 16 slots; a 7th drop (over the top peg) is refused and leaves nothing behind; all six drain untouched",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.7,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.7,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.8363636,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.8363636,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0.9727273,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": -0.9727273,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "drop": true,
+    "aim": 0,
+    "move": 0
+   }
+  },
+  {
+   "ticks": 200
+  }
+ ],
+ "expect": [
+  {
+   "label": "start-pegs",
+   "at": 0,
+   "column": "Board.pegs",
+   "entities": 0,
+   "op": "==",
+   "value": 8
+  },
+  {
+   "label": "start-balls",
+   "at": 0,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "start-score",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "one-dropped",
+   "at": 1,
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "one-ball",
+   "at": 1,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "six-balls",
+   "at": 6,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "six-dropped",
+   "at": 6,
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "none-refused-6",
+   "at": 6,
+   "column": "Board.refused",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "refused-7",
+   "at": 7,
+   "column": "Board.refused",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "still-six-7",
+   "at": 7,
+   "column": "Board.dropped",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "label": "balls-7",
+   "at": 7,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 6
+  },
+  {
+   "mark": "all-drained",
+   "column": "Board.drained",
+   "entities": 0,
+   "op": ">=",
+   "value": 6
+  },
+  {
+   "label": "empty-at-drain",
+   "after": "all-drained",
+   "at": 0,
+   "column": "Board.balls",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "no-score",
+   "after": "all-drained",
+   "at": 0,
+   "column": "Board.score",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "pegs-kept",
+   "after": "all-drained",
+   "at": 0,
+   "column": "Board.pegs",
+   "entities": 0,
+   "op": "==",
+   "value": 8
+  },
+  {
+   "label": "none-lit",
+   "after": "all-drained",
+   "at": 0,
+   "column": "Board.lit",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "none-caught",
+   "after": "all-drained",
+   "at": 0,
+   "column": "Board.caught",
+   "entities": 0,
+   "op": "==",
+   "value": 0
+  },
+  {
+   "label": "nothing-touches",
+   "never": true,
+   "column": "Board.contacts",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  },
+  {
+   "label": "never-lit",
+   "never": true,
+   "column": "Board.lit",
+   "entities": 0,
+   "op": ">=",
+   "value": 1
+  }
+ ]
+}

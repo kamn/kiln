@@ -1,0 +1,313 @@
+# playground.kiln: Box3D's shapes in one Kiln world: boxes, spheres and capsules that fall into a pile.
+# Physics is an extern handler (as in cubes-physics.kiln), and entities have a lifecycle (Cmd world): a body
+# is made with its entity, and a despawned entity's body is destroyed by the next Physics.step, so slots and
+# body ids are reused cleanly.
+const MAX-ENTITIES 256
+
+component Pos   v3
+component Rot   { angle:f32 axis:v3 }    # Physics.sync writes Pos and Rot from Box3D's pose
+component Body  i32                      # Box3D body id; 0: none
+component Shape { kind:i32 size:v3 }     # 0 box (half extents), 1 sphere (radius), 2 capsule (half height, radius)
+component Tint  f32                      # hue; 2.0 grey
+
+device Physics {
+  box     ( Pos v3 f32 -- i32 )          # dynamic box: centre, half extents, density -> body id
+  sphere  ( Pos f32 f32 -- i32 )         # dynamic sphere: centre, radius, density
+  capsule ( Pos f32 f32 f32 -- i32 )     # dynamic capsule along y: centre, half height, radius, density
+  remove  ( i32 -- )                     # destroy a body now (a despawn does it at the next step anyway)
+  clear   ( -- )                         # destroy every body: for reset
+  ground  ( f32 -- )                     # static ground slab, top at this height
+  impulse ( i32 v3 -- )                  # a linear impulse at the body's centre, N s
+  hinge-joint    ( i32 i32 v3 v3 -- i32 )      # bodies a b (0: the world), world anchor, world axis -> joint id
+  distance-joint ( i32 i32 v3 v3 -- i32 )      # bodies a b, world points on each: they keep this distance
+  hinge-limits ( i32 f32 f32 -- )        # joint, lower, upper angle (radians)
+  hinge-motor  ( i32 f32 f32 -- )        # joint, speed (rad/s), max torque (N m)
+  distance-spring ( i32 f32 f32 -- )     # joint, frequency (Hz), damping ratio
+  distance-limits ( i32 f32 f32 -- )     # joint, min, max length (m)
+  remove-joint ( i32 -- )                # destroy one joint
+  point   ( v3 -- )                      # queue a point for the next hull / fixed-mesh
+  hull    ( Pos f32 -- i32 )             # convex hull of the queued points: centre, density (0: static)
+  fixed-mesh ( Pos -- i32 )              # static triangle mesh from the queued points, 3 per triangle
+  fixed-box ( Pos v3 f32 v3 -- i32 )   # static box: centre, half extents, angle (radians) about an axis
+  mover   ( Pos f32 f32 -- i32 )         # a character capsule: centre, half height, radius -> mover id
+  mover-body ( i32 -- i32 )              # the body id of a mover's capsule (seen by rays and overlaps)
+  mover-tune ( i32 f32 f32 f32 f32 f32 -- )   # mover, speed, gravity, jump speed, step height, max slope (radians)
+  walk    ( i32 v3 bool -- Pos bool )    # mover, wished velocity (m/s, x z), jump -> new centre, on ground
+  ray     ( v3 v3 -- bool Entity v3 v3 f32 )   # from to -> hit, entity (-1: none), point, normal, fraction
+  overlap-sphere ( v3 f32 -- i32 Entity )      # centre radius -> bodies touching it, lowest entity among them
+  kinematic-box ( Pos v3 -- i32 )        # kinematic box: centre, half extents. Moved by velocity / move-to, pushes bodies
+  velocity ( i32 v3 -- )                 # set a body's linear velocity, m/s
+  move-to ( i32 Pos f32 v3 -- )          # a kinematic body reaches this pose (centre, angle about an axis) by the next step
+  contacts ( -- i32 )                    # how many contact events the last step made
+  contact ( i32 -- i32 Entity Entity f32 )   # event k: kind (0 begin, 1 end, 2 hit), entities a b (-1: none), hit speed
+  step    ( -- )                         # one 1/60 s step
+  sync    ( i32 -- )                     # live entities 0..n: Pos and Rot <- their body's pose
+}
+extern handler box3d for Physics
+
+device Screen { body ( Pos f32 v3 f32 f32 v3 -- ) }   # runtime/kinds/bodies.ts: pose, hue, shape kind, size
+component Hero  { mover:i32 ground:bool }   # the walker: a Box3D mover; its Body is the mover's capsule, which rays see
+
+device Cmd {
+  spawn      ( Pos Rot Body Shape Tint -- Entity )
+  spawn-hero ( Pos Rot Body Shape Tint Hero -- Entity )
+  despawn    ( Entity -- )
+}
+device Rng { unit ( -- f32 ) }           # a seeded generator in Kiln: its state is snapshotted and hashed
+
+input Pad { move-x:axis  move-z:axis  jump:pressed  drop:pressed  pop:pressed  zap:pressed  cut:pressed  moon:pressed }
+
+# the laser: a ray swept around the pile at knee height, what it hits, and how many bodies crowd that point
+resource Probe { hit:bool target:Entity fraction:f32 x:f32 y:f32 z:f32 crowd:i32 }
+resource Clock i32
+
+# contacts: a pressure plate counts the bodies on it (begin/end touch events, delivered as Touch events), and
+# hard hits anywhere are counted
+event Touch { kind:i32 other:Entity } cap 64
+resource Plate { e:Entity -1 load:i32 hits:i32 }
+resource Kin { lift:i32 gate:i32 }         # kinematic bodies: a lift moved by velocity, a gate moved by move-to
+resource Joints { bungee:i32 }              # the joint cut removes
+resource Walker { e:Entity -1 moon:bool }   # the walker's entity (zap spares it); moon: low gravity, toggled
+
+# xorshift32 (Marsaglia)
+: xorshift32 ( x:u32 -- u32 )
+  x  x 13 shl xor :> a
+  a  a 17 shr xor :> b
+  b  b 5 shl xor ;
+handler seeded for Rng ( seed:u32 )
+  state s u32 seed
+  : unit ( -- f32 )  s xorshift32 dup set-s  u32>unit ;
+;
+
+layer Host
+  Screen  draw-list
+  Physics box3d
+  Cmd     world
+  Rng     0x6b696c6eu seeded
+;
+
+const BOX     0
+const SPHERE  1
+const CAPSULE 2
+
+: upright ( -- Rot )  0.0  0.0 1.0 0.0 v3  Rot ;
+
+# the shape of pile member i: boxes, spheres and capsules in turn
+: shape-of ( i:i32 -- Shape )
+  i 3 imod :> k
+  k BOX i=  [ BOX 0.4 0.4 0.4 v3 Shape ]
+            [ k SPHERE i=  [ SPHERE 0.45 0.0 0.0 v3 Shape ]  [ CAPSULE 0.35 0.3 0.0 v3 Shape ]  if ]  if ;
+
+# a body for a shape at p; its id goes in the entity's Body
+: make ( s:Shape p:Pos -- Body ) +Physics
+  s.kind BOX i=  [ p s.size 1.0 Physics.box ]
+                 [ s.kind SPHERE i=  [ p s.size.x 1.0 Physics.sphere ]  [ p s.size.x s.size.y 1.0 Physics.capsule ]  if ]  if
+  Body ;
+
+# pile member i: a 6 x 6 grid per layer, 1.6 m apart, layers 1.6 m up, odd layers shifted so they topple
+: slot-pos ( i:i32 -- Pos )
+  i 36 i/ :> layer   i 36 imod :> r   layer 2 imod i>f 0.5 f* :> off
+  r 6 imod i>f 1.6 f* -4.0 f+ off f+   layer i>f 1.6 f* 1.0 f+   r 6 i/ i>f 1.6 f* -4.0 f+ off f+  Pos ;
+: hue-of ( i:i32 -- Tint )  i i>f 0.618034 f*  :> h  h h ffloor f-  Tint ;
+
+: spawn-one ( i:i32 -- ) +Physics +Cmd
+  i slot-pos :> p   i shape-of :> s
+  p upright  s p make  s  i hue-of  Cmd.spawn drop ;
+
+const PILE 108   # three layers
+
+# the course for the walker, all static (grey): steps 0.2 m high, a 20 degree ramp, a 60 degree slope it
+# can't climb, and a thin wall it must not pass through
+: fixed ( p:Pos half:v3 angle:f32 axis:v3 -- ) +Physics +Cmd
+  p half angle axis Physics.fixed-box :> b
+  p  angle axis Rot  b Body  BOX half Shape  2.0 Tint  Cmd.spawn drop ;
+: course ( -- ) +Physics +Cmd
+  3 [ :> k  k i>f 1.0 f* 4.5 f+  k 1 i+ i>f 0.1 f*  14.0 Pos   0.5  k 1 i+ i>f 0.1 f*  1.5 v3  0.0  0.0 1.0 0.0 v3  fixed ] times
+  -6.0 1.0 14.0 Pos   3.2 0.1 1.5 v3   -0.349066  0.0 0.0 1.0 v3  fixed
+  0.0 1.68 19.0 Pos   1.5 0.1 2.0 v3   -1.047198  1.0 0.0 0.0 v3  fixed
+  4.0 1.0 8.0 Pos     0.05 1.0 2.0 v3  0.0  0.0 1.0 0.0 v3  fixed ;
+
+const SPEED 6.0
+: hero ( -- ) +Physics +Cmd +Walker
+  0.0 1.0 10.0 Pos :> p
+  p 0.4 0.35 Physics.mover :> m
+  p upright  m Physics.mover-body Body  CAPSULE 0.4 0.35 0.0 v3 Shape  3.0 Tint  m false Hero  Cmd.spawn-hero Walker.set-e ;
+
+: reset ( World -- World ) +Physics +Cmd +Clock +Probe +Plate +Kin +Joints +Walker
+  drop empty-world  Physics.clear  Clock.reset  Probe.reset  Plate.reset  Kin.reset  Joints.reset  Walker.reset
+  PILE [ spawn-one ] times
+  chain  door  course  hero  plate  lift  gate  turnstile  bungee  pipe  3 [ rock-one ] times ;
+
+# the plate: a thin static slab under one corner of the pile
+: plate-at ( -- Pos )  3.2 0.05 3.2 Pos ;
+: plate ( -- ) +Physics +Cmd +Plate
+  plate-at 1.6 0.05 1.6 v3  0.0  0.0 1.0 0.0 v3  Physics.fixed-box :> b
+  plate-at upright  b Body  BOX 1.6 0.05 1.6 v3 Shape  2.0 Tint  Cmd.spawn Plate.set-e ;
+# contact k of the last step (read after sync, so entities are known): a touch on the plate becomes a Touch
+# event, a hit faster than 3 m/s is counted
+: touch ( k:i32 -- ) +Physics +Touch +Plate
+  k Physics.contact :> s :> b :> a :> kind
+  kind 2 i=  s 3.0 f>  and  [ Plate.hits 1 i+ Plate.set-hits ] when
+  kind 2 i<  [ a Plate.e i=  [ kind b Touch.emit ] when   b Plate.e i=  [ kind a Touch.emit ] when ] when ;
+: on-touch ( t:Touch -- ) +Plate  Plate.load  t.kind 0 i=  [ 1 i+ ]  [ 1 i- ]  if  Plate.set-load ;
+
+# kinematic bodies. The lift: a slab with a crate on it that rises 2 m and comes back down every 4 s (velocity);
+# the walker can step onto it and ride. The gate: a slab hinged at one end that swings into the pile's west side
+# (move-to a pose computed here), shoving what is there.
+: lift-at ( -- Pos )  8.0 0.3 10.0 Pos ;
+: lift ( -- ) +Physics +Cmd +Kin
+  lift-at 1.2 0.1 1.2 v3 Physics.kinematic-box :> b   b Kin.set-lift
+  lift-at upright  b Body  BOX 1.2 0.1 1.2 v3 Shape  0.75 Tint  Cmd.spawn drop
+  lift-at :> p  p.x 0.8 p.z Pos :> c
+  c upright  c 0.4 0.4 0.4 v3 1.0 Physics.box Body  BOX 0.4 0.4 0.4 v3 Shape  0.1 Tint  Cmd.spawn drop ;
+: lift-speed ( t:i32 -- f32 )  t 1 i- 240 imod 120 i<  [ 1.0 ]  [ -1.0 ]  if ;
+: hinge-at ( -- Pos )  -7.0 0.6 -1.0 Pos ;
+: gate-angle ( t:i32 -- f32 )  t i>f 0.02 f* fsin 0.9 f* ;
+: gate-centre ( a:f32 -- Pos )  hinge-at :> h  h.x a fcos 1.2 f* f+  h.y  h.z a fsin 1.2 f* f-  Pos ;
+: gate ( -- ) +Physics +Cmd +Kin
+  0.0 gate-centre :> p   p 1.2 0.5 0.08 v3 Physics.kinematic-box :> b   b Kin.set-gate
+  p upright  b Body  BOX 1.2 0.5 0.08 v3 Shape  0.75 Tint  Cmd.spawn drop ;
+# both move before the step: the walker reads the lift's velocity to ride it
+: drive ( -- ) +Physics +Clock +Kin
+  Kin.lift  0.0 Clock.get lift-speed 0.0 v3  Physics.velocity
+  Clock.get gate-angle :> a
+  Kin.gate  a gate-centre  a  0.0 1.0 0.0 v3  Physics.move-to ;
+
+# the walker moves before the step: Physics.walk slides it along what it touches and pushes dynamic bodies
+: wish ( x:f32 z:f32 -- v3 )  x SPEED f*  0.0  z SPEED f*  v3 ;
+# its tuning, every tick: the defaults (6 m/s, 15 m/s^2, 5 m/s, 0.5 m steps, 53 degrees) but a higher jump, and
+# moon gravity when toggled
+: gravity ( moon:bool -- f32 )  moon [ 3.0 ] [ 15.0 ] if ;
+system stride ( p:Pos h:Hero -- Pos Hero ) +Physics +Pad +Walker
+  h.mover  SPEED  Walker.moon gravity  6.0  0.5  0.925  Physics.mover-tune
+  h.mover  Pad.move-x Pad.move-z wish  Pad.jump-pressed?  Physics.walk :> g :> q
+  q  h g >>ground ;
+
+# drop: a random shape falls from 8 m onto the middle of the pile; it reuses a freed slot and body id
+: spread ( -- f32 ) +Rng  Rng.unit 2.0 f* 1.0 f-  3.0 f* ;
+: drop-one ( -- ) +Physics +Cmd +Rng
+  spread 8.0 spread Pos :> p   Rng.unit 3.0 f* f>i shape-of :> s
+  p upright  s p make  s  Rng.unit Tint  Cmd.spawn drop ;
+
+# pop: every pile sphere (radius 0.45) despawns; Physics.step destroys their bodies
+system pop ( e:Entity s:Shape -- ) +Cmd  s.kind SPHERE i=  s.size.x 0.4 f>  and  [ e Cmd.despawn ] when ;
+
+# joints. A chain: LINKS balls of radius 0.2 held 0.5 m apart by distance joints, the first to a fixed point;
+# it starts out level, so it swings down. A door: a slab on a vertical hinge at its edge, given a push.
+const LINKS 8
+: anchor ( -- Pos )  8.0 7.0 -6.0 Pos ;
+: link-pos ( k:i32 -- Pos )  anchor :> a  a.x k 1 i+ i>f 0.5 f* f+  a.y  a.z  Pos ;
+: link ( prev:i32 k:i32 -- i32 ) +Physics +Cmd
+  k link-pos :> p   p 0.2 1.0 Physics.sphere :> b
+  prev b  k 0 i=  [ anchor ]  [ k 1 i- link-pos ]  if  p  Physics.distance-joint drop
+  p upright  b Body  SPHERE 0.2 0.0 0.0 v3 Shape  0.13 Tint  Cmd.spawn drop
+  b ;
+: chain ( -- ) +Physics +Cmd  0 LINKS [ link ] times drop ;
+
+: door-at ( -- Pos )  -8.0 1.25 6.0 Pos ;
+: door ( -- ) +Physics +Cmd
+  door-at :> p   p 0.8 1.2 0.08 v3 1.0 Physics.box :> b
+  0 b  p.x 0.8 f- p.y p.z v3  0.0 1.0 0.0 v3  Physics.hinge-joint  -1.3 1.3 Physics.hinge-limits   # it opens at most 75 degrees
+  b  0.0 0.0 3.0 v3  Physics.impulse
+  p upright  b Body  BOX 0.8 1.2 0.08 v3 Shape  0.08 Tint  Cmd.spawn drop ;
+
+# a turnstile: a plank on a vertical hinge through its middle, turned by a motor at 1.5 rad/s (at most 200 N m)
+: turnstile-at ( -- Pos )  10.0 0.6 4.0 Pos ;
+: turnstile ( -- ) +Physics +Cmd
+  turnstile-at :> p   p 1.5 0.15 0.15 v3 1.0 Physics.box :> b
+  0 b p 0.0 1.0 0.0 v3 Physics.hinge-joint  1.5 200.0 Physics.hinge-motor
+  p upright  b Body  BOX 1.5 0.15 0.15 v3 Shape  0.9 Tint  Cmd.spawn drop ;
+# a bungee: a ball 2 m under a fixed point on a 1.5 Hz spring (damping 0.1) that stays 1 to 4 m long; cut removes it
+: bungee-top ( -- Pos )  -10.0 8.0 -6.0 Pos ;
+: bungee ( -- ) +Physics +Cmd +Joints
+  bungee-top :> t   t.x t.y 2.0 f- t.z Pos :> p   p 0.3 1.0 Physics.sphere :> b
+  0 b t p Physics.distance-joint :> j
+  j 1.5 0.1 Physics.distance-spring   j 1.0 4.0 Physics.distance-limits   j Joints.set-bungee
+  p upright  b Body  SPHERE 0.3 0.0 0.0 v3 Shape  0.55 Tint  Cmd.spawn drop ;
+: cut ( -- ) +Physics +Joints  Joints.bungee Physics.remove-joint ;
+
+# level geometry from a glTF file: a half-pipe (examples/physics/make-level.ts writes pipe.glb and its panels),
+# a static triangle mesh. Rocks, convex hulls of 12 points from a data table, slide and tumble down it.
+record Panel { at:v3 half:v3 angle:f32 }
+data pipe-tris   v3[]    mesh "pipe.glb"           # 3 corners per triangle
+data pipe-panels Panel[] "pipe-panels.json"        # the same panels, for drawing
+data rock        v3[] {                            # an icosahedron 0.4 m across, squashed to 0.7 of its height
+  0.0 0.147 0.340  0.210 0.238 0.0  0.340 0.0 0.210  0.0 0.147 -0.340  0.210 -0.238 0.0  -0.340 0.0 0.210
+  0.0 -0.147 0.340  -0.210 0.238 0.0  0.340 0.0 -0.210  0.0 -0.147 -0.340  -0.210 -0.238 0.0  -0.340 0.0 -0.210 }
+: pipe-at ( -- Pos )  -18.0 0.0 4.0 Pos ;
+: pipe ( -- ) +Physics  pipe-tris [ :> p drop  p Physics.point ] each-in  pipe-at Physics.fixed-mesh drop ;
+: rock-one ( k:i32 -- ) +Physics +Cmd
+  pipe-at :> o   o.x 2.6 f+  2.4  o.z k i>f 2.0 f* f+ 2.0 f-  Pos :> p
+  rock [ :> q drop  q Physics.point ] each-in
+  p upright  p 2.0 Physics.hull Body  SPHERE 0.4 0.0 0.0 v3 Shape  0.02 Tint  Cmd.spawn drop ;
+
+# anything that leaves the arena is removed at once, body first
+system fallen ( e:Entity p:Pos b:Body -- ) +Physics +Cmd
+  p.y -5.0 f<  [ b Physics.remove  e Cmd.despawn ] when ;
+
+# the laser circles at 12 m, aimed through the middle of the pile; one turn every 1,000 ticks
+: laser-from ( -- v3 ) +Clock  Clock.get i>f 0.006283 f* :> a   a fcos 12.0 f*  0.6  a fsin 12.0 f*  v3 ;
+: laser-to   ( -- v3 ) +Clock  laser-from :> f   f.x fneg  f.y  f.z fneg  v3 ;
+: scan ( -- ) +Physics +Clock +Probe
+  laser-from laser-to Physics.ray :> fr :> nrm :> p :> e :> h
+  h Probe.set-hit  e Probe.set-target  fr Probe.set-fraction  p.x Probe.set-x  p.y Probe.set-y  p.z Probe.set-z
+  h  [ p 1.0 Physics.overlap-sphere drop ]  [ 0 ]  if  Probe.set-crowd ;
+# zap: despawn whatever the laser hits (the ground has no entity), but not the walker, whom it also sees
+: zap ( -- ) +Cmd +Probe +Walker  Probe.target 0 i>=  Probe.target Walker.e i= not  and  [ Probe.target Cmd.despawn ] when ;
+
+: tick ( World -- World ) +Physics +Cmd +Rng +Pad +Clock +Probe +Touch +Plate +Kin +Joints +Walker
+  [ on-touch ] each-event
+  0.0 Physics.ground
+  Clock.get 1 i+ Clock.set
+  scan
+  Pad.zap-pressed?   [ zap ] when
+  Pad.pop-pressed?   [ [ pop ] each ] when
+  Pad.cut-pressed?   [ cut ] when
+  Pad.moon-pressed?  [ Walker.moon not Walker.set-moon ] when
+  Pad.drop-pressed?  [ 6 [ drop drop-one ] times ] when
+  drive
+  [ stride ] each
+  [ fallen ] each
+  Physics.step
+  MAX-ENTITIES Physics.sync
+  Physics.contacts [ touch ] times ;
+
+system draw-body ( p:Pos r:Rot s:Shape t:Tint -- ) +Screen
+  p r.angle r.axis t s.kind i>f s.size Screen.body ;
+: draw-end ( -- ) +Screen  0.0 0.0 0.0 Pos 0.0 0.0 1.0 0.0 v3 0.0 -1.0 0.0 0.0 0.0 v3 Screen.body ;   # shape -1 ends the list
+: draw-ground ( -- ) +Screen  0.0 -0.5 0.0 Pos 0.0 0.0 1.0 0.0 v3 2.0 0.0 20.0 0.5 20.0 v3 Screen.body ;   # grey slab, top at 0
+# the beam: a thin box from the laser to what it hit (rotated about y), and a white ball where it hit
+: draw-laser ( -- ) +Screen +Clock +Probe
+  laser-from :> f   laser-to :> t
+  Probe.hit  [ Probe.fraction ]  [ 1.0 ]  if :> k
+  t.x f.x f- k f* :> dx   t.z f.z f- k f* :> dz
+  f.x dx 0.5 f* f+  0.6  f.z dz 0.5 f* f+ Pos   dz fneg dx fatan2  0.0 1.0 0.0 v3  3.0  0.0
+  dx dz v2 v2.len 0.5 f*  0.02 0.02 v3  Screen.body
+  Probe.hit  [ Probe.x Probe.y Probe.z Pos  0.0 0.0 1.0 0.0 v3  3.0 1.0 0.12 0.0 0.0 v3 Screen.body ] when ;
+# the plate glows green while anything rests on it
+: draw-plate ( -- ) +Screen +Plate
+  Plate.load 0 i>  [ plate-at :> p  p.x p.y 0.01 f+ p.z Pos  0.0 0.0 1.0 0.0 v3  0.33  0.0  1.62 0.05 1.62 v3  Screen.body ] when ;
+# the half-pipe: each panel a thin grey box, tilted about z
+: draw-pipe ( -- ) +Screen
+  pipe-panels [ :> pn drop  pipe-at :> o
+    o.x pn.at.x f+  o.y pn.at.y f+ 0.02 f-  o.z pn.at.z f+ Pos  pn.angle  0.0 0.0 1.0 v3  2.0  0.0  pn.half  Screen.body ] each-in ;
+: draw ( World -- World ) +Screen +Clock +Probe +Plate  draw-ground  draw-pipe  [ draw-body ] each  draw-laser  draw-plate  draw-end ;
+
+export reset tick draw
+
+test shapes-cycle { 0 shape-of .kind  1 shape-of .kind  2 shape-of .kind  3 shape-of .kind } [ ] => { 0 1 2 0 } ;
+test slot-0       { 0 }  [ slot-pos ]  =>  { -4.0 1.0 -4.0 Pos } ;
+test slot-layer-1 { 36 } [ slot-pos ]  =>  { -3.5 2.6 -3.5 Pos } ;
+test pops-spheres  { 3 Entity SPHERE 0.45 0.0 0.0 v3 Shape }  [ pop ]  =>  { } ;
+test spread-range { }  [ spread fabs 3.0 f<= ]  =>  { true } ;
+test laser-start { }  [ laser-from ]  =>  { 12.0 0.6 0.0 v3 } ;
+test laser-across { }  [ laser-to ]  =>  { -12.0 0.6 -0.0 v3 } ;
+test wish-scales { 1.0 -0.5 }  [ wish ]  =>  { 6.0 0.0 -3.0 v3 } ;
+test link-0     { 0 }  [ link-pos ]  =>  { 8.5 7.0 -6.0 Pos } ;
+test pop-link   { 3 Entity SPHERE 0.2 0.0 0.0 v3 Shape }  [ pop ]  =>  { } ;
+test zap-nothing { }  [ zap ]  =>  { } ;
+test plate-loads  { 0 3 Entity Touch  1 5 Entity Touch  0 4 Entity Touch }  [ on-touch on-touch on-touch Plate.load ]  =>  { 1 } ;
+test lift-cycle  { 1 lift-speed  120 lift-speed  121 lift-speed  241 lift-speed }  [ ]  =>  { 1.0 1.0 -1.0 1.0 } ;
+test gate-shut   { 0.0 }  [ gate-centre ]  =>  { -5.8 0.6 -1.0 Pos } ;
+test pipe-loaded  { }  [ pipe-tris len  pipe-panels len  rock len ]  =>  { 42 7 12 } ;
+test hue-in-range { 7 }  [ hue-of :> h  h 0.0 f>=  h 1.0 f< and ]  =>  { true } ;

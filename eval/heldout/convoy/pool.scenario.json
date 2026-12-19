@@ -1,0 +1,136 @@
+{
+ "name": "the 14 slots: a raider and builds refused while full; a slot freed this tick is free only from the next",
+ "script": [
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     46,
+     108
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 163
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     205,
+     200
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 4
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     210,
+     200
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 1,
+   "input": {
+    "cursor": [
+     211,
+     200
+    ],
+    "build": true
+   }
+  },
+  {
+   "ticks": 29
+  }
+ ],
+ "expect": [
+  {
+   "label": "used-up-160",
+   "at": 160,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 8
+  },
+  {
+   "label": "build-refused",
+   "at": 165,
+   "column": "Base.refused",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "refused-keeps-money",
+   "at": 165,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 20
+  },
+  {
+   "label": "refused-no-turret",
+   "at": 165,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "freed-this-tick",
+   "at": 170,
+   "column": "Base.refused",
+   "entities": 0,
+   "op": "==",
+   "value": 2
+  },
+  {
+   "label": "kill-170",
+   "at": 170,
+   "column": "Base.kills",
+   "entities": 0,
+   "op": "==",
+   "value": 1
+  },
+  {
+   "label": "built-171",
+   "at": 171,
+   "column": "Base.turrets",
+   "entities": 0,
+   "op": "==",
+   "value": 4
+  },
+  {
+   "label": "paid-171",
+   "at": 171,
+   "column": "Base.money",
+   "entities": 0,
+   "op": "==",
+   "value": 5
+  },
+  {
+   "label": "raider-refused-180",
+   "at": 180,
+   "column": "Base.refused",
+   "entities": 0,
+   "op": "==",
+   "value": 3
+  },
+  {
+   "label": "raiders-180",
+   "at": 180,
+   "column": "Base.raiders",
+   "entities": 0,
+   "op": "==",
+   "value": 7
+  }
+ ]
+}

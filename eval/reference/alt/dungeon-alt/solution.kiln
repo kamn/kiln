@@ -1,0 +1,144 @@
+# dungeon (alternative design): a turn-based roguelike floor on fixed entity slots, no world handler.
+# Slot 0 is the hero, 1..3 the enemies in map order, 4..8 the items in map order (lib/map.kiln); 9..15 idle.
+# Nothing is spawned or despawned: Alive marks a living enemy or an item still on the floor. Every system
+# takes e:Entity to know its role. The enemies' cells are mirrored in the Occ resource (-1 once dead), so
+# the hero and the enemies see who stands where while the slots are being visited. A turn's results that
+# cross slots (the hero's hit, the item picked up, the damage the hero takes) go through the Act resource.
+use std.grid
+use "lib/bag.kiln"
+use "lib/map.kiln"
+
+const MAX-ENTITIES 16
+const HERO-HP 6
+const RESTART 60                                 # ticks between the end of a run and the restart
+const CHASE 8                                    # enemies follow paths of at most this many steps
+
+input Pad { up:pressed  right:pressed  down:pressed  left:pressed  drink:pressed }
+
+component Cell  i32                              # cell number y * 16 + x
+component Hp    i32
+component Alive bool                             # enemy: alive; item: on the floor
+
+resource Hud { x:i32 1 y:i32 1 hp:i32 6 bag:i32 turn:i32 kills:i32 foes:i32 3 state:i32 time:i32 runs:i32 ended:i32 open:bool }
+resource Occ { at:i32[3] }                       # enemy k's cell, -1 once it is dead
+resource Act { turn:bool foe:i32 -1 dmg:i32 hurt:i32 at:i32 -1 pick:i32 -1 }   # this tick, reset each tick
+event Hit { by:i32 on:i32 dmg:i32 } cap 16       # attacker slot, target slot, damage
+
+# ---- set up ----
+system spawn ( e:Entity -- Cell Hp Alive Bag )
+  e SLOTS i<  [ e spawn-cell Cell  spawns e at .hp Hp  true Alive ]  [ 0 Cell  0 Hp  false Alive ]  if
+  Item[4] Bag ;
+# everything as at the start of a run, except Hud's time, runs and the walls
+: setup ( World -- World ) +Occ +PathGrid
+  [ spawn ] each
+  [ 1 spawn-cell  2 spawn-cell  3 spawn-cell ] i32[3] Occ.set-at
+  DOOR true grid-set-wall ;
+: reset ( World -- World ) +Hud +Occ +Act +PathGrid
+  Hud.reset  Act.reset  PathGrid.reset  build-walls  setup ;
+: restart ( World -- World ) +Hud +Occ +PathGrid
+  Hud.time :> t  Hud.runs :> r
+  Hud.reset  t Hud.set-time  r 1 i+ Hud.set-runs  setup ;
+
+# ---- the hero (slot 0) ----
+# 0 up, 1 right, 2 down, 3 left (std.grid's directions), 4 drink, -1 nothing
+: choose ( drink:bool up:bool right:bool down:bool left:bool -- i32 )
+  drink [ 4 ] [ up [ 0 ] [ right [ 1 ] [ down [ 2 ] [ left [ 3 ] [ -1 ] if ] if ] if ] if ] if ;
+: damage ( b:Bag -- i32 )  b Sword bag-has?  [ 2 ]  [ 1 ]  if ;
+: heal ( h:i32 -- i32 )  h 3 i+ HERO-HP nmin ;
+
+: drink ( c:Cell h:Hp b:Bag -- Cell Hp Bag ) +Act
+  b Potion bag-take :> ok :> nb
+  ok  [ true Act.set-turn  c  h heal Hp  nb ]  [ c h b ]  if ;
+: unlock ( c:Cell h:Hp b:Bag -- Cell Hp Bag ) +Act +Hud +PathGrid
+  b Key bag-take :> ok :> nb
+  ok  [ true Act.set-turn  true Hud.set-open  DOOR false grid-set-wall  c h nb ]  [ c h b ]  if ;
+: attack ( c:Cell h:Hp b:Bag k:i32 -- Cell Hp Bag ) +Act +Hit
+  b damage :> d
+  true Act.set-turn  k Act.set-foe  d Act.set-dmg  0 k 1 i+ d Hit.emit
+  c h b ;
+# an item still on the floor at cell Act.at
+system lying? ( e:Entity c:Cell a:Alive -- bool ) +Act  e item-slot?  a and  c Act.at i=  and ;
+: advance ( h:Hp b:Bag t:i32 -- Cell Hp Bag ) +Act +Hud +World
+  true Act.set-turn  t W grid-x Hud.set-x  t W grid-y Hud.set-y  t Act.set-at
+  [ lying? ] first :> it
+  it 0 i>=  [ b  spawns it at .item  bag-add :> ok :> nb  ok [ it Act.set-pick ] when  nb ]  [ b ]  if :> b2
+  t tile TILE-EXIT i=  [ 1 Hud.set-state  Hud.time Hud.set-ended ]  when
+  t Cell h b2 ;
+# a move from c toward cell t
+: step-to ( c:Cell h:Hp b:Bag t:i32 -- Cell Hp Bag ) +Act +Hud +Occ +Hit +PathGrid +World
+  t tile :> k   Occ.at t index-of :> foe
+  k TILE-WALL i=  [ c h b ]
+  [ k TILE-DOOR i=  Hud.open not  and  [ c h b unlock ]
+    [ foe 0 i>=  [ c h b foe attack ]  [ h b t advance ]  if ]  if ]  if ;
+: act ( c:Cell h:Hp b:Bag dir:i32 -- Cell Hp Bag ) +Act +Hud +Occ +Hit +PathGrid +World
+  dir 4 i=  [ c h b drink ]
+  [ dir 0 i>=  [ c h b  c dir W H grid-step  step-to ]  [ c h b ]  if ]  if ;
+system hero ( e:Entity c:Cell h:Hp b:Bag -- Cell Hp Bag ) +Pad +Act +Hud +Occ +Hit +PathGrid +World
+  e 0 i=
+  [ c h b  Pad.drink-pressed? Pad.up-pressed? Pad.right-pressed? Pad.down-pressed? Pad.left-pressed? choose  act ]
+  [ c h b ]  if ;
+
+# ---- after the hero: the item leaves the floor, the enemy it hit loses hp ----
+system picked ( e:Entity a:Alive -- Alive ) +Act  e Act.pick i=  [ false Alive ]  [ a ]  if ;
+system struck ( e:Entity h:Hp a:Alive -- Hp Alive ) +Act +Occ +Hud
+  e foe-slot?  e 1 i- Act.foe i=  and  a and
+  [ h Act.dmg i- :> nh
+    nh 0 i<=  [ Occ.at e 1 i- -1 set Occ.set-at  Hud.kills 1 i+ Hud.set-kills  nh Hp false Alive ]  [ nh Hp a ]  if ]
+  [ h a ]  if ;
+
+# ---- the enemies (slots 1..3, in slot order = map order) ----
+: chase ( e:Entity c:Cell -- Cell ) +Act +Occ +Hud +Hit +PathGrid
+  Hud.x Hud.y W grid-index :> goal   spawns e at .dmg :> d
+  c goal W grid-manhattan 1 i=
+  [ e 0 d Hit.emit  Act.hurt d i+ Act.set-hurt  c ]
+  [ c goal W H grid-path  goal grid-cost CHASE i<=  and
+    [ c goal grid-next :> nx
+      Occ.at nx index-of 0 i<  [ Occ.at e 1 i- nx set Occ.set-at  nx Cell ]  [ c ]  if ]
+    [ c ]  if ]  if ;
+system enemy ( e:Entity c:Cell a:Alive -- Cell ) +Act +Occ +Hud +Hit +PathGrid
+  e foe-slot?  a and  [ e c chase ]  [ c ]  if ;
+system hurt ( e:Entity h:Hp -- Hp ) +Act +Hud
+  e 0 i=
+  [ h Act.hurt i- :> nh  nh 0 i<=  [ 2 Hud.set-state  Hud.time Hud.set-ended ]  when  nh Hp ]
+  [ h ]  if ;
+
+# ---- the end of every tick ----
+system foe? ( e:Entity a:Alive -- bool )  e foe-slot?  a and ;
+system sync ( e:Entity c:Cell h:Hp b:Bag -- ) +Hud +World
+  e 0 i=  [ c W grid-x Hud.set-x  c W grid-y Hud.set-y  h Hud.set-hp  b len Hud.set-bag  [ foe? ] count Hud.set-foes ]  when ;
+
+: play ( World -- World ) +Pad +Act +Hud +Occ +Hit +PathGrid +World
+  Act.reset
+  [ hero ] each  [ picked ] each  [ struck ] each
+  Act.turn  [ Hud.turn 1 i+ Hud.set-turn ]  when
+  Act.turn  Hud.state 0 i=  and  [ [ enemy ] each  [ hurt ] each ]  when ;
+: tick ( World -- World ) +Pad +Act +Hud +Occ +Hit +PathGrid +World
+  Hud.time 1 i+ Hud.set-time
+  Hud.state 0 i=  [ play ]  [ Hud.time  Hud.ended RESTART i+  i=  [ restart ]  when ]  if
+  [ sync ] each ;
+export reset tick
+
+# ---- tests ----
+test choose-drink-first { true true false false true }  [ choose ]  =>  { 4 } ;
+test choose-order       { false false true true true }  [ choose ]  =>  { 1 } ;
+test choose-none        { false false false false false }  [ choose ]  =>  { -1 } ;
+test damage-sword       { [ Potion Sword ] Item[4] Bag }  [ damage ]  =>  { 2 } ;
+test damage-bare        { [ Potion ] Item[4] Bag }  [ damage ]  =>  { 1 } ;
+test heal-capped        { 5 }  [ heal  1 heal ]  =>  { 6 4 } ;
+test spawn-ogre         { 3 Entity }  [ spawn ]  =>  { 170 Cell  4 Hp  true Alive  Item[4] Bag } ;
+test spawn-idle         { 12 Entity }  [ spawn ]  =>  { 0 Cell  0 Hp  false Alive  Item[4] Bag } ;
+test drink-potion       { 17 Cell 2 Hp [ Key Potion Potion ] Item[4] Bag }  [ drink  Act.turn ]  =>  { 17 Cell 5 Hp [ Key Potion ] Item[4] Bag  true } ;
+test drink-dry          { 17 Cell 2 Hp [ Key ] Item[4] Bag }  [ drink  Act.turn ]  =>  { 17 Cell 2 Hp [ Key ] Item[4] Bag  false } ;
+test hero-hits          { 17 Cell 6 Hp [ Sword ] Item[4] Bag 1 }  [ attack  Act.foe Act.dmg ]
+  =>  { 17 Cell 6 Hp [ Sword ] Item[4] Bag  1 2 }  emits Hit { Hit 0 2 2 } ;
+test into-wall          { 17 Cell 6 Hp Item[4] Bag 0 }  [ act  Act.turn ]  =>  { 17 Cell 6 Hp Item[4] Bag  false } ;
+test door-needs-key     { 123 Cell 6 Hp [ Potion ] Item[4] Bag }  [ unlock  Act.turn Hud.open ]  =>  { 123 Cell 6 Hp [ Potion ] Item[4] Bag  false false } ;
+test door-opens         { 123 Cell 6 Hp [ Potion Key ] Item[4] Bag }  [ unlock  Act.turn Hud.open ]  =>  { 123 Cell 6 Hp [ Potion ] Item[4] Bag  true true } ;
+test pick-marks         { 5 Entity true Alive }  [ 5 Act.set-pick  picked ]  =>  { false Alive } ;
+test kill-goblin        { 2 Entity 1 Hp true Alive }  [ [ 1 2 3 ] i32[3] Occ.set-at  1 Act.set-foe  1 Act.set-dmg  struck  Occ.at Hud.kills ]
+  =>  { 0 Hp false Alive  [ 1 -1 3 ] i32[3]  1 } ;
+test enemy-adjacent     { 1 Entity 18 Cell true Alive }  [ enemy  Act.hurt ]  =>  { 18 Cell  1 }  emits Hit { Hit 1 0 1 } ;
+test enemy-steps        { 1 Entity 20 Cell true Alive }  [ build-walls  [ 20 -1 -1 ] i32[3] Occ.set-at  enemy  Occ.at ]  =>  { 19 Cell  [ 19 -1 -1 ] i32[3] } ;
+test enemy-blocked      { 1 Entity 20 Cell true Alive }  [ build-walls  [ 20 19 -1 ] i32[3] Occ.set-at  enemy ]  =>  { 20 Cell } ;
+test enemy-too-far      { 1 Entity 26 Cell true Alive }  [ build-walls  enemy ]  =>  { 26 Cell } ;
+test hero-dies          { 0 Entity 2 Hp }  [ 3 Act.set-hurt  hurt  Hud.state ]  =>  { -1 Hp  2 } ;

@@ -1,0 +1,96 @@
+# Bouncing balls with sound (docs/kiln-audio.html). Screen coordinates: x right, y down, 640 x 360.
+# A bounce one-shot on every hard impact, a hum voice per moving ball whose pitch follows its speed,
+# and one music track. Sounds are made by scripts/make-sounds.ts.
+const MAX-ENTITIES 16
+const W 640.0
+const FLOOR 346.0      # 360 minus the ball radius
+const LEFT 14.0
+const RIGHT 626.0
+const G 900.0
+
+asset bounce "sounds/bounce.wav"
+asset hum    "sounds/hum.wav"
+asset theme  "sounds/music.wav"
+
+component Pos v2
+component Vel v2
+
+device Time   { dt ( -- f32 ) }
+device Audio  { play ( Asset Pos f32 f32 -- )  voice ( Entity Asset Pos f32 f32 -- )  music ( Asset f32 -- ) }
+device Screen { ball ( Pos f32 -- ) }      # position, speed
+input Pad { kick:pressed }
+layer Host  Time arg  Audio audio-list  Screen draw-list ;
+
+system place ( e:Entity -- Pos Vel )
+  e i>f :> k
+  k 70.0 f* 60.0 f+  k 19.0 f* 30.0 f+  Pos
+  k 41.0 f* 150.0 f-  0.0  Vel ;
+
+system kick ( v:Vel -- Vel ) +Pad
+  v  Pad.kick-pressed? [ -700.0 >>y ] when ;
+
+system fall ( p:Pos v:Vel -- Pos Vel ) +Time
+  v  v.y G Time.dt f* f+  >>y :> nv
+  p  nv Time.dt v2.scale  v2.add  nv ;
+
+: impact ( speed:f32 -- f32 )  speed 800.0 f/  1.0 fmin ;     # volume
+: tone ( p:Pos -- f32 )  p.x W f/ 0.5 f*  0.75 f+ ;          # pitch: lower on the left
+
+system land ( p:Pos v:Vel -- Pos Vel ) +Audio
+  p.y FLOOR f>  v.y 0.0 f>  and
+  [ v.y 120.0 f>  [ bounce  p FLOOR >>y  v.y impact  p tone  Audio.play ] when
+    p FLOOR >>y   v  v.y -0.8 f* >>y  dup .x 0.98 f* >>x ]
+  [ p v ]  if ;
+
+: off-side? ( p:Pos v:Vel -- bool )
+  p.x LEFT f<  v.x 0.0 f<  and   p.x RIGHT f>  v.x 0.0 f>  and   or ;
+
+system walls ( p:Pos v:Vel -- Pos Vel ) +Audio
+  p v off-side?
+  [ bounce p  v.x fabs impact 0.5 f*  1.25  Audio.play   p  v  v.x fneg >>x ]
+  [ p v ]  if ;
+
+system whirr ( e:Entity p:Pos v:Vel -- ) +Audio
+  v v2.len :> s
+  s 20.0 f>  [ e hum p  s 2500.0 f/ 0.3 fmin  s 1000.0 f/ 0.6 f+  Audio.voice ] when ;
+
+: score ( -- ) +Audio  theme 0.5 Audio.music ;
+
+system draw-ball ( p:Pos v:Vel -- ) +Screen  p  v v2.len  Screen.ball ;
+
+: reset ( World -- World )  [ place ] each ;
+: tick ( World -- World ) +Time +Audio +Pad
+  [ kick ] each  [ fall ] each  [ land ] each  [ walls ] each  [ whirr ] each  score ;
+: draw ( World -- World ) +Screen  [ draw-ball ] each ;
+export reset tick draw
+
+test falls        { 100.0 100.0 Pos 0.0 0.0 Vel }  [ fall ]  =>  { 100.0 100.25 Pos 0.0 15.000001 Vel } ;   # G * dt in f32 ;
+test hard-landing-plays-bounce
+  { 320.0 350.0 Pos 0.0 400.0 Vel }  [ land ]  =>  { 320.0 346.0 Pos 0.0 -320.0 Vel }
+  emits Audio { play bounce 320.0 346.0 0.0 0.5 1.0 } ;
+test soft-landing-is-silent
+  { 320.0 350.0 Pos 0.0 100.0 Vel }  [ land ]  =>  { 320.0 346.0 Pos 0.0 -80.0 Vel }
+  emits Audio { } ;
+test in-the-air   { 320.0 200.0 Pos 0.0 400.0 Vel }  [ land ]  =>  { 320.0 200.0 Pos 0.0 400.0 Vel }  emits Audio { } ;
+test left-wall-plays-bounce
+  { 10.0 100.0 Pos -400.0 0.0 Vel }  [ walls ]  =>  { 10.0 100.0 Pos 400.0 0.0 Vel }
+  emits Audio { play bounce 10.0 100.0 0.0 0.25 1.25 } ;
+test right-wall   { 630.0 100.0 Pos 400.0 0.0 Vel }  [ walls ]  =>  { 630.0 100.0 Pos -400.0 0.0 Vel } ;
+test inside-walls { 320.0 100.0 Pos 400.0 0.0 Vel }  [ walls ]  =>  { 320.0 100.0 Pos 400.0 0.0 Vel }  emits Audio { } ;
+test moving-ball-hums
+  { 2 Entity 10.0 20.0 Pos 300.0 400.0 Vel }  [ whirr ]  =>  { }
+  emits Audio { voice 2 hum 10.0 20.0 0.0 0.2 1.1 } ;
+test resting-ball-is-quiet
+  { 2 Entity 10.0 20.0 Pos 0.0 0.0 Vel }  [ whirr ]  =>  { }
+  emits Audio { } ;                        # no voice declared, so the host stops the hum
+test music-plays  { }  [ score ]  =>  { }  emits Audio { music theme 0.5 } ;
+test kick-idle    { 1.0 2.0 Vel }  [ kick ]  =>  { 1.0 2.0 Vel } ;
+test impact-caps  { 1600.0 }  [ impact ]  =>  { 1.0 } ;
+test place-third  { 2 Entity }  [ place ]  =>  { 200.0 68.0 Pos -68.0 0.0 Vel } ;
+test landing-at-threshold-is-silent
+  { 320.0 350.0 Pos 50.0 120.0 Vel }  [ land ]  =>  { 320.0 346.0 Pos 49.0 -96.0 Vel }
+  emits Audio { } ;
+test slow-ball-is-quiet  { 2 Entity 10.0 20.0 Pos 20.0 0.0 Vel }  [ whirr ]  =>  { }  emits Audio { } ;
+test fast-ball-hum-caps
+  { 4 Entity 10.0 20.0 Pos 1000.0 0.0 Vel }  [ whirr ]  =>  { }
+  emits Audio { voice 4 hum 10.0 20.0 0.0 0.3 1.6 } ;

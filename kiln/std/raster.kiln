@@ -1,0 +1,11 @@
+# Offscreen sprite renderer and pixel lettering. Independent of simulation.
+# Store supplies byte or 32-bit buffers only. Kiln owns decoding, bounds,
+# palette shading, layer projection, depth tests, outline and hit tint.
+use "raster/store.kiln"
+use "raster/gif.kiln"
+use "raster/project.kiln"
+use "raster/brush.kiln"
+use "raster/order.kiln"
+
+layer Raster Store 24 buffers Job arg Ink plot Pen arg Letter arg Batch arg Queue sorting ;
+export decode prepare compose stroke oval arc glyph paint-order triangle
