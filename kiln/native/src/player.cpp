@@ -92,7 +92,9 @@ std::string code(SDL_Scancode s) {
     case SDL_SCANCODE_SPACE:
         return "Space";
     case SDL_SCANCODE_ESCAPE:
-    case SDL_SCANCODE_AC_BACK: // Android back
+#ifdef __ANDROID__
+    case SDL_SCANCODE_AC_BACK: // the system back button
+#endif
         return "Escape";
     default:
         return "";

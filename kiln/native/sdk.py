@@ -1,6 +1,8 @@
 """Fetch pinned build tools into build/ only. No system installs."""
 
 import concurrent.futures
+import fcntl
+import functools
 import hashlib
 import io
 import json
@@ -334,8 +336,12 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
     return out
 
 
+ANDROID_API = 26  # minSdk: AAudio, and nearly every active device
+
+
 # Android: the installed SDK provides the NDK, build-tools, a platform jar
 # and a JDK. Nothing is downloaded except the pinned SDL sources.
+@functools.cache
 def android_tools():
     def newest(d, pattern="*"):
         found = sorted(d.glob(pattern), key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)])
@@ -365,9 +371,10 @@ def android_tools():
         )
     java_home = os.getenv("JAVA_HOME")
     jdk = {}
-    for t in ("javac", "java", "keytool"):
+    for t in ("javac", "keytool"):
         path = Path(java_home, "bin", t) if java_home else shutil.which(t)
-        if not path or not Path(path).exists():
+        # macOS ships a /usr/bin/javac stub that only prompts to install Java.
+        if not path or subprocess.run([str(path), "-version" if t == "javac" else "-help"], capture_output=True).returncode:
             raise RuntimeError(f"{t} not found. Install a JDK 17 or later, or set JAVA_HOME")
         jdk[t] = Path(path)
     host = "darwin-x86_64" if platform.system() == "Darwin" else "linux-x86_64"  # universal on Apple Silicon
@@ -376,17 +383,16 @@ def android_tools():
         "clang": ndk / f"toolchains/llvm/prebuilt/{host}/bin/clang",
         "build": build,
         "jar": jar / "android.jar",
-        "api": int(re.findall(r"\d+", jar.name)[0]),
+        "target_api": int(re.findall(r"\d+", jar.name)[0]),  # targetSdk: the installed platform
         **jdk,
     }
 
 
-ANDROID_API = 26  # minSdk: AAudio, and nearly every active device
-
-
-def android_sdl(tools):
+@functools.cache
+def android_sdl():
     """libSDL3.so and SDL's Java as classes.dex, built once per SDL, NDK and platform."""
-    out = BUILD / "android" / f"sdl-3.4.22-{tools['ndk'].name}-{tools['api']}"
+    tools = android_tools()
+    out = BUILD / "android" / f"{SDL.name}-{tools['ndk'].name}-{tools['target_api']}"
     so, dex = out / "lib/libSDL3.so", out / "classes.dex"
     if so.is_file() and dex.is_file():
         return out
@@ -417,8 +423,13 @@ def android_sdl(tools):
 def android_keystore(tools):
     """A debug key generated once in the cache. Its password is not a secret."""
     store = BUILD / "android/debug.keystore"
-    if not store.is_file():
-        store.parent.mkdir(parents=True, exist_ok=True)
-        run([tools["keytool"], "-genkeypair", "-keystore", store, "-alias", "kiln-debug", "-keyalg", "RSA",
-             "-keysize", "2048", "-validity", "10000", "-dname", "CN=Kiln Debug", "-storepass", "android", "-keypass", "android"])
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with (BUILD / ".sdk.lock").open("a") as lock:  # concurrent first builds share one key
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not store.is_file():
+            temp = store.with_suffix(".part")
+            temp.unlink(missing_ok=True)
+            run([tools["keytool"], "-genkeypair", "-keystore", temp, "-alias", "kiln-debug", "-keyalg", "RSA",
+                 "-keysize", "2048", "-validity", "10000", "-dname", "CN=Kiln Debug", "-storepass", "android", "-keypass", "android"])
+            temp.replace(store)
     return store

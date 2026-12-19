@@ -31,14 +31,19 @@ inline void check(bool ok, const std::string &reason) {
 }
 // SDL reads plain files and, on Android, files inside the APK assets.
 inline Bytes readFile(const std::string &path) {
-    size_t n = 0;
-    void *data = SDL_LoadFile(path.c_str(), &n);
-    if (!data) throw std::runtime_error("Bad file or missing data at " + path);
-    Bytes bytes(static_cast<uint8_t *>(data), static_cast<uint8_t *>(data) + n);
-    SDL_free(data);
-    check(n > 0 && n <= 64 * 1024 * 1024, "Bad file or missing data at " + path);
+    SDL_IOStream *io = SDL_IOFromFile(path.c_str(), "rb");
+    const Sint64 n = io ? SDL_GetIOSize(io) : -1;
+    if (!(n > 0 && n <= 64 * 1024 * 1024)) {
+        if (io) SDL_CloseIO(io);
+        throw std::runtime_error("Bad file or missing data at " + path);
+    }
+    Bytes bytes(static_cast<size_t>(n));
+    const bool full = SDL_ReadIO(io, bytes.data(), bytes.size()) == bytes.size();
+    SDL_CloseIO(io);
+    check(full, "Short read at " + path);
     return bytes;
 }
+
 template <class T> T load(const uint8_t *ptr) {
     T v;
     std::memcpy(&v, ptr, sizeof(v));

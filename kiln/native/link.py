@@ -26,8 +26,8 @@ WABT = sdk.TOOLS / "wabt"
 RT = WABT / "share/wabt/wasm2c"
 
 
-def run(*args):
-    subprocess.run([str(a) for a in args], check=True)
+def run(*args, **kw):
+    subprocess.run([str(a) for a in args], check=True, **kw)
 
 
 def query(*args):
@@ -151,7 +151,7 @@ def link(work, plan, install, binary, assets):
             ldflags = []
         elif target == "android":
             tools = sdk.android_tools()
-            sdl = sdk.android_sdl(tools)
+            sdl = sdk.android_sdl()
             triple = f"--target=aarch64-linux-android{sdk.ANDROID_API}"
             cc, cxx = [str(tools["clang"]), triple], [str(tools["clang"].with_name("clang++")), triple]
             flags.append("-fPIC")  # every object goes into libmain.so
@@ -228,10 +228,9 @@ def android(work, plan):
         shutil.copytree(work / "extras", assets, dirs_exist_ok=True)
     lib = stage / "lib/arm64-v8a"
     link(work, plan, stage, lib / "libmain.so", assets)
-    tools = sdk.android_tools()
-    sdl = sdk.android_sdl(tools)
+    tools, sdl = sdk.android_tools(), sdk.android_sdl()
     shutil.copyfile(sdl / "lib/libSDL3.so", lib / "libSDL3.so")
-    (work / "AndroidManifest.xml").write_bytes(manifest(plan, tools["api"]))
+    (work / "AndroidManifest.xml").write_bytes(manifest(plan, tools["target_api"]))
     base, unsigned, aligned = work / "base.apk", work / "unsigned.apk", work / "aligned.apk"
     build = tools["build"]
     run(build / "aapt2", "link", "-o", base, "-I", tools["jar"], "--manifest", work / "AndroidManifest.xml")
@@ -260,8 +259,8 @@ def android(work, plan):
     apk = work / "publish" / plan["archive"]
     apk.parent.mkdir(parents=True, exist_ok=True)
     pw = "env:KILN_ANDROID_KEYSTORE_PASS"
-    subprocess.run([str(build / "apksigner"), "sign", "--ks", str(store), "--ks-key-alias", alias,
-                    "--ks-pass", pw, "--key-pass", pw, "--v4-signing-enabled", "false", "--out", str(apk), str(aligned)], check=True, env=env)
+    run(build / "apksigner", "sign", "--ks", store, "--ks-key-alias", alias, "--ks-pass", pw, "--key-pass", pw,
+        "--v4-signing-enabled", "false", "--out", apk, aligned, env=env)
     run(build / "apksigner", "verify", apk)
     run(build / "zipalign", "-c", "-P", "16", "4", apk)
 

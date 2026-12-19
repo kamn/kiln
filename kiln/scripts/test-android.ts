@@ -1,7 +1,7 @@
 // End-to-end Android check: builds APKs, inspects them, and runs one on a
 // device or emulator when adb lists one. Needs the Android SDK and a JDK.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { project, scaffold } from "../src/project";
@@ -41,15 +41,20 @@ function inspect(apk: string) {
   const entries = ok(["unzip", "-v", apk]);
   for (const so of ["libmain.so", "libSDL3.so"])
     assert.match(entries, new RegExp(`Stored.*lib/arm64-v8a/${so}`), so + " must be stored uncompressed");
+  assert.match(entries, / classes\.dex\n/);
+  assert.match(entries, / assets\/licenses\/SDL3\.txt\n/);
   const xml = ok([bt("aapt2"), "dump", "xmltree", apk, "--file", "AndroidManifest.xml"]);
   assert.equal(xml.match(/E: activity/g)?.length, 1);
   assert.match(xml, /exported\(0x01010010\)=true/);
   assert.doesNotMatch(xml, /E: uses-permission|:debuggable\(0x/);
   const dir = join(tmp, "elf");
   rmSync(dir, { recursive: true, force: true });
-  ok(["unzip", "-q", "-o", apk, "lib/arm64-v8a/libmain.so", "-d", dir]);
-  for (const line of ok([llvm("llvm-readelf"), "-l", join(dir, "lib/arm64-v8a/libmain.so")]).split("\n"))
-    if (line.trim().startsWith("LOAD")) assert.match(line, /0x4000$/, "16 KB page alignment");
+  for (const so of ["libmain.so", "libSDL3.so"]) {
+    ok(["unzip", "-q", "-o", apk, "lib/arm64-v8a/" + so, "-d", dir]);
+    const loads = ok([llvm("llvm-readelf"), "-l", join(dir, "lib/arm64-v8a", so)]).split("\n").filter((l) => l.trim().startsWith("LOAD"));
+    assert.ok(loads.length > 0, so + " has LOAD segments");
+    for (const line of loads) assert.match(line, /0x4000$/, so + " 16 KB page alignment");
+  }
   assert.deepEqual(readdirSync(join(apk, "..")).filter((f) => !f.startsWith(".")), [apk.split("/").pop()]);
   return xml;
 }
@@ -58,11 +63,12 @@ try {
   const starter = join(tmp, "starter");
   await scaffold(starter, true);
   const games = [starter, join(root, "examples/asteroids"), join(root, "examples/physics2d"), join(root, "templates/3d")];
-  const sizes: Record<string, number> = {};
+  const sizes: Record<string, number> = {}, apks: Record<string, string> = {};
   for (const g of games) {
     const r = await build(g);
     inspect(r.apk);
     sizes[r.project] = r.bytes;
+    apks[r.project] = r.apk;
   }
   const again = await build(join(root, "examples/asteroids"));
   console.log(JSON.stringify({ apkBytes: sizes, cachedRebuildSeconds: +again.seconds.toFixed(1) }));
@@ -80,7 +86,7 @@ try {
     await assert.rejects(build(starter), (e: any) => {
       assert.equal(e.report?.error, "native-link");
       assert.ok(!JSON.stringify(e.report).includes(secret));
-      assert.ok(!(require("node:fs").readFileSync(resolve(e.report.log), "utf8") as string).includes(secret));
+      assert.ok(!readFileSync(resolve(e.report.log), "utf8").includes(secret));
       return true;
     });
   } finally {
@@ -93,8 +99,8 @@ try {
   else {
     // Android's one-time "Viewing full screen" card would take the first back press.
     ok([adb, "shell", "settings", "put", "secure", "immersive_mode_confirmations", "confirmed"]);
-    const run = async (dir: string, pkg: string) => {
-      ok([adb, "install", "-r", (await build(dir)).apk]);
+    const run = async (apk: string, pkg: string) => {
+      ok([adb, "install", "-r", apk]);
       ok([adb, "logcat", "-c"]);
       const start = ok([adb, "shell", "am", "start", "-W", "-n", pkg + "/org.libsdl.app.SDLActivity"]);
       await Bun.sleep(5000);
@@ -104,9 +110,9 @@ try {
       assert.doesNotMatch(log, new RegExp(`FATAL EXCEPTION|E SDL/APP|Fatal signal.*${pid}`));
       return { pid, coldStartMs: +(start.match(/TotalTime: (\d+)/)?.[1] ?? -1) };
     };
-    const asteroids = await run(join(root, "examples/asteroids"), "local.kiln.asteroids");
+    const asteroids = await run(apks.asteroids, "local.kiln.asteroids");
     ok([adb, "shell", "am", "force-stop", "local.kiln.asteroids"]);
-    const s = await run(starter, "local.kiln.starter");
+    const s = await run((await build(starter)).apk, "local.kiln.starter");
     ok([adb, "shell", "input", "tap", "500", "500"]);
     await Bun.sleep(1000);
     assert.equal(sh([adb, "shell", "pidof", "local.kiln.starter"]).text.trim(), s.pid, "tap does not crash");
