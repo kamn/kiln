@@ -150,6 +150,7 @@ test("demos: glide (f32 bound, world refinement inductive) and the garden refere
   expect(g.lines.filter(l => l.status && l.status !== "proved")).toEqual([]);
   expect(g.lines.find(l => l.invariant === "refine-Paddle-x")).toMatchObject({ induction: "inductive", holds: "every reachable state" });
   const r = await prove(root + "../eval/reference/garden.kiln", { modes: ["words", "induct"] });
+  expect(r.lines.filter(l => (l.status && l.status !== "proved") || (l.induction && l.induction !== "inductive"))).toEqual([]);
   expect(r.failed).toBe(false);
   expect(r.lines.find(l => l.word === "growth-bounded")).toMatchObject({ status: "proved" });
   expect(r.lines.filter(l => l.induction).map(l => [l.invariant, l.induction])).toEqual([["moisture-in-range", "inductive"], ["ripe-is-planted", "inductive"], ["refine-Crop", "inductive"]]);

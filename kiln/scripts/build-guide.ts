@@ -75,7 +75,7 @@ function errors(docs: Doc[]) {
   const codes = new Map<string, { name: string; file: string }>();
   const table0 = OPS_SRC.match(/const CODES[\s\S]*?\n};/)?.[0] ?? fail("CODES table not found in src/compile.ts");
   for (const m of table0.matchAll(/(K\d{3}): "([a-z-]+)"/g)) codes.set(m[1], { name: m[2], file: "compile.ts" });
-  for (const f of new Bun.Glob("*.ts").scanSync(`${KILN}src`)) {
+  for (const f of [...new Bun.Glob("*.ts").scanSync(`${KILN}src`)].sort()) { // sorted: scan order differs by OS
     const text = readFileSync(`${KILN}src/${f}`, "utf8");
     for (const m of text.matchAll(/"(K\d{3}) ([a-z]+(?:-[a-z]+)+)/g))
       if (!codes.has(m[1])) codes.set(m[1], { name: m[2], file: f });

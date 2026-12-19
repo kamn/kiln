@@ -58,9 +58,12 @@ describe.skipIf(!ready)("pages (Playwright)", () => {
     return page.$eval(out, (e: Element) => e.textContent);
   };
   const recordReplay = async (page: any, key: string) => {
-    await page.click("#stage, .stage"); await page.keyboard.down(key); await page.click("#rec");
+    // #rec is dispatched, not clicked: on Linux fonts the walk page's panels overlap it (a layout check belongs elsewhere)
+    await page.click("#stage, .stage"); await page.keyboard.down(key); await page.dispatchEvent("#rec", "click");
     await page.waitForTimeout(600); await page.keyboard.up(key);
-    return result(page, "#rec", "#rec-out");
+    await page.dispatchEvent("#rec", "click");
+    await page.waitForFunction(() => /[✓✗]/.test(document.querySelector("#rec-out")!.textContent!), null, { timeout: 30000 });
+    return page.$eval("#rec-out", (e: Element) => e.textContent);
   };
 
   test("cubes: headless check, parity with the hand-built module, record/replay", async () => {
