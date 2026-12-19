@@ -17,6 +17,8 @@ export type NativeConfig = {
   profile: string;
   executable: string;
   folder: string;
+  package: string; // Android application id
+  orientation: "landscape" | "portrait";
 };
 
 export function settings(p: Project, session?: Session): NativeConfig {
@@ -43,9 +45,19 @@ export function settings(p: Project, session?: Session): NativeConfig {
     typeof deck === "boolean" && typeof fullscreen === "boolean",
     "native.deck and native.fullscreen are booleans",
   );
+  // Android application id: two or more dot-separated Java identifiers
+  const pkg = opts.package ?? "local.kiln." + p.name.replace(/[-.]/g, "_").replace(/^(?=\d)/, "g");
+  requireNative(
+    typeof pkg === "string" && /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$/.test(pkg),
+    "Set native.package to an Android application id such as com.example.game",
+  );
+  const width = num("width", size.width, 4096),
+    height = num("height", size.height, 4096);
   return {
-    width: num("width", size.width, 4096),
-    height: num("height", size.height, 4096),
+    width,
+    height,
+    package: pkg,
+    orientation: width >= height ? "landscape" : "portrait",
     scale: num("scale", 2, 8),
     profile,
     executable,
