@@ -1,6 +1,9 @@
 {
   "name": "kiln",
+  "version": "0.1.0",
   "private": true,
+  "bin": { "kiln": "src/cli.ts" },
+  "engines": { "bun": ">=1.2" },
   "license": "MIT",
   "type": "module",
   "scripts": {

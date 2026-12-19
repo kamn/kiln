@@ -1,3 +1,4 @@
+#!/usr/bin/env bun
 // kiln build|check|test|mutate <file.kiln> [-o out.wasm] [--max-entities N] [--contracts on|off] [--max N]
 //   kiln check <file.kiln> --ui [--viewports WxH,...] [--ticks N] [--entities N]: K205/K206 (checkUi below)
 //   kiln test <file.kiln> [--all] [--prop name] [--seed S] [--runs N]   (--all: imported modules' tests too, src/tests.ts;
@@ -47,9 +48,30 @@ export async function checkUi(c: Compiled, o: { viewports?: [number, number][]; 
   return found;
 }
 
+const USAGE = [
+  "kiln new <name> [--2d|--3d]",
+  "kiln build <project> --target linux|macos|windows|web [--out dir]",
+  "kiln build <file.kiln> -o <out.wasm> [--max-entities N] [--contracts on|off]",
+  "kiln check <file.kiln> [--ui [--viewports 1280x720,360x640] [--ticks N] [--entities N]]",
+  "kiln test <file.kiln> [--all] [--prop name] [--seed S] [--runs N] [--contracts on|off]",
+  "kiln play <file.kiln> [--press a@10 --hold a@1-30 --axis a=1@5-20 --point a=x,y@5 | --script s.json | --random SEED] [--ticks N] [--emit-scenario out.scenario.json]",
+  "kiln critic <file.kiln> [--seeds N --ticks N]",
+  "kiln prove <file.kiln> [--words] [--explore] [--induct] [--word a,b] [--depth D] [--save]",
+  "kiln mutate <file.kiln> [--max N]",
+  "kiln fmt <file.kiln> [--check] | kiln fmt --stdin",
+  "kiln run <file.kiln> --trace (--test name | --export name [--n N] [--args a,b])",
+  "kiln project build|test|package [dir|game.kiln] [--out dir] [--seed S] [--runs N]",
+  "kiln bindings <file.kiln> -o <out.ts> [--runtime path]",
+  "kiln grade <file.kiln> --suite <dir>",
+  "kiln guard <old> <new> | kiln guard --base <ref> <file>",
+  "kiln lsp",
+];
+
 if (import.meta.main) {
   const [cmd, file, ...rest] = Bun.argv.slice(2);
   const out = (o: object) => console.log(JSON.stringify(o));
+  if (cmd === "--version" || cmd === "-v" || cmd === "version") { out({ version: (await import("../package.json")).version }); process.exit(0); }
+  if (cmd === "--help" || cmd === "-h" || cmd === "help") { console.log(["Kiln: a typed stack language for deterministic games. Every command prints JSON lines.", "", ...USAGE.map(u => "  " + u), "", "Docs: SKILL.md (agents), README.md, https://kamn.github.io/kiln/"].join("\n")); process.exit(0); }
   if ((cmd === "build" || (cmd === "project" && (file === "build" || file === "package"))) && Bun.argv.slice(2).includes("--target")) {
     const { main } = await import("../native/build");
     process.exit(await main(Bun.argv.slice(cmd === "build" ? 3 : 4)));
@@ -89,7 +111,7 @@ if (import.meta.main) {
     process.exit(r.trap ? 1 : 0);
   }
   if (!["build", "check", "test", "mutate"].includes(cmd) || !file) {
-    out({ error: "usage", fix: "kiln new <name> [--2d|--3d] | kiln build <project> --target linux|macos|windows|web [--out dir] | kiln build <file.kiln> -o <out.wasm> [--max-entities N] | kiln check <file.kiln> [--ui [--viewports 1280x720,360x640] [--ticks N] [--entities N]] | kiln test <file.kiln> [--all] [--prop name] [--seed S] [--runs N] [--contracts on|off] | kiln mutate <file.kiln> [--max N] | kiln fmt <file.kiln> [--check] | kiln fmt --stdin | kiln lsp | kiln run <file.kiln> --trace (--test name | --export name [--n N] [--args a,b]) | kiln play <file.kiln> [--press a@10 --hold a@1-30 --axis a=1@5-20 --point a=x,y@5 | --script s.json | --random SEED] [--ticks N] [--emit-scenario out.scenario.json] | kiln critic <file.kiln> [--seeds N --ticks N] | kiln grade <file.kiln> --suite <dir> | kiln guard <old> <new>" });
+    out({ error: "usage", fix: USAGE.join(" | "), help: "kiln --help" });
     process.exit(2);
   }
   if (cmd === "mutate") {
