@@ -49,6 +49,7 @@ Open the HTML path printed by each build. Use the same project directory with `-
 | `macos` | Ad hoc signed app and ZIP for the host architecture | Apple Silicon Mac, Apple command line tools, pkg-config, SDL3, and libwebp for WebP images |
 | `linux` | x86-64 folder and tar.gz for Linux and Steam Deck | Zig, CMake, pkg-config and a CMake build tool such as Make |
 | `windows` | x86-64 GUI executable, data folder and ZIP | Zig, CMake and a CMake build tool |
+| `android` | One signed arm64 APK (Android 8.0+) | Android SDK with an NDK, build-tools and a platform, a JDK 17 or later, and CMake |
 
 The native build scripts run on Apple Silicon macOS and x86-64 Linux. Use Bun, curl and Python 3.12 or later. On the development Mac we used Bun 1.4.2, Python 3.15, Zig 0.17.1 and CMake 4.4.2. For example, Homebrew users can install the native build dependencies with `brew install python cmake pkgconf sdl3 webp zig`.
 
@@ -65,6 +66,16 @@ bun src/cli.ts build examples/asteroids --target web --out build/games/web
 `bun run sounds` generates the two ignored Asteroids WAV files on a fresh checkout. [Asteroids](../examples/asteroids/game.kiln) reuses the original simulation and adds Kiln artwork. Use left and right to turn, up to thrust and Space to fire. On a controller use the left stick, A and X.
 
 Build output is JSON. Native results include `out` for the executable, `archive` for distribution, byte count and SHA-256. Give players the entire archive. Keep the data folder with the executable. The builder stages before replacing a managed target directory. It refuses an existing output without a matching project and target marker. Keep personal files outside that directory.
+
+## Android
+
+`bun src/cli.ts build my-game --target android` writes `build/android/my-game/my-game-android-arm64.apk`. Install it with `adb install -r <apk>`. There is no Gradle step: the build compiles the same player with the NDK, adds a cached `libSDL3.so` and SDL's Java (built once per SDL, NDK and platform version), then aligns and signs the APK.
+
+- The build finds the SDK through `ANDROID_HOME`, `ANDROID_SDK_ROOT` or the default location (`~/Library/Android/sdk` on macOS), takes the newest NDK unless `ANDROID_NDK_HOME` names one, and finds the JDK through `JAVA_HOME` or `PATH`.
+- Without configuration, the APK is signed with a debug key kept in the native cache. Deleting the cache creates a new key, and Android then refuses to update installs signed with the old one. For a release key, set `KILN_ANDROID_KEYSTORE`, `KILN_ANDROID_KEY_ALIAS` and `KILN_ANDROID_KEYSTORE_PASS`.
+- The package name is `local.kiln.<name>`. Set `native.package` in `kiln.json`, for example `com.example.mygame`, before publishing.
+- The game runs full screen and is locked to landscape or portrait by its native width and height. Taps arrive as the pointer and `Mouse0`. Gamepads and keyboards use the usual bindings. Back acts as Escape.
+- Not yet: on-screen touch thumbsticks and buttons, Play Store bundles (AAB), other ABIs, and safe-area insets. `bun run android:test` builds four projects, checks the APKs and, when `adb` lists a device or emulator, runs two of them.
 
 ## What the player accepts
 
