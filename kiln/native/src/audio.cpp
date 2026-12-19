@@ -25,7 +25,7 @@ Audio::Audio(const std::string &root, bool playback) {
         if (device)
             sdl(SDL_ResumeAudioStreamDevice(device.get()));
         else
-            fprintf(stderr, "Audio unavailable: %s\n", SDL_GetError());
+            KILN_ERR("Audio unavailable: %s\n", SDL_GetError());
     }
 }
 void Audio::accept(const Machine &vm, const Mix &listener) {

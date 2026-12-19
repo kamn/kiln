@@ -10,6 +10,7 @@
     "build": "bun run src/cli.ts build examples/cubes.kiln -o build/cubes.wasm",
     "test": "bun test",
     "native:test": "bun run scripts/test-native.ts",
+    "android:test": "bun run scripts/test-android.ts",
     "spatial:test": "bun run scripts/test-spatial.ts",
     "demo": "bun run scripts/embed.ts cubes",
     "asteroids": "bun run scripts/embed.ts asteroids",

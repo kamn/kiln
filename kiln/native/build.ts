@@ -10,8 +10,8 @@ import { Raster } from "../runtime/canvas2d";
 import { header, settings } from "./abi";
 import { requireNative } from "./ports";
 
-const targets = ["linux", "macos", "windows", "web"];
-const usage = "kiln build <project> --target linux|macos|windows|web [--out directory]";
+const targets = ["linux", "macos", "windows", "android", "web"];
+const usage = "kiln build <project> --target linux|macos|windows|android|web [--out directory]";
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 function localFile(path: string) {
@@ -81,8 +81,8 @@ export async function prepare(p: Project, target: string, work: string) {
       requireNative(raster, "GIF stacks need a Kiln raster module");
       raster.decode(bytes);
     } else if (path.endsWith(".webp")) {
-      if (target === "windows") {
-        // Use SDL's PNG loader without adding a Windows decoder dependency.
+      if (target === "windows" || target === "android") {
+        // Use SDL's PNG loader without adding a WebP decoder dependency.
         bytes = await new Bun.Image(bytes).png().bytes();
         name += ".png";
       } else webp = true;
@@ -123,12 +123,14 @@ export async function prepare(p: Project, target: string, work: string) {
     await Bun.write(join(work, "extras", dest), f);
   }
   const bundle = n.folder + (target === "macos" ? ".app" : "");
-  const binary = join(
+  // Android publishes one APK at the root of <out>/android/<folder>.
+  const apk = p.name + "-android-arm64.apk";
+  const binary = target === "android" ? apk : join(
     bundle,
     target === "macos" ? "Contents/MacOS" : "",
     n.executable + (target === "windows" ? ".exe" : ""),
   );
-  const archive =
+  const archive = target === "android" ? apk :
     p.name + "-" + target + (target === "linux" ? "-x64.tar.gz" : target === "windows" ? "-x64.zip" : ".zip");
   const plan = {
     target,
@@ -137,6 +139,8 @@ export async function prepare(p: Project, target: string, work: string) {
     bundle,
     binary,
     archive,
+    package: n.package,
+    orientation: n.orientation,
     webp,
     raster: !!raster,
     physics: box3d ? sha(box3d) : false,
@@ -176,6 +180,7 @@ export async function buildNative(p: Project, target: string) {
     const proc = Bun.spawn(["python3", join(import.meta.dir, "link.py"), work], {
       stdout: Bun.file(log),
       stderr: "pipe",
+      env: process.env, // signing settings set at runtime reach link.py
     });
     const [rc, stderr] = await Promise.all([proc.exited, new Response(proc.stderr).text()]);
     if (rc !== 0) {

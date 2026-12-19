@@ -50,7 +50,7 @@ export async function checkUi(c: Compiled, o: { viewports?: [number, number][]; 
 
 const USAGE = [
   "kiln new <name> [--2d|--3d]",
-  "kiln build <project> --target linux|macos|windows|web [--out dir]",
+  "kiln build <project> --target linux|macos|windows|android|web [--out dir]",
   "kiln build <file.kiln> -o <out.wasm> [--max-entities N] [--contracts on|off]",
   "kiln check <file.kiln> [--ui [--viewports 1280x720,360x640] [--ticks N] [--entities N]]",
   "kiln test <file.kiln> [--all] [--prop name] [--seed S] [--runs N] [--contracts on|off]",

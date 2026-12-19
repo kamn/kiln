@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
@@ -25,8 +26,8 @@ WABT = sdk.TOOLS / "wabt"
 RT = WABT / "share/wabt/wasm2c"
 
 
-def run(*args):
-    subprocess.run([str(a) for a in args], check=True)
+def run(*args, **kw):
+    subprocess.run([str(a) for a in args], check=True, **kw)
 
 
 def query(*args):
@@ -148,6 +149,18 @@ def link(work, plan, install, binary, assets):
             cc, cxx = ["cc"], ["c++"]
             cflags, libs = mac_libraries(install, plan["webp"], licenses)
             ldflags = []
+        elif target == "android":
+            tools = sdk.android_tools()
+            sdl = sdk.android_sdl()
+            triple = f"--target=aarch64-linux-android{sdk.ANDROID_API}"
+            cc, cxx = [str(tools["clang"]), triple], [str(tools["clang"].with_name("clang++")), triple]
+            flags.append("-fPIC")  # every object goes into libmain.so
+            cflags = ["-I" + str(sdk.SDL / "include")]
+            libs = [sdl / "lib/libSDL3.so", "-llog", "-landroid", "-lm"]
+            # SDLActivity loads libmain.so; Play requires 16 KB pages on Android 15+.
+            ldflags = ["-shared", "-static-libstdc++", "-Wl,-soname,libmain.so", "-Wl,-z,max-page-size=16384", "-s"]
+            shutil.copyfile(sdk.SDL / "LICENSE.txt", licenses / "SDL3.txt")
+            shutil.copyfile(tools["ndk"] / "NOTICE.toolchain", licenses / "NDK-toolchain.txt")
         else:
             triple = sdk.TRIPLE if target == "linux" else "x86_64-windows-gnu"
             cc, cxx = ["zig", "cc", "-target", triple], ["zig", "c++", "-target", triple]
@@ -178,9 +191,85 @@ def link(work, plan, install, binary, assets):
     run(*cxx, *ldflags, *objs, *libs, "-o", binary)
 
 
+def manifest(plan, api):
+    """The launcher manifest. ElementTree escapes every value, so a title cannot add markup."""
+    A = "{http://schemas.android.com/apk/res/android}"
+    ET.register_namespace("android", A[1:-1])
+    root = ET.Element("manifest", {"package": plan["package"], A + "versionCode": "1", A + "versionName": "1.0"})
+    ET.SubElement(root, "uses-sdk", {A + "minSdkVersion": str(sdk.ANDROID_API), A + "targetSdkVersion": str(api)})
+    ET.SubElement(root, "uses-feature", {A + "glEsVersion": "0x00020000", A + "required": "true"})
+    title = plan["title"]
+    app = ET.SubElement(root, "application", {
+        A + "label": "\\" + title if title[:1] in "@?" else title,  # not a resource reference
+        A + "hasCode": "true",
+        A + "extractNativeLibs": "false",
+        A + "enableOnBackInvokedCallback": "false",  # deliver KEYCODE_BACK to SDL
+        A + "theme": "@android:style/Theme.NoTitleBar.Fullscreen",
+    })
+    activity = ET.SubElement(app, "activity", {
+        A + "name": "org.libsdl.app.SDLActivity",
+        A + "exported": "true",
+        A + "screenOrientation": "sensorLandscape" if plan["orientation"] == "landscape" else "sensorPortrait",
+        A + "configChanges": "layoutDirection|locale|grammaticalGender|fontScale|fontWeightAdjustment|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|keyboard|keyboardHidden|navigation|density",
+        A + "launchMode": "singleInstance",
+    })
+    intent = ET.SubElement(activity, "intent-filter")
+    ET.SubElement(intent, "action", {A + "name": "android.intent.action.MAIN"})
+    ET.SubElement(intent, "category", {A + "name": "android.intent.category.LAUNCHER"})
+    return ET.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def android(work, plan):
+    """One signed APK: aapt2 links the manifest, then the code, libraries and data are added."""
+    stage = work / "apk"
+    assets = stage / "assets"
+    shutil.copytree(work / "data", assets / "data")
+    if (work / "extras").is_dir():
+        shutil.copytree(work / "extras", assets, dirs_exist_ok=True)
+    lib = stage / "lib/arm64-v8a"
+    link(work, plan, stage, lib / "libmain.so", assets)
+    tools, sdl = sdk.android_tools(), sdk.android_sdl()
+    shutil.copyfile(sdl / "lib/libSDL3.so", lib / "libSDL3.so")
+    (work / "AndroidManifest.xml").write_bytes(manifest(plan, tools["target_api"]))
+    base, unsigned, aligned = work / "base.apk", work / "unsigned.apk", work / "aligned.apk"
+    build = tools["build"]
+    run(build / "aapt2", "link", "-o", base, "-I", tools["jar"], "--manifest", work / "AndroidManifest.xml")
+    with zipfile.ZipFile(base) as src, zipfile.ZipFile(unsigned, "w") as out:
+        for item in src.infolist():  # keeps resources.arsc stored, as API 30+ requires
+            out.writestr(item, src.read(item))
+        files = [(sdl / "classes.dex", "classes.dex")]
+        files += [(f, f.relative_to(stage).as_posix()) for f in sorted(stage.rglob("*")) if f.is_file()]
+        for f, name in files:
+            item = zipfile.ZipInfo(name, (1980, 1, 1, 0, 0, 0))
+            item.compress_type = zipfile.ZIP_STORED if name.endswith(".so") else zipfile.ZIP_DEFLATED
+            out.writestr(item, f.read_bytes())
+    run(build / "zipalign", "-P", "16", "-f", "4", unsigned, aligned)
+    # A release key comes from the environment; passwords reach apksigner only as env: sources.
+    store = os.getenv("KILN_ANDROID_KEYSTORE")
+    env = dict(os.environ)
+    if store:
+        if not Path(store).is_file():
+            raise RuntimeError("KILN_ANDROID_KEYSTORE does not name a keystore file")
+        alias = os.getenv("KILN_ANDROID_KEY_ALIAS")
+        if not alias or not os.getenv("KILN_ANDROID_KEYSTORE_PASS"):
+            raise RuntimeError("Set KILN_ANDROID_KEY_ALIAS and KILN_ANDROID_KEYSTORE_PASS with KILN_ANDROID_KEYSTORE")
+    else:
+        store, alias = sdk.android_keystore(tools), "kiln-debug"
+        env["KILN_ANDROID_KEYSTORE_PASS"] = "android"
+    apk = work / "publish" / plan["archive"]
+    apk.parent.mkdir(parents=True, exist_ok=True)
+    pw = "env:KILN_ANDROID_KEYSTORE_PASS"
+    run(build / "apksigner", "sign", "--ks", store, "--ks-key-alias", alias, "--ks-pass", pw, "--key-pass", pw,
+        "--v4-signing-enabled", "false", "--out", apk, aligned, env=env)
+    run(build / "apksigner", "verify", apk)
+    run(build / "zipalign", "-c", "-P", "16", "4", apk)
+
+
 def main(work):
     plan = json.loads((work / "plan.json").read_text())
     target = plan["target"]
+    if target == "android":
+        return android(work, plan)
     install = work / "publish" / plan["bundle"]
     assets = install / "Contents/Resources" if target == "macos" else install
     binary = work / "publish" / plan["binary"]
