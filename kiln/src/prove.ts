@@ -4,15 +4,18 @@
 //   --induct (src/vc.ts): is each invariant inductive (kept by every tick from any state where it holds)? A
 //     counterexample to induction is triaged with the explorer: is that state reachable?
 // Default: all three.
+// --strict requires complete, trusted results for the selected modes and their dependencies.
 // One JSON object per line: each finding, then a summary. Exit 1 when something fails.
 import { writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { compile } from "./compile";
+import { program } from "./modules";
 import { game } from "./scenario";
-import { explore, type ExploreOpts, type ExploreResult } from "./explore";
-import { proveWords, proveInductive, elidable, type WordProof, type Obligation } from "./vc";
+import { explore, exploreLimits, type ExploreOpts, type ExploreResult } from "./explore";
+import { proveWords, proveInductive, elidable, PROOF_LIMITS, type WordProof, type Obligation } from "./vc";
+import { strictResult } from "./proof-strict";
 
-export type ProveOpts = ExploreOpts & { save?: boolean };
+export type ProveOpts = ExploreOpts & { save?: boolean; modes?: Mode[]; words?: string[] };
 type Line = Record<string, unknown>;
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-|-$/g, "");
@@ -76,25 +79,80 @@ export function wordLines(words: WordProof[]): Line[] {
 
 export type Mode = "words" | "explore" | "induct";
 
-export async function prove(file: string, o: ProveOpts & { modes?: Mode[]; words?: string[] } = {}): Promise<{ lines: Line[]; failed: boolean }> {
+export async function prove(file: string, o: ProveOpts = {}): Promise<{ lines: Line[]; failed: boolean }> {
+  if (!o.strict) return runProof(file, o);
+  const incomplete = { summary: true, strict: true, failed: true, incomplete: true };
+  try {
+    const r = await runProof(file, o);
+    // Compilation errors precede the proof pass and its normal summary.
+    if (r.failed && r.lines[0]?.error !== "usage" && !r.lines.at(-1)?.summary) r.lines.push(incomplete);
+    return r;
+  } catch (err) {
+    // In particular, a trap during reset or evaluating the base case must
+    // fail the CLI and MCP request with a machine-readable finding.
+    const trap = err instanceof WebAssembly.RuntimeError;
+    return { failed: true, lines: [
+      { file, error: "K227 incomplete-proof", status: trap ? "fails" : "unknown", why: String(err),
+        fix: trap ? "Check reset and invariant evaluation for a runtime trap" : "Resolve the reported error and rerun the proof" },
+      incomplete,
+    ] };
+  }
+}
+
+async function runProof(file: string, o: ProveOpts): Promise<{ lines: Line[]; failed: boolean }> {
   const src = await Bun.file(file).text(), dir = dirname(resolve(file)), modes = o.modes ?? ["words", "explore", "induct"];
   const c = compile(src, { dir, contracts: true });
   if (c.errors.length) return { lines: c.errors.map(e => ({ file, ...e })), failed: true };
+  if (o.strict) {
+    const invalid = (fix: string) => ({ lines: [{ error: "usage", fix }], failed: true });
+    if (!modes.length || modes.some(m => !["words", "explore", "induct"].includes(m)) ||
+        (o.words && (!modes.includes("words") || !o.words.length || o.words.some(n => !n.trim()))))
+      return invalid("Select at least one proof mode. --word needs --words and a nonempty list of word names");
+    for (const [k, n] of Object.entries({ depth: o.depth, states: o.states, ms: o.ms, entities: o.entities, hold: o.hold })) {
+      const min = k === "states" || k === "hold" ? 1 : 0;
+      if (n !== undefined && (!Number.isSafeInteger(n) || n < min)) return invalid(`--${k} needs an integer of at least ${min}`);
+    }
+    if (o.entities !== undefined && o.entities > c.memory!.max) return invalid(`--entities exceeds MAX-ENTITIES ${c.memory!.max}`);
+    if (o.ignore?.length && modes.includes("explore")) return invalid("Strict exploration needs the full state. Remove --ignore");
+  }
+  const g = game(src, dir, c), explored = modes.includes("explore") ? await explore(g, o) : undefined;
+  const induction = modes.includes("induct") && c.memory ? await proveInductive(src, dir, o.strict ? o : { entities: o.entities }) : undefined;
+  // A model only lists a subset of memory and can even be empty. Matching
+  // that subset is not a replay. Strict triage looks for a real violation
+  // and shares one search across all failed induction steps.
+  const triage = o.strict && induction?.some(r => r.status === "not-inductive");
+  const base = explored ?? (triage ? await explore(g, o)
+    : induction?.some(r => r.status === "inductive") ? await explore(g, { ...o, depth: 0 }) : undefined);
+  const established = (name: string) => {
+    const v = base?.invariants.find(v => v.name === name);
+    return v?.status === "holds" || (v?.depth ?? 0) > 0;
+  };
   const lines: Line[] = [];
   let words: WordProof[] = [];
-  if (modes.includes("words")) { words = (await proveWords(src, dir, { words: o.words })).words; lines.push(...wordLines(words)); }
-  const g = game(src, dir, c), explored = modes.includes("explore") ? await explore(g, o) : undefined;
+  if (modes.includes("words")) {
+    // A checked refinement can be used at word entry only after both
+    // halves of induction pass. Standalone strict proofs start without it.
+    const verifiedWorld = induction?.every(r => !r.invariant.startsWith("refine-") ||
+      (r.status === "inductive" && base?.invariants.some(v => v.name === r.invariant && v.status === "holds")));
+    const r = await proveWords(src, dir, { words: o.words, strict: o.strict, verifiedWorld });
+    if (o.strict && r.c.errors.length) return { lines: r.c.errors.map(e => ({ file, ...e })), failed: true };
+    words = r.words;
+    lines.push(...wordLines(words));
+  }
   if (explored) lines.push(...exploreLines(file, explored, o.save).slice(0, -1));
-  if (modes.includes("induct") && c.memory && Object.keys(c.memory).length) for (const r of await proveInductive(src, dir, { entities: o.entities ?? Math.min(100, c.memory.max) })) {
+  for (const r of induction ?? []) {
     const line: Line = { invariant: r.invariant, induction: r.status, ...(r.why && { why: r.why }), ...(r.cti && { cti: r.cti }) };
-    const failing = explored?.invariants.find(v => v.name === r.invariant && v.status === "fails");
+    const failing = (o.strict ? base : explored)?.invariants.find(v => v.name === r.invariant && v.status === "fails");
     if (r.status === "inductive") { // with the base case (after reset), it holds in every reachable state
-      const base = (explored ?? await explore(g, { ...o, depth: 0 })).invariants.find(v => v.name === r.invariant)!;
-      Object.assign(line, base.status === "holds" || (base.depth ?? 0) > 0 ? { holds: "every reachable state", by: "reset establishes it and every tick keeps it" }
-        : { error: "K214 invariant-failed", status: "fails", why: "false right after reset", scenario: base.scenario });
+      if (o.strict && failing) Object.assign(line, { error: "K214 invariant-failed", status: "fails", why: "a reachable state violates this invariant", scenario: failing.scenario });
+      else Object.assign(line, established(r.invariant) ? { holds: "every reachable state", by: "reset establishes it and every tick keeps it" }
+        : { error: "K214 invariant-failed", status: "fails", why: "false right after reset", scenario: base?.invariants.find(v => v.name === r.invariant)?.scenario });
     }
     if (r.status === "not-inductive" && failing) // the explorer already broke it: its last step is a reachable counterexample to induction
-      Object.assign(line, { error: "K217 not-inductive", reachable: true, scenario: failing.scenario, fix: "the invariant is false in a reachable state (K214 above): fix the code first" });
+      Object.assign(line, { error: "K217 not-inductive", reachable: true, scenario: failing.scenario, fix: "Replay the scenario and correct the code that violates the invariant" });
+    else if (r.status === "not-inductive" && o.strict && base)
+      Object.assign(line, { error: "K217 not-inductive", reachable: false, up_to: base.complete ? "every reachable state in the input alphabet" : `depth ${base.depth}`,
+        fix: "No explored state violated the invariant. Strengthen the invariant to rule out the counterexample to induction" });
     else if (r.status === "not-inductive" && r.cti) { // triage: can the game get into that state?
       const cti = r.cti, p = await explore(g, { ...o, match: p => Object.entries(cti).every(([k, v]) => {
         const col = /^(.*)\[(\d+)\]$/.exec(k);
@@ -107,29 +165,58 @@ export async function prove(file: string, o: ProveOpts & { modes?: Mode[]; words
     lines.push(line);
   }
   const n = (s: string) => words.flatMap(w => w.obligations).filter(x => x.status === s).length;
-  lines.push({ summary: true, ...(modes.includes("words") && { obligations: { proved: n("proved"), counterexample: n("counterexample"), unknown: n("unknown") } }),
-    ...(explored && { explored: { states: explored.states, depth: explored.depth, complete: explored.complete, truncated: explored.truncated, hold: explored.hold, alphabet: explored.alphabet, ms: explored.ms } }) });
+  const summary: Line = { summary: true, ...(modes.includes("words") && { obligations: { proved: n("proved"), counterexample: n("counterexample"), unknown: n("unknown") } }),
+    ...(explored && { explored: { states: explored.states, depth: explored.depth, complete: explored.complete, truncated: explored.truncated, hold: explored.hold, alphabet: explored.alphabet, ms: explored.ms } }) };
   const spec = words.flatMap(w => w.obligations).filter(x => x.spec);
-  if (spec.length) (lines.at(-1) as Line).spec = { proved: spec.filter(x => x.status === "proved").length, not_proved: spec.filter(x => x.status !== "proved").length };
-  return { lines, failed: lines.some(l => l.status === "fails" || l.status === "counterexample") || spec.some(x => x.status !== "proved") };
+  if (spec.length) summary.spec = { proved: spec.filter(x => x.status === "proved").length, not_proved: spec.filter(x => x.status !== "proved").length };
+  if (o.strict) {
+    summary.modes = modes;
+    if (explored || induction) summary.entities = o.entities ?? Math.min(100, g.meta.max);
+    summary.limits = {
+      ...(modes.includes("words") && { words: PROOF_LIMITS.words }),
+      ...(induction && { induct: PROOF_LIMITS.induct }),
+      ...(explored && { explore: exploreLimits(o) }),
+      ...((induction || modes.includes("words")) && { solverMemoryMB: PROOF_LIMITS.solverMemoryMB }),
+    };
+  }
+  const failed = o.strict ? strictResult(lines, summary, { words, selected: o.words, explored, induction, world: explored || induction ? program(src, dir) : undefined })
+    : lines.some(l => l.status === "fails" || l.status === "counterexample") || spec.some(x => x.status !== "proved");
+  lines.push(summary);
+  return { lines, failed };
 }
 
 // the K204 sites a build may leave unchecked (kiln build --elide-proved)
 export async function provedSites(src: string, dir: string) {
-  const r = await proveWords(src, dir, { replay: false });
-  return r.c.errors.length ? new Set<string>() : elidable(r.words, r.c, src);
+  // Elision needs the same dependency and assumption checks as strict
+  // proofs. It still decides each site independently.
+  const r = await proveWords(src, dir, { replay: false, strict: true });
+  return r.c.errors.length ? new Set<string>() : elidable(r.words, r.c, src, dir);
 }
 
-// kiln prove <file.kiln> [--words] [--explore] [--induct] (default: all three) [--word a,b] [--depth D] [--states N] [--ms T]
+// kiln prove <file.kiln> [--strict] [--words] [--explore] [--induct] (default: all three) [--word a,b] [--depth D] [--states N] [--ms T]
 //   [--hold K] [--entities N] [--ignore Store.time,...] [--save]
 export async function main(args: string[]) {
   const file = args.find(a => a.endsWith(".kiln")), flag = (f: string) => { const k = args.indexOf(f); return k < 0 ? undefined : args[k + 1]; };
   const num = (f: string) => flag(f) === undefined ? undefined : Number(flag(f));
-  if (!file) { console.log(JSON.stringify({ error: "usage", fix: "kiln prove <file.kiln> [--words] [--explore] [--induct] [--word a,b] [--depth D] [--states N] [--ms T] [--hold K] [--entities N] [--ignore Res.field,Col.x] [--save]" })); return 2; }
+  const strict = args.includes("--strict");
+  const usage = (fix: string) => { console.log(JSON.stringify({ error: "usage", fix })); return 2; };
+  if (!file) return usage("kiln prove <file.kiln> [--strict] [--words] [--explore] [--induct] [--word a,b] [--depth D] [--states N] [--ms T] [--hold K] [--entities N] [--ignore Res.field,Col.x] [--save]");
+  if (strict) {
+    const seen = new Set<string>();
+    for (let i = 0; i < args.length; i++) {
+      const key = args[i];
+      if (seen.has(key)) return usage(`Duplicate argument ${key}`);
+      seen.add(key);
+      if (key === file || ["--strict", "--words", "--explore", "--induct", "--save"].includes(key)) continue;
+      if (!["--word", "--depth", "--states", "--ms", "--hold", "--entities", "--ignore"].includes(key)) return usage(`Unknown argument ${key}`);
+      const value = args[++i];
+      if (!value || value === file || value.startsWith("--")) return usage(`Missing value for ${key}`);
+    }
+  }
   const modes = (["words", "explore", "induct"] as Mode[]).filter(m => args.includes(`--${m}`));
-  const r = await prove(file, { modes: modes.length ? modes : undefined, words: flag("--word")?.split(","), depth: num("--depth"), states: num("--states"), ms: num("--ms"), hold: num("--hold"),
+  const r = await prove(file, { strict, modes: modes.length ? modes : undefined, words: flag("--word")?.split(",").map(w => w.trim()), depth: num("--depth"), states: num("--states"), ms: num("--ms"), hold: num("--hold"),
     entities: num("--entities"), ignore: flag("--ignore")?.split(","), save: args.includes("--save") });
   for (const l of r.lines) console.log(JSON.stringify(l));
-  return r.failed ? 1 : 0;
+  return r.lines[0]?.error === "usage" ? 2 : r.failed ? 1 : 0;
 }
 

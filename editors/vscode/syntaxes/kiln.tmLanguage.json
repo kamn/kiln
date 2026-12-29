@@ -176,7 +176,7 @@
      }
     },
     {
-     "match": "(?<!\\S)(use)(?![^\\s\\[\\]{}()])",
+     "match": "(?<!\\S)(use|as)(?![^\\s\\[\\]{}()])",
      "name": "keyword.control.import.kiln"
     },
     {
@@ -232,11 +232,11 @@
   "effects": {
    "patterns": [
     {
-     "match": "(?<!\\S)\\+[A-Z][\\w-]*(?![^\\s\\[\\]{}()])",
+     "match": "(?<!\\S)\\+(?:[A-Za-z_][\\w-]*\\.)*[A-Z][\\w-]*(?![^\\s\\[\\]{}()])",
      "name": "storage.modifier.need.kiln"
     },
     {
-     "match": "(?<!\\S)![A-Z][\\w-]*(?![^\\s\\[\\]{}()])",
+     "match": "(?<!\\S)!(?:[A-Za-z_][\\w-]*\\.)*[A-Z][\\w-]*(?![^\\s\\[\\]{}()])",
      "name": "support.type.exception.fail.kiln"
     }
    ]
@@ -255,11 +255,15 @@
   "keywords": {
    "patterns": [
     {
+     "match": "(?<!\\S)(entity-ref|resolve-ref|ref-alive\\?|no-ref)(?!\\S)",
+     "name": "support.function.entity.kiln"
+    },
+    {
      "match": "(?<!\\S)(if|when|unless|each|each-pair|each-in|match|catch|fail|provide|for|find|count)(?![^\\s\\[\\]{}()])",
      "name": "keyword.control.kiln"
     },
     {
-     "match": "(?<!\\S)(given|range|runs|requires|ensures|where|with|without|near|first|second|alive|emits|is|place|interpolated|state)(?![^\\s\\[\\]{}()])",
+     "match": "(?<!\\S)(given|range|runs|requires|ensures|where|with|without|near|first|second|alive|emits|is|place|interpolated|state|persist)(?![^\\s\\[\\]{}()])",
      "name": "keyword.other.kiln"
     },
     {
@@ -299,11 +303,11 @@
   "types": {
    "patterns": [
     {
-     "match": "(?<!\\S)(i32|u32|f32|bool|v2|v3|Entity|World)(\\[\\d*\\])?(?![^\\s\\[\\]{}()])",
+     "match": "(?<![^\\s:])(i32|u32|f32|bool|v2|v3|EntityRef|Entity|World)(?:\\[[\\w.*-]*\\])*(?![^\\s\\[\\]{}()])",
      "name": "storage.type.primitive.kiln"
     },
     {
-     "match": "(?<!\\S)[A-Z][\\w-]*(?:\\[\\d*\\])?(?=[\\s\\[\\]{}().]|$)",
+     "match": "(?<![^\\s:])(?:[A-Za-z_][\\w-]*\\.)*[A-Z][\\w-]*(?:\\[[\\w.*-]*\\])*(?=[\\s\\[\\]{}().]|$)",
      "name": "entity.name.type.kiln"
     }
    ]

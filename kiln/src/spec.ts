@@ -16,6 +16,7 @@
 // loop head that the prover treats inductively (src/smt.ts), a decreases a measure the prover compares. The
 // markers are calls of two empty functions (MARK, DEC below) that only the prover reads; nothing else changes.
 import type { Contract, Node, Program, Tok, Word } from "./parse";
+import { memberDot } from "./names";
 import { op, type Module, type Slot } from "./wasm";
 
 export const SCALARS = new Set(["i32", "u32", "f32", "bool", "Entity", "int"]);
@@ -34,16 +35,27 @@ export function chain(prog: Program, t: string): string[] {
   return out;
 }
 // refined values inside a value of type t: [path suffix, refinement]; path "" is the value itself
-export function refinedPaths(prog: Program, t: string, depth = 0): [string, string][] {
-  if (depth > 3) return [];
+export function refinedPaths(prog: Program, t: string, depth = 0, includeContainers = false): [string, string][] {
+  if (depth > prog.typedefs.length + prog.components.length) return []; // cyclic declaration, reported by the type checker
   const own = chain(prog, t).map(r => ["", r] as [string, string]);
   if (own.length) return own;
   const rec = prog.typedefs.find(d => d.kind === "record" && d.name === t), comp = prog.components.find(c => c.name === t);
   const fields = rec?.kind === "record" ? rec.fields : comp?.fields;
-  if (fields) return fields.flatMap(f => refinedPaths(prog, f.type, depth + 1).map(([p, r]) => [`.${f.name}${p}`, r] as [string, string]));
-  if (comp?.type) return refinedPaths(prog, comp.type, depth + 1);
+  const nested = (prefix: string, type: string, level = depth + 1) =>
+    refinedPaths(prog, type, level, includeContainers).map(([p, r]) => [prefix + p, r] as [string, string]);
+  if (fields) return fields.flatMap(f => nested("." + f.name, f.type));
+  if (comp?.type) return refinedPaths(prog, comp.type, depth + 1, includeContainers);
+  // Diagnostic paths only. A fixed field projection cannot express a
+  // check guarded by an array's active length or an enum's current tag.
+  if (includeContainers) {
+    const a = /^(.+)\[\w+\]$/.exec(t);
+    if (a) return nested("[]", a[1], depth);
+    if (rec?.kind === "enum") return rec.variants.flatMap(v => v.fields.flatMap(f => nested(`[${v.name}].${f.name}`, f.type)));
+  }
   return [];
 }
+export const uncheckedRefinements = (prog: Program, t: string) =>
+  refinedPaths(prog, t, 0, true).filter(([path]) => path.includes("["));
 const isQuotType = (t: string) => t.startsWith("[");
 
 export function desugarSpecs(prog: Program, report: Report) {
@@ -122,11 +134,18 @@ export function olds(body: Node[], prog: Program, report: Report, k = { n: 0, li
   for (let i = 0; i < body.length; i++) {
     const n = body[i], nx = body[i + 1];
     if (n.kind === "quot" && nx?.kind === "word" && nx.tok.text === "old") {
-      const t = n.body.length === 1 && n.body[0].kind === "word" ? n.body[0].tok.text : "", [rn, fn] = t.split(".");
-      const res = prog.resources.find(r => r.name === rn), f = res && (res.scalar ? (fn === "get" ? res.fields[0] : undefined) : res.fields.find(x => x.name === fn));
-      if (!f) { report(n.tok, `old takes one resource field: [ Score.points ] old is its value before the call`); continue; }
+      const t = n.body.every((x, i) => x.kind === "word" && (!i || x.tok.text.startsWith("."))) ? n.body.map(x => x.tok.text).join("") : "";
+      const dot = memberDot(t, name => prog.resources.some(r => r.name === name));
+      const res = prog.resources.find(r => r.name === t.slice(0, dot)), [fn, ...path] = t.slice(dot + 1).split(".");
+      let type = res?.fields.find(x => res.scalar ? fn === "get" : x.name === fn)?.type;
+      for (const field of path) {
+        const rec = prog.typedefs.find(d => d.name === type);
+        type = rec?.kind === "record" ? rec.fields.find(f => f.name === field)?.type
+          : (type === "v2" || type === "v3") && field.length === 1 && (type === "v2" ? "xy" : "xyz").includes(field) ? "f32" : undefined;
+      }
+      if (!type || dot < 1) { report(n.tok, `old takes one resource field: [ Score.points ] old is its value before the call`); continue; }
       const name = `old/${k.n++}`;
-      k.list.push({ name, read: t, type: f.type });
+      k.list.push({ name, read: t, type });
       body.splice(i, 2, { kind: "word", tok: { ...n.tok, text: name } });
     } else if (n.kind === "quot") olds(n.body, prog, report, k);
   }

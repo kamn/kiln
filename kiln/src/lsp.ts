@@ -2,7 +2,7 @@
 // runs the same check as `kiln check` (compile, with imports resolved next to the file) and publishes its
 // errors (severity 1) and K111 warnings (severity 2). No completion, hover or formatting requests.
 //   bun run src/cli.ts lsp
-import { compile, type KilnError } from "./compile";
+import { compileSource, type KilnError } from "./compile";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -13,7 +13,7 @@ const send = (msg: object) => {
 
 export function diagnostics(text: string, uri: string) {
   const dir = uri.startsWith("file:") ? dirname(fileURLToPath(uri)) : process.cwd();
-  const c = compile(text, { dir });
+  const c = compileSource(text, { dir });
   const one = (e: KilnError, severity: number) => {
     const at = e.at as { line?: number; col?: number; token?: string } | undefined, line = Math.max(0, (at?.line ?? 1) - 1), col = Math.max(0, (at?.col ?? 1) - 1);
     return { range: { start: { line, character: col }, end: { line, character: col + (at?.token?.length ?? 1) } }, severity, source: "kiln", code: e.error.split(" ")[0], message: `${e.error}: ${e.fix}` };

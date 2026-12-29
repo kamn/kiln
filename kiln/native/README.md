@@ -77,6 +77,51 @@ Build output is JSON. Native results include `out` for the executable, `archive`
 - The game runs full screen and is locked to landscape or portrait by its native width and height. Taps arrive as the pointer and `Mouse0`. Gamepads and keyboards use the usual bindings. Back acts as Escape.
 - Not yet: on-screen touch thumbsticks and buttons, Play Store bundles (AAB), other ABIs, and safe-area insets. `bun run android:test` builds four projects, checks the APKs and, when `adb` lists a device or emulator, runs two of them.
 
+### UTC input for Android and desktop
+
+The SDL player supplies `clock-utc:point` to a game that declares that action. The two components carry a UTC day since 1970-01-01 and seconds within that day. Both come from one [SDL_GetCurrentTime](https://wiki.libsdl.org/SDL3/SDL_GetCurrentTime) call just before the live tick. The offset has 1/128-second resolution. This keeps both components exact in the input record, including after 2038. There is no background process or additional Android permission.
+
+```kiln
+use std.clock
+input Pad { cursor:point clock-utc:point }
+resource Last persist { day:i32 -1 second:i32 }
+: tick ( World -- World ) +Pad +Last
+  Pad.clock-utc utc-stamp :> now
+  now utc-valid? [
+    Last.day Last.second i>f UtcStamp :> prior
+    prior now utc-elapsed :> seconds
+    prior utc-valid? not seconds 0 i> or [
+      # Advance the simulation by seconds here before saving the new anchor.
+      now.day Last.set-day now.second f>i Last.set-second
+    ] when
+  ] when ;
+export tick
+```
+
+* Read the sample in `tick`. Input memory has no measurement during `reset`. The first tick after launch or resume carries current UTC. The SDL player restores persisted fields before that first live tick.
+* [std.clock](../std/clock.kiln) validates the pair and computes elapsed whole seconds, saturating at the largest signed 32-bit value. Missing readings, duplicate times and backward changes produce a zero interval. Keep the previous checkpoint on a rollback. A user or the network can change the [Android wall clock](https://developer.android.com/reference/android/os/SystemClock). A forward jump cannot establish how much time truly passed.
+* Only the live SDL player samples real time. Native `--headless` and `--self-test` leave the pair at `[-1,-1]` on a tick without a recording. Native `--inputs` uses exactly the supplied bytes. In a shared project, declare the ordinary cursor first because the standard web player routes the pointer to the first point action and supplies no UTC.
+* Use one source for each interval. Applying both frame ticks and elapsed time would pay twice. Keep the checkpoint and the corresponding game state together. Break long absences into bounded batches and save how far each batch got.
+
+The [clock example](../examples/clock/game.kiln) shows the clock, first gap and total. Tap to switch between seconds of day and a UTC time. Close the process and start it again to check the saved interval.
+
+```sh
+kiln test std/clock.kiln
+kiln test examples/clock/game.kiln --all
+kiln play examples/clock/game.kiln --entities 1 --script examples/clock/game.scenario.json
+kiln build examples/clock --target android
+```
+
+## Saved preferences
+
+The live SDL player keeps `persist` fields in `profile` under the game's SDL preference directory. Keep the game name and field names stable. A resource such as `resource Bonus persist i32` uses the key `Bonus`. A field in `resource Run persist { points:i32 lives:i32 3 }` uses `Run.points` or `Run.lives`. The player restores fields after initialization, before `configure` and the first tick. A new field keeps its starting value.
+
+Records and vectors use dotted leaf names such as `Run.pilot.pos.x`. A fixed array uses a length such as `Run.team.len len:4 2`, followed by the active elements at `Run.team.0` and `Run.team.1`. Element records add their field names to that path. A capacity increase keeps the saved length. A decrease keeps the prefix that fits. The reader validates the old length against the stored capacity before trimming. Keep paths and import aliases stable across builds. A renamed field requires an explicit migration.
+
+[The reader](src/profile.hpp) accepts the original key and integer pairs in any order. The versioned format records a field count, types, numeric bits and enum variant names. Legacy profiles had no types or variant names, so keep the original scalar types and enum order while upgrading them. The first changed save after a schema upgrade keeps the old file in `profile.bak`. Writes go through a temporary file and a rename.
+
+A failed read, unsupported version, incompatible field or profile with no recognized keys leaves the existing file untouched. The game can still run with its initial values. Recover using the original build and a copy of the profile. Headless runs leave the player's preferences alone.
+
 ## What the player accepts
 
 - The folder or `.kiln` file goes through the usual Kiln compiler. Pass the folder to load `kiln.json`. With a single file, defaults apply. `kiln build file.kiln -o game.wasm` still produces ordinary Wasm.

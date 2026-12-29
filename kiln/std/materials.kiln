@@ -1,0 +1,8 @@
+# Shader pairs and projections shared by draw-list and linked renderers.
+enum Faces { frontFaces | backFaces | bothFaces }
+enum Blend { solid | addLight | alphaInk | glass }
+enum Depth { readWrite | readOnly | skipDepth }
+device Programs {
+  pair ( name:Text vertex:Asset fragment:Asset faces:Faces blend:Blend depth:Depth -- )
+}
+record Lens { eye:v3 aim:v3 fovy:f32 half:f32 near:f32 far:f32 shift:f32 }

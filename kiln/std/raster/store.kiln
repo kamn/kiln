@@ -9,14 +9,7 @@ const PALETTE 2
 const VOXELS 3
 const OUTPUT 12
 
-# Byte (1) or i32 (4) buffers in this module's memory: the built-in buffers handler.
-device Store {
-  read ( i32 i32 -- i32 )
-  write ( i32 i32 i32 -- )
-  alloc ( i32 i32 i32 -- )
-  clear ( i32 -- )
-  length ( i32 -- i32 )
-}
+use std.store
 device Job {
   frame ( -- i32 ) angle ( -- f32 ) pitch ( -- f32 )
   detail ( -- i32 ) bright ( -- i32 )

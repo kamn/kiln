@@ -22,6 +22,7 @@ import type { Action } from "../runtime/meta";
 
 export type Rec = Record<string, unknown>;
 export type ExploreOpts = Run & {
+  strict?: boolean;             // check intermediate ticks and keep exploring after an invariant fails
   depth?: number; states?: number; ms?: number; hold?: number; lookahead?: number;
   points?: [number, number][];   // pointer positions to try (default: a 4x3 grid over the 960x540 viewport)
   product?: number;              // use every combination of action values when there are at most this many (default 64), else one action at a time
@@ -45,15 +46,21 @@ export function alphabet(actions: Action[], o: ExploreOpts = {}): Rec[] {
   const values = actions.map(a => a.kind === "axis" ? [-1, 1] : a.kind === "i32" || a.kind === "f32" ? [-1, 1] : a.kind === "point" ? points : [true]); // non-default values
   const upTo = (k: number) => {
     let recs: [Rec, number][] = [[{}, 0]];
-    actions.forEach((a, i) => { recs = recs.flatMap(([r, c]) => [[r, c] as [Rec, number], ...(c < k ? values[i].map(v => [{ ...r, [a.name]: v }, c + 1] as [Rec, number]) : [])]); });
+    for (const [i, a] of actions.entries()) {
+      recs = recs.flatMap(([r, c]) => [[r, c] as [Rec, number], ...(c < k ? values[i].map(v => [{ ...r, [a.name]: v }, c + 1] as [Rec, number]) : [])]);
+      // Counts can only grow. Avoid building an exponential product
+      // just to discard it and retry with fewer simultaneous actions.
+      if (k > 1 && recs.length > cap) break;
+    }
     return recs.map(([r]) => r);
   };
   for (let k = actions.length; k > 1; k--) { const recs = upTo(k); if (recs.length <= cap) return recs; }
   return upTo(1);
 }
 
+export const exploreLimits = (o: ExploreOpts) => ({ depth: o.depth ?? 20, states: o.states ?? 20000, ms: o.ms ?? 30000 });
 export async function explore(g: Game, o: ExploreOpts = {}): Promise<ExploreResult> {
-  const t0 = performance.now(), D = o.depth ?? 20, cap = o.states ?? 20000, ms = o.ms ?? 30000, hold = o.hold ?? 1, look = o.lookahead ?? 8;
+  const t0 = performance.now(), { depth: D, states: cap, ms } = exploreLimits(o), hold = o.hold ?? 1, look = o.lookahead ?? 8;
   const entities = o.entities ?? Math.min(100, g.meta.max), run: Run = { entities, init: o.init, args: o.args, per_tick: o.per_tick };
   const p = await Play.start(g, run), sim = p.s.sim, ex = sim.exports as Record<string, any>;
   const names = invariantNames(ex), A = alphabet(g.meta.inputs.flatMap(i => i.actions), o);
@@ -76,26 +83,28 @@ export async function explore(g: Game, o: ExploreOpts = {}): Promise<ExploreResu
   type St = { parent: number; input: number; depth: number };
   const st: St[] = [{ parent: -1, input: -1, depth: 0 }], seen = new Map<bigint | number, number>();
   const script = (id: number) => { const ins: number[] = []; for (let s = id; st[s].parent >= 0; s = st[s].parent) ins.push(st[s].input); return ins.reverse(); };
-  const scenario = (id: number, extra: number | null, name: string, expect: Scenario["expect"]): Finding => {
+  const scenario = (id: number, extra: number | null, name: string, expect: Scenario["expect"], partial = hold): Finding => {
     const ins = extra === null ? script(id) : [...script(id), extra];
     const segs: Segment[] = ins.map(i => ({ ticks: hold, input: A[i] }));
-    return { depth: ins.length, ticks: ins.length * hold, scenario: { name, entities, ...(o.args && { args: o.args }), ...(o.per_tick && { per_tick: o.per_tick }),
+    if (extra !== null) segs.at(-1)!.ticks = partial;
+    return { depth: ins.length, ticks: st[id].depth * hold + (extra === null ? 0 : partial), scenario: { name, entities, ...(o.init && { init: o.init }), ...(o.args && { args: o.args }), ...(o.per_tick && { per_tick: o.per_tick }),
       script: segs.length ? segs : [{ ticks: 0 }], expect } };
   };
   const inv: InvariantResult[] = names.map(name => ({ name, status: "holds", checked: 0 }));
   const faults: ExploreResult["faults"] = [];
   let matched: Finding | undefined;
-  const check = (id: number) => { // false: some invariant failed here (the state is not expanded further)
-    if (o.match && !matched && o.match(p)) matched = scenario(id, null, "matched state", []);
+  const check = (id: number, extra: number | null = null, partial = 0) => {
+    if (o.match && !matched && o.match(p)) matched = scenario(id, extra, "matched state", [], partial);
     let ok = true;
     for (const r of inv) {
       if (r.status === "fails") continue;
       r.checked++;
       if (ex[`invariant:${r.name}`](n)) continue;
       ok = false;
-      Object.assign(r, { status: "fails" }, scenario(id, null, `invariant ${r.name} fails`, [{ label: "holds", at: st[id].depth * hold, invariant: r.name }]));
+      Object.assign(r, { status: "fails" }, scenario(id, extra, `invariant ${r.name} fails`, [{ label: "holds", at: st[id].depth * hold + partial, invariant: r.name }], partial));
     }
-    return ok;
+    // Pruning the first violation can hide failures of other invariants.
+    return ok || !!o.strict;
   };
 
   clearFault(ex);
@@ -105,31 +114,42 @@ export async function explore(g: Game, o: ExploreOpts = {}): Promise<ExploreResu
   let expanded = 0, truncated: ExploreResult["truncated"] = null;
   const blind = new Map<number, number>(); // input-blind state -> its one successor (-1: a successor faulted)
   let reached = 0; // every state at depth <= reached was checked
-  for (let d = 0; d < D && frontier.length && !truncated; d++) {
+  search: for (let d = 0; d < D && frontier.length && !truncated; d++) {
     reached = d;
     const next: typeof frontier = [];
     for (const s of frontier) {
-      if (st.length >= cap) { truncated = "states"; break; }
-      if (performance.now() - t0 > ms) { truncated = "ms"; break; }
+      if (!o.strict && st.length >= cap) { truncated = "states"; break; }
+      if (performance.now() - t0 >= ms) { truncated = "ms"; break; }
       expanded++;
       let only: number | undefined = undefined, same = true;
       for (let i = 0; i < A.length; i++) {
         p.restore(s.snap);
         clearFault(ex);
-        let id: number;
+        let id: number, tick = 0;
         try {
-          for (let t = 0; t < hold; t++) p.step(A[i], t === 0);
+          for (tick = 1; tick <= hold; tick++) {
+            if (o.strict && (tick === 1 || tick % 64 === 0) && performance.now() - t0 >= ms) {
+              truncated = "ms";
+              break search;
+            }
+            p.step(A[i], tick === 1);
+            if (o.strict && tick < hold) check(s.id, i, tick);
+          }
         } catch (err) {
           if (!(err instanceof WebAssembly.RuntimeError)) throw err;
           const f = fault(ex, g.c?.contracts ?? [], g.c?.ranges);
+          const partial = o.strict ? tick : hold;
           if (faults.length < 5 && !faults.some(x => JSON.stringify(x.fault) === JSON.stringify(f)))
-            faults.push({ fault: f ?? { error: String(err.message) }, ...scenario(s.id, i, `fault ${(f as any)?.error ?? "trap"}`, [{ label: "no-fault", at: (st[s.id].depth + 1) * hold, invariant: "all" }]) });
+            faults.push({ fault: f ?? { error: String(err.message) }, ...scenario(s.id, i, `fault ${(f as any)?.error ?? "trap"}`, [{ label: "no-fault", at: st[s.id].depth * hold + partial, invariant: "all" }], partial) });
           same = false;
           continue;
         }
         const snap = p.snapshot(), k = key(snap), old = seen.get(k);
         if (old !== undefined) id = old;
         else {
+          // At capacity we may still close the graph if the remaining
+          // transitions all lead to states we have already seen.
+          if (o.strict && st.length >= cap) { truncated = "states"; break search; }
           id = st.push({ parent: s.id, input: i, depth: d + 1 }) - 1;
           seen.set(k, id);
           if (check(id)) next.push({ id, snap });

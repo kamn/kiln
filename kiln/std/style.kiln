@@ -1,0 +1,192 @@
+# Build-time UI styling. A Kiln module chooses targets, drawing parameters,
+# constraints, breakpoints and motion. The platform serializes the sheet.
+# Measures and colours are distinct, immutable handles local to one build.
+record Measure { id:i32 }
+record Ink { id:i32 }
+enum Unit { Pixels | RootEm | LocalEm | Percent | ViewWidth | ViewHeight | Degrees }
+enum Offset { SafeTop | SafeBottom | SafeLeft | SafeRight | Automatic | Natural }
+enum Side { AllEdges | TopEdge | BottomEdge | LeftEdge | RightEdge | BlockEdges | Outline | GlyphEdge }
+enum Easing { Linear | Ease | EaseIn | EaseOut | EaseInOut }
+enum Playback { Once | Hold | Loop }
+enum Channel { Tint | Backdrop | Transform | Effect | Dash | Fade }
+enum Attachment { ClassName | ElementId | TagName }
+enum StateFilter { FocusRing | Hover | Pressing | On | Off | FirstChild | LastChild | Before | After | Unmarked }
+enum Constraint { MaxWidth | MaxHeight | MinWidth | MinHeight | MaxAspect | MinAspect | Portrait | Landscape }
+enum Preset {
+  UseFixed | UseAbsolute | UseRelative | UseFlowPosition | UseBlock | UseGrid | UseFlex |
+  UseHide | UseInlineFlex | UseInlineGrid | UseVertical | UseReverseRow | UseReverseColumn |
+  UseHorizontal | UseCenterItems | UseAlignCenter | UseStretch | UseAlignStart |
+  UseAlignEnd | UseJustifyCenter | UseJustifyStart | UseJustifyEnd | UseSpread |
+  UseDistribute | UseCenterText | UseTextLeft | UseTextRight | UseMiddle | UseSingleLine |
+  UseUppercase | UseKeepCase | UseBalance | UseTabular | UseClipText | UseGrab |
+  UseGrabbing | UsePointer | UseOriginCenter | UseOriginLeft | UseOriginTopLeft |
+  UseOriginBottomRight | UseInteractive | UsePassThrough | UseDirectTouch | UsePanVertical |
+  UseTap | UseContainScroll | UseScroll | UseClip | UseUnclip | UseThinScroll |
+  UseNormalScroll | UseFit | UseCover | UseStrokeFirst | UseMoving | UseDecorate |
+  UseAutoAspect | UseNoShrink | UseGrow | UseInheritInk | UseNoFill | UseNoTransform |
+  UseNoGround | UseNoFilter | UseNoShadow | UseNoBorder | UseNoOutline
+}
+
+device Style {
+  # Every new rule or frame closes the previous one. Names are identifiers.
+  root ( -- ) start ( name:Text role:Attachment -- ) also ( -- )
+  within ( name:Text role:Attachment direct:bool -- )
+  tagged ( name:Text -- ) excluding ( name:Text -- ) state ( StateFilter -- )
+  data ( key:Text value:Text negated:bool -- ) childIndex ( index:i32 -- )
+  screen ( Constraint a:i32 b:i32 -- ) andScreen ( Constraint a:i32 b:i32 -- )
+  orScreen ( Constraint a:i32 b:i32 -- ) end ( -- )
+  motion ( name:Text -- ) frame ( percent:f32 -- )
+  animate ( name:Text durationMs:i32 easing:Easing mode:Playback -- )
+  transition ( channel:Channel durationMs:i32 delayMs:i32 -- )
+
+  unit ( amount:f32 unit:Unit -- Measure ) special ( Offset -- Measure )
+  minimum ( a:Measure b:Measure -- Measure ) maximum ( a:Measure b:Measure -- Measure )
+  clamp ( low:Measure preferred:Measure high:Measure -- Measure )
+  minus ( a:Measure b:Measure -- Measure ) plus ( a:Measure b:Measure -- Measure )
+  variable ( key:Text -- Measure ) define ( key:Text Measure -- )
+  rgb ( u32 -- Ink ) rgba ( u32 -- Ink ) alpha ( rgb:u32 alpha:f32 -- Ink )
+  current ( -- Ink ) tint ( key:Text -- Ink ) defineInk ( key:Text Ink -- )
+
+  set ( Preset -- )
+  width ( Measure -- )  height ( Measure -- )  minWidth ( Measure -- )
+  minHeight ( Measure -- )  maxWidth ( Measure -- )  maxHeight ( Measure -- )
+  inset ( Measure -- )  top ( Measure -- )  bottom ( Measure -- )  right ( Measure -- )
+  left ( Measure -- )  padTop ( Measure -- )  padBottom ( Measure -- )
+  padLeft ( Measure -- )  padRight ( Measure -- )  padBlock ( Measure -- )
+  marginTop ( Measure -- )  marginBottom ( Measure -- )  marginLeft ( Measure -- )
+  marginRight ( Measure -- )  gap ( Measure -- )  tracking ( Measure -- )
+  size ( Measure -- )  radius ( Measure -- )  leftThickness ( Measure -- )
+  focusOffset ( Measure -- )  ink ( Ink -- )  ground ( Ink -- )  borderInk ( Ink -- )
+  topInk ( Ink -- )  rightInk ( Ink -- )  bottomInk ( Ink -- )  leftInk ( Ink -- )
+  stroke ( Ink -- )  fill ( Ink -- )  accent ( Ink -- )  lineHeight ( f32 -- )
+  strokeWidth ( f32 -- )  aspect ( f32 -- )  opacity ( f32 -- )  level ( i32 -- )
+  weight ( i32 -- )  column ( i32 -- )  rowIndex ( i32 -- )  order ( i32 -- )
+  padding ( top:Measure right:Measure bottom:Measure left:Measure -- )
+  margin ( top:Measure right:Measure bottom:Measure left:Measure -- )
+  gaps ( y:Measure x:Measure -- ) columns ( left:f32 right:f32 -- )
+  equalColumns ( count:i32 fluid:bool -- ) rowSpan ( count:i32 -- )
+  edge ( side:Side width:Measure color:Ink -- )
+  scrollColors ( thumb:Ink track:Ink -- )
+  fontStack ( name:Text first:Text fallback:Text -- ) family ( name:Text -- )
+  font ( weight:i32 size:Measure height:f32 family:Text -- )
+  dashes ( painted:f32 space:f32 -- )
+  move ( x:Measure y:Measure -- ) scale ( f32 -- ) rotate ( degrees:f32 -- ) skew ( degrees:f32 -- )
+  brightness ( f32 -- ) saturation ( f32 -- )
+  shadow ( x:Measure y:Measure blur:Measure spread:Measure color:Ink inset:bool -- )
+  textShadow ( x:Measure y:Measure blur:Measure color:Ink -- )
+  cast ( x:Measure y:Measure blur:Measure color:Ink -- )
+  vertex ( x:Measure y:Measure -- )
+  linear ( degrees:f32 repeat:bool -- ) radial ( x:Measure y:Measure circle:bool -- )
+  conic ( repeat:bool -- ) stop ( Ink -- ) stopAt ( Ink Measure -- )
+  band ( Ink Measure Measure -- ) paint ( -- ) mask ( -- )
+}
+extern handler styleSheet for Style
+layer Styles Style styleSheet ;
+
+: target ( name:Text -- ) +Style name ElementId Style.start ;
+: group ( name:Text -- ) +Style name ClassName Style.start ;
+: tag ( name:Text -- ) +Style name TagName Style.start ;
+: innerId ( name:Text -- ) +Style name ElementId false Style.within ;
+: inner ( name:Text -- ) +Style name ClassName false Style.within ;
+: part ( name:Text -- ) +Style name TagName false Style.within ;
+: direct ( name:Text -- ) +Style name TagName true Style.within ;
+: marked ( name:Text -- ) +Style name Style.tagged ;
+
+: px ( n:f32 -- Measure ) +Style n Pixels Style.unit ;
+: rem ( n:f32 -- Measure ) +Style n RootEm Style.unit ;
+: em ( n:f32 -- Measure ) +Style n LocalEm Style.unit ;
+: pct ( n:f32 -- Measure ) +Style n Percent Style.unit ;
+: vw ( n:f32 -- Measure ) +Style n ViewWidth Style.unit ;
+: vh ( n:f32 -- Measure ) +Style n ViewHeight Style.unit ;
+: deg ( n:f32 -- Measure ) +Style n Degrees Style.unit ;
+: zero ( -- Measure ) +Style 0.0 px ;
+: full ( -- Measure ) +Style 100.0 pct ;
+: autoSize ( -- Measure ) +Style Automatic Style.special ;
+: rgb ( color:u32 -- Ink ) +Style color Style.rgb ;
+: rgba ( color:u32 -- Ink ) +Style color Style.rgba ;
+: clearInk ( -- Ink ) +Style 0x00000000 rgba ;
+
+: square ( size:Measure -- ) +Style size Style.width size Style.height ;
+: box ( width:Measure height:Measure -- ) +Style width Style.width height Style.height ;
+: pad ( n:Measure -- ) +Style n n n n Style.padding ;
+: padXY ( y:Measure x:Measure -- ) +Style y x y x Style.padding ;
+: margin ( n:Measure -- ) +Style n n n n Style.margin ;
+: marginXY ( y:Measure x:Measure -- ) +Style y x y x Style.margin ;
+: border ( size:Measure color:Ink -- ) +Style AllEdges size color Style.edge ;
+: line ( angle:f32 -- ) +Style angle false Style.linear ;
+: stops ( start:Ink finish:Ink -- ) +Style start Style.stop finish Style.stop ;
+: shade ( x:Measure y:Measure blur:Measure color:Ink -- ) +Style x y blur zero color false Style.shadow ;
+: insetShade ( x:Measure y:Measure blur:Measure color:Ink -- ) +Style x y blur zero color true Style.shadow ;
+: ease ( channel:Channel ms:i32 -- ) +Style channel ms 0 Style.transition ;
+: maxWidth ( width:i32 -- ) +Style MaxWidth width 1 Style.screen ;
+: maxHeight ( height:i32 -- ) +Style MaxHeight height 1 Style.screen ;
+: narrow ( w:i32 h:i32 -- ) +Style MaxAspect w h Style.screen ;
+
+: fixed ( -- ) +Style UseFixed Style.set ;
+: absolute ( -- ) +Style UseAbsolute Style.set ;
+: relative ( -- ) +Style UseRelative Style.set ;
+: flowPosition ( -- ) +Style UseFlowPosition Style.set ;
+: block ( -- ) +Style UseBlock Style.set ;
+: grid ( -- ) +Style UseGrid Style.set ;
+: flex ( -- ) +Style UseFlex Style.set ;
+: hide ( -- ) +Style UseHide Style.set ;
+: inlineFlex ( -- ) +Style UseInlineFlex Style.set ;
+: inlineGrid ( -- ) +Style UseInlineGrid Style.set ;
+: vertical ( -- ) +Style UseVertical Style.set ;
+: reverseRow ( -- ) +Style UseReverseRow Style.set ;
+: reverseColumn ( -- ) +Style UseReverseColumn Style.set ;
+: horizontal ( -- ) +Style UseHorizontal Style.set ;
+: centerItems ( -- ) +Style UseCenterItems Style.set ;
+: alignCenter ( -- ) +Style UseAlignCenter Style.set ;
+: stretch ( -- ) +Style UseStretch Style.set ;
+: alignStart ( -- ) +Style UseAlignStart Style.set ;
+: alignEnd ( -- ) +Style UseAlignEnd Style.set ;
+: justifyCenter ( -- ) +Style UseJustifyCenter Style.set ;
+: justifyStart ( -- ) +Style UseJustifyStart Style.set ;
+: justifyEnd ( -- ) +Style UseJustifyEnd Style.set ;
+: spread ( -- ) +Style UseSpread Style.set ;
+: distribute ( -- ) +Style UseDistribute Style.set ;
+: centerText ( -- ) +Style UseCenterText Style.set ;
+: textLeft ( -- ) +Style UseTextLeft Style.set ;
+: textRight ( -- ) +Style UseTextRight Style.set ;
+: middle ( -- ) +Style UseMiddle Style.set ;
+: singleLine ( -- ) +Style UseSingleLine Style.set ;
+: uppercase ( -- ) +Style UseUppercase Style.set ;
+: keepCase ( -- ) +Style UseKeepCase Style.set ;
+: balance ( -- ) +Style UseBalance Style.set ;
+: tabular ( -- ) +Style UseTabular Style.set ;
+: clipText ( -- ) +Style UseClipText Style.set ;
+: grab ( -- ) +Style UseGrab Style.set ;
+: grabbing ( -- ) +Style UseGrabbing Style.set ;
+: pointer ( -- ) +Style UsePointer Style.set ;
+: originCenter ( -- ) +Style UseOriginCenter Style.set ;
+: originLeft ( -- ) +Style UseOriginLeft Style.set ;
+: originTopLeft ( -- ) +Style UseOriginTopLeft Style.set ;
+: originBottomRight ( -- ) +Style UseOriginBottomRight Style.set ;
+: interactive ( -- ) +Style UseInteractive Style.set ;
+: passThrough ( -- ) +Style UsePassThrough Style.set ;
+: directTouch ( -- ) +Style UseDirectTouch Style.set ;
+: panVertical ( -- ) +Style UsePanVertical Style.set ;
+: tap ( -- ) +Style UseTap Style.set ;
+: containScroll ( -- ) +Style UseContainScroll Style.set ;
+: scroll ( -- ) +Style UseScroll Style.set ;
+: clip ( -- ) +Style UseClip Style.set ;
+: unclip ( -- ) +Style UseUnclip Style.set ;
+: thinScroll ( -- ) +Style UseThinScroll Style.set ;
+: normalScroll ( -- ) +Style UseNormalScroll Style.set ;
+: fit ( -- ) +Style UseFit Style.set ;
+: cover ( -- ) +Style UseCover Style.set ;
+: strokeFirst ( -- ) +Style UseStrokeFirst Style.set ;
+: moving ( -- ) +Style UseMoving Style.set ;
+: decorate ( -- ) +Style UseDecorate Style.set ;
+: autoAspect ( -- ) +Style UseAutoAspect Style.set ;
+: noShrink ( -- ) +Style UseNoShrink Style.set ;
+: grow ( -- ) +Style UseGrow Style.set ;
+: inheritInk ( -- ) +Style UseInheritInk Style.set ;
+: noFill ( -- ) +Style UseNoFill Style.set ;
+: noTransform ( -- ) +Style UseNoTransform Style.set ;
+: noGround ( -- ) +Style UseNoGround Style.set ;
+: noFilter ( -- ) +Style UseNoFilter Style.set ;
+: noShadow ( -- ) +Style UseNoShadow Style.set ;
+: noBorder ( -- ) +Style UseNoBorder Style.set ;
+: noOutline ( -- ) +Style UseNoOutline Style.set ;

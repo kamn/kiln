@@ -966,7 +966,7 @@ const script = t => ({ right: t % 700 < 560, left: t % 700 >= 600, jump: t % 40 
   };
   $("replay").onclick = async () => {
     const live = g.session.hash(), ticks = g.session.rec.slice();
-    const again = (await g.open()).replay({ ticks }).hash(), same = live === again;
+    const again = (await g.open()).replay({ input: g.session.inputLayout, ticks }).hash(), same = live === again;
     verdict($("result"), same, `Replayed ${fmt(ticks.length)} ticks of your input headless from reset. Live ${hex(live)}, replay ${hex(again)}: ${same ? "identical" : "they differ"}.`);
   };
   window.kilnTiles = { check, game: g, get session() { return g.session; }, get renderer() { return g.renderer?.name ?? null; }, frame: frameInfo, hash: () => g.session.hash() };

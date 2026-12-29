@@ -3,7 +3,7 @@
 // a frame's list once: offsets per tag for the record kinds (runtime/kinds/mesh.ts, sprite.ts, registered in
 // render.kinds like every other kind), and the game's camera record, blended with the frame's alpha.
 // Plus what those kinds share: the Frame uniform (camera, light, interpolation alpha, fog) and GL helpers.
-import { mat, type Camera, type Frame } from "./render";
+import { mat, projection, type Camera, type Frame } from "./render";
 import { lightUniform, LIGHT_FLOATS, LIGHT_WGSL, LIGHT_GLSL } from "./lights";
 
 export type RecordField = { type: string; slots: number; at: number; prev?: number; name?: string }; // byte offsets in the record; name: the port parameter's, when given
@@ -69,7 +69,7 @@ export function scene(sim: { memory: WebAssembly.Memory; f32: Float32Array; expo
 export function frameUniform(f: Frame, out: Float32Array, zeroToOne: boolean) {
   const c: Camera = f.camera, sky = f.sky ?? [0.62, 0.74, 0.82], light = f.light ?? [0.4, 0.9, 0.3];
   const v = mat.lookAt(c.eye, c.at, [0, 1, 0]), rl = Math.hypot(v[0], v[8]) || 1;
-  out.set(mat.mul(mat.persp(c.fovy, f.width! / f.height!, c.near, c.far, zeroToOne), v), 0);
+  out.set(mat.mul(projection(c, f.width! / f.height!, zeroToOne), v), 0);
   out.set([...c.eye, 1, v[0] / rl, 0, v[8] / rl, 0, 0, 1, 0, 0, ...light, f.alpha ?? 1, ...sky, f.fog ?? 0.012], 16);
   lightUniform(f, out, 36, zeroToOne);
   return out;

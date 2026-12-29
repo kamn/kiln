@@ -1,0 +1,8 @@
+# Browser events deliver named facts to exposed Kiln words. A selector
+# matches the event target or its nearest ancestor, even after rebuilding UI.
+device Browser {
+  listen ( event:Text selector:Text word:Text -- )
+  gamepad ( word:Text -- )
+  prevent ( -- ) capture ( -- ) blur ( -- ) unfocus ( -- )
+  fullscreen ( -- )
+}

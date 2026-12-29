@@ -1,0 +1,40 @@
+# A target lock belongs to the current world. The last four hits belong to the player.
+use std.math as Math
+const MAX-ENTITIES 2
+const SAMPLES 4
+
+record RayHit { point:v3 fraction:f32 }
+record Lock { target:EntityRef last:RayHit }
+resource Probe { lock:Lock seen:i32 -1 frame:i32 }
+resource Run persist { history:RayHit[SAMPLES] next:i32 }
+component Hp i32
+device Cmd { spawn ( Hp -- Entity ) kill ( Entity -- ) }
+layer Host Cmd world ;
+
+: sample ( h:RayHit -- ) +Run
+  [ Run.history h push Run.set-history ]
+  Full [
+    Run.next 0 i<  Run.next SAMPLES i>=  or [ 0 Run.set-next ] when
+    Run.history Run.next h set Run.set-history
+    Run.next 1 i+ SAMPLES imod Run.set-next
+  ] catch ;
+
+: reset ( World -- World ) +Cmd +Probe +World
+  drop empty-world  Probe.reset
+  [ 7 Hp Cmd.spawn entity-ref  1.0 2.0 3.0 v3  0.0 1.0 0.5 Math.lerp RayHit  Lock Probe.set-lock ]
+  NoEntity [ ] catch ;
+
+: tick ( World -- World ) +Cmd +Probe +Run +World
+  Probe.lock :> current
+  [ current.target Hp@ ] NoEntity [ -1 Hp ] catch Probe.set-seen
+  Probe.frame 0 i= [
+    current.last sample
+    [ current.target resolve-ref Cmd.kill ] NoEntity [ ] catch
+  ] when
+  Probe.frame 1 i= [ 99 Hp Cmd.spawn drop ] when
+  Probe.frame 1 i+ Probe.set-frame ;
+export reset tick
+
+test store { 1.0 2.0 3.0 v3 0.5 RayHit sample }
+  [ Run.history 0 at .point .z Run.history cap ] => { 3.0 4 } ;
+test fresh { } [ Run.history len Probe.lock.target ref-alive? ] => { 0 false } ;

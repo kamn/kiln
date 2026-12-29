@@ -7,14 +7,12 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { compile } from "./compile";
-import { fail, restore as restoreBytes, snapshot, type State } from "./snapshot";
-import { load as loadModule, needsPhysics, type Sim } from "../runtime/load";
+import { restore as restoreBytes, snapshot, type State } from "./snapshot";
+import { fromSave, SAVE, load as loadModule, needsPhysics, type Sim } from "../runtime/load";
 export { snapshot, hash, type State } from "./snapshot";
 export type { Sim };
 
 export const BOX3D = new URL("../../physics/box3d/box3d-kiln.wasm", import.meta.url).pathname;
-
-const SAVE = "kiln-save:";
 
 // bytes of a .wasm, or a path to a .wasm or .kiln file (compiled on the fly; maxEntities applies only then).
 // Loading and linking is runtime/load.ts, shared with the pages; this adds the compiler and the disk.
@@ -35,7 +33,3 @@ export const restore = (sim: State, data: Uint8Array | string) => restoreBytes(s
 
 // a portable save: one line of text, "kiln-save:" + base64 of the snapshot (header included)
 export const save = (sim: State) => SAVE + Buffer.from(snapshot(sim)).toString("base64");
-const fromSave = (s: string) => {
-  if (!s.startsWith(SAVE)) fail("K203 snapshot-mismatch", `a save string starts with ${SAVE}`, { found: s.slice(0, 16) });
-  return new Uint8Array(Buffer.from(s.slice(SAVE.length), "base64"));
-};

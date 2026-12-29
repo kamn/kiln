@@ -69,7 +69,23 @@ Sample Pads::poll() {
     return now;
 }
 
-Controls::Controls(Machine &sim, Audio &sound) : vm(sim), audio(sound) {
+static constexpr bool clockInput(const abi::Input &a) {
+    return a.kind == point && std::string_view(a.name) == "clock-utc";
+}
+
+// One atomic sample. A single f32 Unix time would lose minutes, and a signed
+// i32 second would roll over in 2038. 86400 * 128 fits exactly in 24 bits.
+static V utcNow() {
+    SDL_Time ns;
+    if (!SDL_GetCurrentTime(&ns) || ns < 0) return {-1, -1};
+    constexpr int64_t day = 86400LL * SDL_NS_PER_SECOND;
+    return {float(ns / day), float((ns % day) / (SDL_NS_PER_SECOND / 128)) / 128.f};
+}
+
+Controls::Controls(Machine &sim, Audio &sound, bool realtime) : vm(sim), audio(sound) {
+    if (realtime)
+        for (const auto &a : actions)
+            if (clockInput(a)) utc = vm.memory + abi::input + a.offset;
     status.read(vm);
     focus.deck = abi::deck;
     bind();
@@ -176,6 +192,12 @@ Controls::Action Controls::navigate(int key) {
     return selected;
 }
 void Controls::tick() {
+    // Both control paths reach here after building the record. Raw playback
+    // goes straight to Machine::tick and always uses its recorded sample.
+    if (utc) {
+        const auto sample = utcNow();
+        std::memcpy(utc, &sample, sizeof(sample));
+    }
     vm.tick();
     status.read(vm);
     audio.accept(vm, status.mix);
@@ -241,7 +263,7 @@ void Controls::mapped(const Sample &pad) {
             float x = direction[i] == 1 ? 1.f : direction[i] == 2 ? -1.f : 0.f;
             if (!x && std::abs(stick) >= .15f) x = stick;
             write(action.name, x);
-        } else if (action.kind == point) {
+        } else if (action.kind == point && !clockInput(action)) {
             write(action.name, pointerAt.x, pointerAt.y);
         }
     }

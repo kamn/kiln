@@ -58,13 +58,13 @@ const build = (file: string, o: Opts) => compile(readFileSync(file, "utf8"), { t
 // the entry file's suite, then (includeModules) one per imported non-std module, in import order
 export function collectTests(entry: string, o: Opts = {}): Suite[] {
   const c = o.compiled ?? build(entry, o), out: Suite[] = [{ module: null, file: entry, compiled: c }];
-  if (o.includeModules) for (const f of c.files ?? []) if (!isStd(f)) out.push({ module: name(entry, f), file: f, compiled: build(f, o) });
+  if (o.includeModules) for (const f of c.files ?? []) if (!isStd(f) && !c.shaderFiles?.includes(f)) out.push({ module: name(entry, f), file: f, compiled: build(f, o) });
   return out;
 }
 
 // imported non-std modules with tests or props that a run without --all leaves out: for the hint line
 export function skippedModules(entry: string, c: Compiled) {
-  return (c.files ?? []).filter(f => !isStd(f)).map(f => { try { const p = parse(readFileSync(f, "utf8"), f); return { module: name(entry, f), tests: p.tests.length + p.props.length }; } catch { return { module: name(entry, f), tests: 0 }; } }).filter(m => m.tests);
+  return (c.files ?? []).filter(f => !isStd(f) && !c.shaderFiles?.includes(f)).map(f => { try { const p = parse(readFileSync(f, "utf8"), f); return { module: name(entry, f), tests: p.tests.length + p.props.length }; } catch { return { module: name(entry, f), tests: 0 }; } }).filter(m => m.tests);
 }
 
 type Result = { test?: string; prop?: string; scenario?: string; status: string; [k: string]: unknown };

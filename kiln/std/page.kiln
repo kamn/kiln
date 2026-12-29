@@ -1,0 +1,33 @@
+use std.style
+
+# The page description runs when packaging. Assets are supplied by key,
+# independently of the project layout and font format.
+device Shell {
+  title ( text:Text theme:u32 loading:Text -- )
+  canvas ( id:Text label:Text -- )
+  overlays ( id:Text -- ) panel ( id:Text -- )
+  font ( key:Text family:Text minimum:i32 maximum:i32 -- )
+}
+# Vector glyphs use absolute view coordinates and inherit their text colour.
+# Attributes after a shape refer to that shape until the next one is opened.
+device Glyph {
+  begin ( name:Text origin:v2 size:v2 -- ) end ( -- )
+  pen ( width:f32 round:bool -- ) inheritFill ( -- )
+  group ( at:v2 outline:bool -- ) ungroup ( -- )
+  disc ( center:v2 radius:f32 -- )
+  rect ( at:v2 size:v2 radius:f32 -- )
+  move ( point:v2 -- ) line ( point:v2 -- ) curve ( a:v2 b:v2 end:v2 -- )
+  arc ( radius:v2 degrees:f32 large:bool sweep:bool end:v2 -- )
+  join ( -- ) path ( -- )
+  tag ( class:Text -- ) id ( name:Text -- ) length ( units:f32 -- )
+  fill ( -- ) stroke ( width:f32 -- )
+  dash ( visible:f32 gap:f32 -- ) dashPair ( a:f32 b:f32 c:f32 d:f32 -- )
+}
+extern handler webShell for Shell
+extern handler webGlyph for Glyph
+layer WebDesign Shell webShell Glyph webGlyph Style styleSheet ;
+
+: glyph ( name:Text size:f32 -- ) +Glyph name 0.0 0.0 v2 size size v2 Glyph.begin ;
+: lift ( x:f32 y:f32 -- ) +Glyph x y v2 Glyph.move ;
+: drawTo ( x:f32 y:f32 -- ) +Glyph x y v2 Glyph.line ;
+: ring ( x:f32 y:f32 r:f32 -- ) +Glyph x y v2 r Glyph.disc ;

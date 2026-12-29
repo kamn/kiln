@@ -16,7 +16,7 @@ import { dirname, resolve, relative } from "node:path";
 import { imports } from "../src/modules";
 import { build as buildKiln, type Build } from "../src/reload";
 import { migrate, summary } from "../src/migrate";
-import { frame } from "../src/snapshot";
+import { frame, payloadBytes, SnapshotError } from "../src/snapshot";
 import { parse } from "../src/parse";
 import { meta } from "../runtime/meta";
 
@@ -60,9 +60,12 @@ function rebuild() {
   }
   // the layout part of the report, previewed on an empty world; the page computes the real one
   let preview;
-  if (current) {
-    const F = current.msg.meta.layout, empty = frame(F.hash, F.state.bytes + (F.ui ? F.ui[1] - F.ui[0] : 0));
-    preview = migrate(empty, current.msg.meta, r.build.meta).report;
+  if (current && !current.msg.meta.layout.physics && !r.build.meta.layout.physics) {
+    const F = current.msg.meta.layout, empty = frame(F.hash, payloadBytes(F, 0));
+    // A placeholder value (e.g. variant zero) may have been removed in the
+    // new build. Only the live client's snapshot can decide compatibility.
+    try { preview = migrate(empty, current.msg.meta, r.build.meta).report; }
+    catch (e) { if (!(e instanceof SnapshotError)) throw e; }
   }
   const msg: Msg = { version: ++version, file: name, wasm: Buffer.from(bytes).toString("base64"),
     layout: meta(parse(src), r.build.compiled), meta: r.build.meta,

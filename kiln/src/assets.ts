@@ -20,6 +20,7 @@
 //   When the draw-list handler serves more than one port in a program, records are tagged: each starts with
 //   a u32 tag (1-based index into memory.records), and the module exports the write cursor as the global
 //   draw_end, so the host reads [memory.draw, draw_end). A single draw-list port keeps the untagged layout.
+import { dirname, relative, resolve, sep } from "node:path";
 import type { Program, Tok } from "./parse";
 import { op, type Module, type Slot } from "./wasm";
 import { tilesetAsset, type TilesetInfo } from "./tiles";
@@ -29,8 +30,11 @@ export type AssetInfo = { handle: number; name: string; path: string; kind: stri
 export type RecordField = { type: string; slots: number; at: number; prev?: number }; // byte offsets in the record
 export type RecordLayout = { tag: number; device: string; port: string; bytes: number; fields: RecordField[] };
 
-const KINDS: Record<string, string> = { png: "image", jpg: "image", jpeg: "image", webp: "image", gif: "image", glb: "gltf", gltf: "gltf", kmesh: "mesh", ogg: "audio", mp3: "audio", wav: "audio" };
-export const assetKind = (path: string) => KINDS[path.split(".").pop()!.toLowerCase()];
+const KINDS: Record<string, string> = { png: "image", jpg: "image", jpeg: "image", webp: "image", gif: "image", glb: "gltf", gltf: "gltf", kmesh: "mesh", ogg: "audio", mp3: "audio", wav: "audio", vert: "shader", frag: "shader", glsl: "shader" };
+const gpuSource = (path: string) => /\.(vert|frag)\.kiln$/.test(path);
+export const assetKind = (path: string) => gpuSource(path) ? "shader" : KINDS[path.split(".").pop()!.toLowerCase()];
+export const shaderPath = (a: AssetDecl, dir = process.cwd()) =>
+  gpuSource(a.path) ? resolve(a.tok.file ? dirname(a.tok.file) : dir, a.path) : undefined;
 
 export function parseAsset(next: () => Tok, err: (t: Tok, msg: string, fix: string) => Error): AssetDecl {
   const n = next();
@@ -46,7 +50,7 @@ export function parseAsset(next: () => Tok, err: (t: Tok, msg: string, fix: stri
   }
   if (!/^".+"$/.test(p.text)) throw err(p, `asset ${n.text} needs a path string, found "${p.text}"`, `write asset ${n.text} "art/${n.text}.png"`);
   const path = p.text.slice(1, -1);
-  if (!assetKind(path)) throw err(p, `unknown asset kind for "${path}"`, `use one of: ${Object.keys(KINDS).map(k => "." + k).join(" ")}`);
+  if (!assetKind(path)) throw err(p, `unknown asset kind for "${path}"`, `use one of: .vert.kiln .frag.kiln ${Object.keys(KINDS).map(k => "." + k).join(" ")}`);
   return { name: n.text, tok: n, path };
 }
 
@@ -55,7 +59,13 @@ type Fail = (code: string, tok: Tok, fix: string, extra?: object) => unknown;
 
 export function makeAssets(prog: Program, m: Module, types: Map<string, TypeDef>, max: number, fail: Fail, dir?: string) {
   const list: AssetInfo[] = prog.assets.map((a, k) => {
-    if (!a.tileset) return { handle: k + 1, name: a.name, path: a.path, kind: assetKind(a.path) };
+    if (!a.tileset) {
+      // Shader source paths follow use paths, relative to the declaring module.
+      // The host sees one normalized asset path relative to the entry.
+      const file = shaderPath(a, dir);
+      const path = file ? relative(dir ?? process.cwd(), file).split(sep).join("/") : a.path;
+      return { handle: k + 1, name: a.name, path, kind: assetKind(path) };
+    }
     const t = tilesetAsset(dir, { path: a.path, ...(a.tileset !== true && { tileset: a.tileset }) }, (msg, fix) => { throw fail("K124", a.tok, fix, { file: a.path, message: `asset ${a.name}: ${msg}` }); });
     return { handle: k + 1, name: a.name, path: t.path, kind: "image", tileset: t.info };
   });

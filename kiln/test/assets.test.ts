@@ -163,3 +163,27 @@ test("bake-mesh: the Fox .glb becomes a .kmesh that parses back, with its textur
   expect([tile.vertices, tile.indexCount, tile.min, tile.max]).toEqual([4, 6, [-0.5, 0, -0.5], [0.5, 0, 0.5]]);
   expect(() => parseKmesh(new Uint8Array(64))).toThrow("not a .kmesh");
 });
+
+test("shader assets link only declared includes and preserve handles", async () => {
+  const { loadAssets } = await import("../runtime/assets");
+  const stage = compile(`
+asset meshVS "fx/mesh.vert"
+asset meshFS "fx/mesh.frag"
+asset colour "fx/shared.glsl"
+: shader ( -- Asset ) meshFS ;
+`);
+  expect(stage.errors).toEqual([]);
+  expect(stage.assets!.map(a => a.kind)).toEqual(["shader", "shader", "shader"]);
+  const files: Record<string, string> = {
+    "fx/mesh.vert": "void main(){}",
+    "fx/mesh.frag": '#include "shared.glsl"\nvoid main(){}',
+    "fx/shared.glsl": "const float grey = .5;",
+  };
+  const get = (path: string) => new TextEncoder().encode(files[path]);
+  const set = await loadAssets(stage.assets!, get);
+  expect(set.get(2)).toEqual({ kind: "shader", source: "const float grey = .5;\nvoid main(){}" });
+  files["fx/shared.glsl"] = '#include "mesh.frag"';
+  await expect(loadAssets(stage.assets!, get)).rejects.toThrow("cyclic shader include");
+  files["fx/shared.glsl"] = '#include "other.glsl"';
+  await expect(loadAssets(stage.assets!, get)).rejects.toThrow("undeclared shader include");
+});

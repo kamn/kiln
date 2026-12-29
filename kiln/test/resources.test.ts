@@ -52,7 +52,7 @@ test("resources are effects: K102 without +R, K104 for an unused +R, K113 for a 
   expect(errs(base + `: f ( -- i32 ) +Score  Score.score ;`)[0]).toMatchObject({ error: "K110 unknown-word", fix: expect.stringContaining("points set-points reset") });
   expect(errs(base + `: f ( x:i32 -- i32 ) ensures [ drop 1 Score.set-points true ]  x ;`)[0]).toMatchObject({ error: "K113 impure-contract", word: "f", clause: "ensures" });
   expect(errs(base + `: f ( x:i32 -- i32 ) ensures [ Score.points i> ]  x ;`)).toEqual([]);
-  expect(errs(`resource Bad { p:v2 }`)[0]).toMatchObject({ error: "K101 stack-mismatch", fix: expect.stringContaining("scalar") });
+  expect(errs(`resource Bad { p:v2 3 }`)[0]).toMatchObject({ error: "K101 stack-mismatch", at: { token: "3" } });
   expect(errs(`resource Bad f32 3`)[0]).toMatchObject({ error: "K101 stack-mismatch", at: { token: "3" } });
   expect(errs(`resource Ok { e:Entity -1 b:bool true u:u32 7 }`)).toEqual([]);
   expect(errs(`component Score i32\nresource Score i32`)[0]).toMatchObject({ error: "K100 syntax" });

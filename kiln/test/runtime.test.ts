@@ -103,9 +103,9 @@ test("session: a recording replays to the same hash in a fresh session (cubes fr
   const again = (await open(1)).replay(rec);                  // restore brings n = 500 back
   expect(again.n).toBe(500);
   const fresh = await open(500);
-  fresh.replay({ snap: rec.snap, ticks: rec.ticks });
+  fresh.replay({ snap: rec.snap, input: rec.input, ticks: rec.ticks });
   expect(again.hash()).toBe(fresh.hash());
-  live.restore(rec.snap); live.replay({ ticks: rec.ticks });
+  live.restore(rec.snap); live.replay({ input: rec.input, ticks: rec.ticks });
   expect(live.hash()).toBe(again.hash());
 
   const ast = (seed: number) => Session.open(asteroids.bytes, asteroids.m, { entities: 128, seed, init: "reset", per_tick: ["tick"] });
@@ -114,11 +114,11 @@ test("session: a recording replays to the same hash in a fresh session (cubes fr
   for (let t = 0; t < 600; t++) a.step({ thrust: ar() < 0.5, fire: ar() < 0.1, turn: ar() * 2 - 1 });
   expect(a.rec.length).toBe(600);
   expect(a.rec[0].length).toBe(12);                           // no UI: the Pad only
-  const b = (await ast(99)).replay({ ticks: a.rec });
+  const b = (await ast(99)).replay({ input: a.inputLayout, ticks: a.rec });
   expect(b.hash()).toBe(a.hash());
   const L = asteroids.m;
   expect(lifeHash(b.sim.u32, L.life!, L.columns.length, L.max)).toBe(lifeHash(a.sim.u32, L.life!, L.columns.length, L.max));
-  expect(hex(b.hash())).not.toBe(hex((await ast(98)).replay({ ticks: a.rec }).hash()));
+  expect(hex(b.hash())).not.toBe(hex((await ast(98)).replay({ input: a.inputLayout, ticks: a.rec }).hash()));
 });
 
 test("hashes: hash() is the snapshot's; columnsHash and lifeHash are the pages' FNV-1a; save strings round-trip", async () => {
@@ -160,4 +160,31 @@ test("load: a physics program links Box3D through host.ts; the session's snapsho
   for (let t = 0; t < 40; t++) s.step({ wind: 0.5, scatter: t === 10 });
   const again = new Session(await load(p.bytes), p.m, { entities: 50, init: "none", per_tick: ["tick"] }).replay(rec);
   expect(again.hash()).toBe(s.hash());
+});
+
+test("replay: a recording from other input actions is refused before the first tick", async () => {
+  const src = (acts: string) => `const MAX-ENTITIES 1
+input Pad { ${acts} }
+resource X i32
+: tick ( World -- World ) +Pad +X  Pad.left? [ X.get 1 i- X.set ] when  Pad.right? [ X.get 1 i+ X.set ] when ;
+export tick`;
+  const open = async (acts: string) => {
+    const c = compile(src(acts));
+    expect(c.errors).toEqual([]);
+    return Session.open(c.bytes!, meta(parse(src(acts)), c), { entities: 1 });
+  };
+  const x = (s: Session) => s.sim.i32[s.m.resources!["X"].at / 4];
+  const a = await open("left:held right:held wind:axis"), rec = a.startRecording();
+  a.step({ left: true });
+  expect(x(a)).toBe(-1);
+  expect(x((await open("left:held right:held wind:axis")).replay(rec))).toBe(-1);
+  expect(x((await open("wind:axis left:held right:held")).replay({ input: rec.input, ticks: rec.ticks }))).toBe(-1); // same places
+  const b = await open("right:held left:held wind:axis"), before = b.hash();
+  expect(() => b.replay(rec)).toThrow(/K203.*Pad\.left:held at 0 bit 1/);
+  expect(() => b.replay({ ticks: rec.ticks } as any)).toThrow(/K203/);
+  expect(() => b.replay({ input: b.inputLayout, ticks: [rec.ticks[0], rec.ticks[0].slice(4)] })).toThrow(/truncated/);
+  expect([b.hash(), b.tick, x(b)]).toEqual([before, 0, 0]);
+  // hot reload onto other actions ends the recording; onto the same ones it goes on
+  a.rebind(a.sim, a.m); expect(a.rec).toBe(rec.ticks);
+  a.rebind(b.sim, b.m); expect(a.rec).toBeNull();
 });

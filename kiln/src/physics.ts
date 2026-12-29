@@ -25,6 +25,16 @@ type Layout = { max: number; columns: string[]; state: { at: number; bytes: numb
 // Box3D's original ports. A program that imports only these gets the original world, byte for byte; any other
 // port (shapes, remove, queries, joints, movers) makes kiln.c allocate its extended state at link time.
 const BASIC = ["box", "ground", "impulse", "step", "sync"];
+function aliveOffset(life: Layout["life"], ports: string[]) {
+  return life ? life[0] + 16 : ports.some(p => !BASIC.includes(p)) ? 0 : undefined;
+}
+
+// Box3D's saved statics contain the binding to Kiln memory. Restoring them
+// after a bound column moved would write to an unrelated column on sync.
+export function worldBinding({ columns, max, life }: Pick<Layout, "columns" | "max" | "life">, ports: string[]) {
+  if (!ports.length) return;
+  return JSON.stringify([max, columns.indexOf("Pos.x"), columns.indexOf("Rot.angle"), columns.indexOf("Body"), aliveOffset(life, ports)]);
+}
 
 export const PORTS = "box sphere capsule fixed-box remove clear ground impulse step sync ray overlap-sphere overlap-box hinge-joint distance-joint mover walk contacts contact kinematic-box velocity spin move-to hinge-limits hinge-motor distance-spring distance-limits remove-joint mover-body mover-tune point hull fixed-mesh";
 const linkError = (fix: string, extra: object = {}): never => { throw new Error(JSON.stringify({ error: "K211 extern-link", ...extra, fix })); };
@@ -67,8 +77,9 @@ export async function linkPhysics(kiln: WebAssembly.Module, box3d: WebAssembly.M
   // extended state, for a program with a lifecycle or any port beyond the basic five: sync skips dead entities
   // (the lifecycle mask follows its 16-byte header, src/life.ts) and records each body's owner, and step
   // destroys the bodies of entities that despawned
-  if (layout.life || Object.keys(imports.Physics).some(p => !BASIC.includes(p))) {
-    binding.alive = layout.life ? layout.life[0] + 16 : 0;
+  const alive = aliveOffset(layout.life, Object.keys(imports.Physics));
+  if (alive !== undefined) {
+    binding.alive = alive;
     e.kiln_ext(binding.alive);
   }
   const physics: Physics = { exports: e, memory, base, sp: e.kiln_stack(), binding };
@@ -119,24 +130,37 @@ export const worldBytes = (h: DataView, at: number) => h.getUint32(at, true) & (
 
 // put an encoded world back: copy the stored blocks and zero the rest of the statics and the heap, up to the higher
 // of the two tops. An older snapshot holds the raw range [base, heap top), stack included: copied as it is.
-export function decodeWorld(p: Physics, bytes: Uint8Array) {
+export function decodeWorld(p: Physics, bytes: Uint8Array): boolean {
+  if (bytes.length < 8) return false;
   const h = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), head = h.getUint32(0, true);
   const u8 = new Uint8Array(p.memory.buffer), top = p.exports.kiln_heap_top();
+  if (worldBytes(h, 0) !== bytes.length || ((head & PAGED) && (head & BLOCKS))) return false;
   if (!(head & (PAGED | BLOCKS))) {
+    if (head < p.sp - p.base || head > u8.length - p.base) return false;
     u8.set(bytes.subarray(4), p.base);
     if (top > p.base + bytes.length - 4) u8.fill(0, p.base + bytes.length - 4, top);
-    return;
+    return true;
   }
   const B = head & BLOCKS ? BLOCK : 1024, low = p.exports.kiln_stack_end(), heap = (head & ~(PAGED | BLOCKS)) >>> 0, statics = low - p.base;
-  const ns = Math.ceil(statics / B), n = ns + Math.ceil(heap / B), map = new Uint32Array(bytes.slice(8, 8 + Math.ceil(n / 32) * 4).buffer);
-  let at = 8 + map.byteLength;
+  if (heap > u8.length - p.sp) return false;
+  const ns = Math.ceil(statics / B), n = ns + Math.ceil(heap / B);
+  let at = 8 + Math.ceil(n / 32) * 4;
+  if (at > bytes.length) return false;
+  // Use relative byte offsets even for a Node Buffer slice. Check the bitmap
+  // and final partial blocks in full before writing any part of the world.
+  const set = (i: number) => !!(bytes[8 + (i >> 3)] & (1 << (i & 7)));
+  let expected = at;
+  for (let i = 0; i < n; i++) if (set(i)) expected += Math.min(B, i < ns ? statics - i * B : heap - (i - ns) * B);
+  if (expected !== bytes.length) return false;
+  for (let i = n; i < (at - 8) * 8; i++) if (set(i)) return false;
   for (let i = 0; i < n;) { // runs of stored / unstored blocks
-    const keep = !!(map[i >> 5] & (1 << (i & 31))), first = i < ns;
+    const keep = set(i), first = i < ns;
     let j = i + 1;
-    while (j < (first ? ns : n) && !!(map[j >> 5] & (1 << (j & 31))) === keep) j++;
+    while (j < (first ? ns : n) && set(j) === keep) j++;
     const lo = first ? i * B : (i - ns) * B, len = Math.min(j * B - i * B, (first ? statics : heap) - lo), dst = (first ? p.base : p.sp) + lo;
     if (keep) { u8.set(bytes.subarray(at, at + len), dst); at += len; } else u8.fill(0, dst, dst + len);
     i = j;
   }
   if (top > p.sp + heap) u8.fill(0, p.sp + heap, top);
+  return true;
 }

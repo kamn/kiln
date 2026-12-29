@@ -1,0 +1,9 @@
+# Client view of a separate Session. The game declares the typed State,
+# Query, Tick, Events and draw-list ports it uses in its own modules.
+device Sim {
+  reset ( -- ) size ( -- i32 )
+  collect ( exportName:Text -- ) count ( port:Text -- i32 )
+  pending ( event:Text -- i32 )
+}
+extern handler liveSession for Sim
+layer ClientSession Sim liveSession ;

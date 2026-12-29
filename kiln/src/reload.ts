@@ -11,31 +11,13 @@ import { type Program } from "./parse";
 import { program } from "./modules";
 import { load, snapshot, restore, type Sim, type State } from "./host";
 import { fnv } from "./snap";
+import { SnapshotError } from "./snapshot";
 import { migrate, type Meta, type Report } from "./migrate";
 
-// per-column types, flattened the way compile.ts/lang.ts name columns (Pos.x, Spin.axis.x, Ship.tag, Ship.i0 ...)
-function colTypes(prog: Program, t: string): string[] {
-  if (["f32", "i32", "u32", "bool"].includes(t)) return [t];
-  if (t === "v2" || t === "v3") return Array(+t[1]).fill("f32");
-  const arr = /^(.+)\[(\d+)\]$/.exec(t); // T[N]: the length ("len:N", clamped on a capacity change), then the elements
-  if (arr) return [`len:${arr[2]}`, ...Array.from({ length: +arr[2] }, () => colTypes(prog, arr[1])).flat()];
-  const td = prog.typedefs.find(d => d.name === t);
-  if (td?.kind === "record") return td.fields.flatMap(f => colTypes(prog, f.type));
-  if (td?.kind === "enum") {
-    const per = td.variants.map(v => v.fields.flatMap(f => colTypes(prog, f.type)));
-    const ni = Math.max(0, ...per.map(s => s.filter(k => k !== "f32").length)), nf = Math.max(0, ...per.map(s => s.filter(k => k === "f32").length));
-    return ["enum:" + td.variants.map(v => v.name).join("|"), ...Array(ni).fill("i32"), ...Array(nf).fill("f32")];
-  }
-  const comp = prog.components.find(c => c.name === t);
-  if (comp) return comp.fields ? comp.fields.flatMap(f => colTypes(prog, f.type)) : colTypes(prog, comp.type!);
-  return ["?"];
-}
-
-// what migration needs beyond the kiln.snapshot section: column types, scene names, a UI signature
+// The compiler already resolved column types. Keep them in the reload report metadata
+// alongside scene names and a UI signature for compatibility with existing callers.
 export function describe(prog: Program, c: Compiled): Meta {
-  const layout = c.memory!.snapshot;
-  let types = prog.components.flatMap(comp => colTypes(prog, comp.name));
-  if (types.length !== layout.columns.length || types.includes("?")) types = layout.columns.map(() => ""); // unknown: match by name only
+  const layout = c.memory!.snapshot, types = layout.columnTypes;
   const strip = (k: string, v: unknown) => k === "line" || k === "col" ? undefined : v instanceof Map ? [...v] : v;
   const ui = layout.ui ? fnv(JSON.stringify([prog.ui, prog.words.filter(w => w.kind === "ui")], strip)) : 0;
   return { layout, types, scenes: prog.scenes.map(s => s.name), ui };
@@ -70,7 +52,12 @@ export async function open(source: string, opts: BuildOpts = {}): Promise<Sessio
 export async function reload(s: Session, source: string): Promise<{ ok: true; report: Report } | { ok: false; errors: Compiled["errors"] }> {
   const r = build(source, s.opts);
   if (!r.build) return { ok: false, errors: r.errors };
-  const { sim, report } = await swap(s.sim, s.build.meta, r.build);
-  Object.assign(s, { sim, source, build: r.build });
-  return { ok: true, report };
+  try {
+    const { sim, report } = await swap(s.sim, s.build.meta, r.build);
+    Object.assign(s, { sim, source, build: r.build });
+    return { ok: true, report };
+  } catch (e) {
+    if (e instanceof SnapshotError) return { ok: false, errors: [e.issue] };
+    throw e;
+  }
 }

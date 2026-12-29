@@ -1,0 +1,8 @@
+{
+  "name": "clock",
+  "title": "Kiln UTC",
+  "renderer": "2d",
+  "keys": { "format": ["Mouse0", "Space"] },
+  "native": { "package": "local.kiln.clock", "scale": 2 },
+  "session": { "entities": 1 }
+}

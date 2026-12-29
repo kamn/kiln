@@ -1,0 +1,24 @@
+{
+  "name": "UTC across midnight, eight hours away, duplicate, rollback and missing sample",
+  "entities": 1,
+  "script": [
+    {"ticks":1,"input":{"cursor":[100,200]}},
+    {"ticks":1,"input":{"clock-utc":[25000,86399.5]}},
+    {"ticks":1,"input":{"clock-utc":[25001,0]}},
+    {"ticks":2,"input":{"clock-utc":[25001,28800]}},
+    {"ticks":1,"input":{"clock-utc":[25000,0]}},
+    {"ticks":1,"input":{"clock-utc":[-1,-1]}},
+    {"ticks":1,"input":{"clock-utc":[25001,28801],"format":true}}
+  ],
+  "expect": [
+    {"label":"cursor alone is no clock","at":1,"resource":"VisitInfo.sampled","op":"==","value":0},
+    {"label":"first sample sets the origin","at":2,"resource":"Saved.total","op":"==","value":0},
+    {"label":"UTC midnight","at":3,"resource":"Saved.total","op":"==","value":1},
+    {"label":"elapsed since dispatch","at":4,"resource":"Saved.total","op":"==","value":28801},
+    {"label":"no double credit","at":5,"hash_of":4},
+    {"label":"no rewind","at":6,"hash_of":4},
+    {"label":"no loss on failure","at":7,"hash_of":4},
+    {"label":"continues from the high water mark","at":8,"resource":"Saved.total","op":"==","value":28802},
+    {"label":"ordinary controls work with the clock","at":8,"resource":"VisitInfo.readable","op":"==","value":1}
+  ]
+}

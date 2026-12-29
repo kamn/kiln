@@ -1,0 +1,64 @@
+# Rigid and affine 3D transforms, column vectors and right-handed angles.
+# An Affine stores the top three rows of a 4x4 matrix in column order.
+use std.math
+record Quaternion { v:v3 w:f32 }
+record Affine { x:v3 y:v3 z:v3 p:v3 }
+: q-identity ( -- Quaternion ) 0.0 0.0 0.0 v3 1.0 Quaternion ;
+: q-axis ( axis:v3 angle:f32 -- Quaternion )
+  angle 0.5 f* :> h axis h fsin v3.scale h fcos Quaternion ;
+: q-mul ( a:Quaternion b:Quaternion -- Quaternion )
+  a.v b.w v3.scale b.v a.w v3.scale v3.add a.v b.v v3.cross v3.add
+  a.w b.w f* a.v b.v v3.dot f- Quaternion ;
+private : q-scale ( a:Quaternion s:f32 -- Quaternion ) a.v s v3.scale a.w s f* Quaternion ;
+private : q-dot ( a:Quaternion b:Quaternion -- f32 ) a.v b.v v3.dot a.w b.w f* f+ ;
+: q-unit ( a:Quaternion -- Quaternion )
+  a a q-dot fsqrt :> n n 0.0 f> [ a 1.0 n f/ q-scale ] [ q-identity ] if ;
+# Spherical interpolation follows the short arc. For a near-zero angle
+# use normalized interpolation to avoid division by an almost-zero sine.
+: q-slerp ( a:Quaternion b:Quaternion t:f32 -- Quaternion )
+  t 1.0 f>= [ b ] [ t 0.0 f<= [ a ] [
+    a b q-dot :> d d fabs 1.0 fmin :> c
+    1.0 c c f* f- fsqrt :> s
+    s 0.001 f> [
+      s c fatan2 :> theta
+      1.0 t f- theta f* fsin s f/ t theta f* fsin s f/
+    ] [ 1.0 t f- t ] if :> k :> h
+    d 0.0 f< [ k fneg ] [ k ] if :> j
+    a.v h v3.scale b.v j v3.scale v3.add a.w h f* b.w j f* f+ Quaternion q-unit
+  ] if ] if ;
+: affine-trs ( p:v3 r:Quaternion s:v3 -- Affine )
+  r.v :> v v.x 2.0 f* :> x v.y 2.0 f* :> y v.z 2.0 f* :> z
+  v.x x f* :> xx v.x y f* :> xy v.x z f* :> xz
+  v.y y f* :> yy v.y z f* :> yz v.z z f* :> zz
+  r.w x f* :> wx r.w y f* :> wy r.w z f* :> wz
+  1.0 yy zz f+ f- xy wz f+ xz wy f- v3 s.x v3.scale
+  xy wz f- 1.0 xx zz f+ f- yz wx f+ v3 s.y v3.scale
+  xz wy f+ yz wx f- 1.0 xx yy f+ f- v3 s.z v3.scale p Affine ;
+: affine-vector ( a:Affine v:v3 -- v3 )
+  a.x v.x v3.scale a.y v.y v3.scale v3.add a.z v.z v3.scale v3.add ;
+: affine-point ( a:Affine v:v3 -- v3 ) a v affine-vector a.p v3.add ;
+: affine-mul ( a:Affine b:Affine -- Affine )
+  a b.x affine-vector a b.y affine-vector a b.z affine-vector a b.p affine-point Affine ;
+# Inverse of a non-singular affine transform. Return the zero transform if
+# the linear part is singular, for example an intentionally hidden joint.
+: affine-inverse ( a:Affine -- Affine )
+  a.y a.z v3.cross :> co a.x co v3.dot :> d
+  d 0.0 f= [ 0.0 ] [ 1.0 d f/ ] if :> k
+  co k v3.scale :> x a.z a.x v3.cross k v3.scale :> y a.x a.y v3.cross k v3.scale :> z
+  x.x y.x z.x v3 x.y y.y z.y v3 x.z y.z z.z v3
+  x a.p v3.dot fneg y a.p v3.dot fneg z a.p v3.dot fneg v3 Affine ;
+: affine-yaw ( angle:f32 -- Affine )
+  angle fsin :> s angle fcos :> c
+  c 0.0 s fneg v3 0.0 1.0 0.0 v3 s 0.0 c v3 0.0 0.0 0.0 v3 Affine ;
+
+test trs-point { } [
+  3.0 4.0 5.0 v3 q-identity 1.0 2.0 3.0 v3 affine-trs 2.0 2.0 2.0 v3 affine-point
+] => { 5.0 8.0 11.0 v3 } ;
+test invert-rotated { } [
+  1.25 affine-yaw 4.0 1.0 -7.0 v3 >>p :> m
+  m affine-inverse m affine-mul :> a
+  a 0.5 -1.0 4.0 v3 affine-point 0.5 -1.0 4.0 v3 v3.dist 0.00001 f<
+] => { true } ;
+test shortest-arc { } [
+  q-identity 0.0 0.0 0.0 v3 -1.0 Quaternion 0.5 q-slerp .w
+] => { 1.0 } ;

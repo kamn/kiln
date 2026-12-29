@@ -1,0 +1,37 @@
+use std.dom
+use std.browser
+use std.paths
+
+# These ports are linked only by an explicit web client. A headless game
+# has neither a browser dependency nor permission to call into a page.
+device Web {
+  width ( -- f32 ) height ( -- f32 ) ratio ( -- f32 ) coarse ( -- bool )
+  active ( -- bool ) canFull ( -- bool ) full ( -- bool ) clearHash ( -- )
+  canvas ( selector:Text -- i32 ) image ( id:i32 width:i32 height:i32 slot:i32 -- )
+}
+device Storage {
+  prefix ( name:Text -- ) load ( key:Text -- bool ) save ( key:Text -- bool ) remove ( key:Text -- )
+  empty ( -- ) snapshot ( -- ) restore ( -- bool )
+  flag ( name:Text fallback:bool -- bool ) number ( name:Text fallback:f32 -- f32 )
+  numeric ( name:Text -- bool ) pair ( name:Text -- f32 f32 bool )
+  put ( name:Text value:f32 -- ) putInt ( name:Text value:i32 -- )
+  putPair ( name:Text a:f32 b:f32 -- ) group ( resource:Text -- )
+}
+device Mixer {
+  stem ( asset:Text -- )
+  start ( threshold:f32 ratio:f32 lookahead:f32 muteHidden:bool playback:Text onReady:Text -- )
+  time ( -- f32 ) running ( -- bool ) unlock ( -- )
+}
+device Metrics {
+  watch ( graph:i32 onDevice:Text onReport:Text -- ) enable ( on:bool -- )
+  begin ( -- ) next ( -- ) end ( -- ) pass ( index:i32 -- f32 )
+}
+extern handler webPage for Web
+extern handler webAudio for Mixer
+extern handler webStorage for Storage
+extern handler webMetrics for Metrics
+extern handler webDom for Dom
+extern handler webInput for Browser
+extern handler webPath for Path
+layer WebClient Web webPage Mixer webAudio Storage webStorage Metrics webMetrics
+  Dom webDom Browser webInput Path webPath ;

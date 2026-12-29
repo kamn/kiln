@@ -27,7 +27,7 @@ import { litValue } from "./lang";
 
 export const EVENT_CAP = 256;
 export type EventDecl = { name: string; tok: Tok; fields: { name: string; type: string }[]; cap?: Tok };
-export type EventSnap = { range: [number, number]; queues: { name: string; cap: number; slots: Slot[] }[] };
+export type EventSnap = { range: [number, number]; queues: { name: string; cap: number; slots: Slot[]; fields: string[]; types: string[] }[] };
 export type EventLayout = { at: number; queues: { name: string; cap: number; stride: number; fields: { name: string; type: string }[]; slots: Slot[]; count: number; dropped: number; pending: number; read: number }[] };
 export type EventExpect = { event: string; slots: Slot[]; records: (number | null)[][] };
 
@@ -124,7 +124,9 @@ export function makeEvents(prog: Program, m: Module, types: Map<string, TypeDef>
       m.ginit[base] = at;
       return at + total;
     },
-    snap: (): EventSnap | undefined => qs.length ? { range: [at, at + stateBytes], queues: qs.map(q => ({ name: q.name, cap: q.cap, slots: q.slots })) } : undefined,
+    snap: (schema: (name: string) => { fields: string[]; types: string[] }): EventSnap | undefined => qs.length
+      ? { range: [at, at + stateBytes], queues: qs.map(q => ({ name: q.name, cap: q.cap, slots: q.slots, ...schema(q.name) })) }
+      : undefined,
     layout: (): EventLayout | undefined => qs.length ? { at, queues: qs.map(q => ({ name: q.name, cap: q.cap, stride: q.stride, fields: q.fields, slots: q.slots,
       count: at + q.at, dropped: at + q.at + 4, pending: at + q.at + 8, read: at + q.read })) } : undefined,
     // a test's `emits Hit { Hit 3 1.0 2.0  Hit 4 _ _ }`: the pending records after the test's quotation, in

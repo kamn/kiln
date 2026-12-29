@@ -4,6 +4,9 @@ import { test, expect, describe } from "bun:test";
 import { compile, type Compiled } from "../src/compile";
 import { runTests } from "../src/cli";
 import { load, snapshot, restore, hash, type Sim } from "../src/host";
+import { bind } from "../runtime/bind";
+import { meta } from "../runtime/meta";
+import { program } from "../src/modules";
 import { readEvents } from "../src/events";
 import { open, reload } from "../src/reload";
 
@@ -271,4 +274,40 @@ describe("asteroids events", async () => {
     restore(sim, saved);
     expect(go()).toEqual(first);
   });
+});
+
+test("argmin and argmax work with nested positions, numeric ties and empty queries", async () => {
+  const src = `
+const MAX-ENTITIES 4
+component Actor { pos:v2 rank:i32 }
+resource Result { best:i32 d:f32 last:i32 score:i32 }
+system distance ( a:Actor -- f32 ) a.pos v2.len ;
+system rank ( a:Actor -- i32 ) a.rank ;
+: select ( World -- World ) +World +Result
+  [ distance ] argmin Result.set-d Result.set-best
+  [ rank ] argmax Result.set-score Result.set-last ;
+export select
+test empty { } [ [ distance ] argmin [ rank ] argmax ] => { -1 Entity 1.0 0.0 f/ -1 Entity -2147483648 } ;
+`;
+  const c = build(src), sim = await load(c.bytes!), k = bind(sim, meta(program(src), c));
+  k.columns["Actor.pos.x"].set([NaN, 4, 4, 9]);
+  k.columns["Actor.rank"].set([-9, -8, -4, -4]);
+  sim.exports.select(4);
+  const r = k.resources;
+  expect([r["Result.best"], r["Result.d"], r["Result.last"], r["Result.score"]]).toEqual([1, 4, 2, -4]);
+  expect((await runTests(compile(src, { tests: true }))).map(r => r.status)).toEqual(["pass"]);
+  expect(compile(src.replace("distance ( a:Actor -- f32 ) a.pos v2.len", "distance ( a:Actor -- bool ) true")).errors[0].error).toContain("K101");
+});
+
+test("an exported draw can't take the tick's events (K100), directly, through a word or from a scene", () => {
+  const src = (tail: string) => `event Hit { n:i32 }
+resource R i32
+: on-hit ( h:Hit -- ) +R  h.n R.set ;
+: read ( World -- World ) +Hit +R  [ on-hit ] each-event ;
+: play ( World -- World ) +Hit +R  read  1 Hit.emit ;
+${tail}`;
+  const first = (s: string) => compile(src(s)).errors[0]?.error;
+  expect(first(": tick ( World -- World ) +Hit +R  play ;\nexport tick")).toBeUndefined();
+  expect(first(": tick ( World -- World ) +Hit +R  play ;\n: draw ( World -- World ) +Hit +R  read ;\nexport tick draw")).toBe("K100 syntax");
+  expect(first("scene Main tick play draw read ;\nexport tick draw")).toBe("K100 syntax");
 });

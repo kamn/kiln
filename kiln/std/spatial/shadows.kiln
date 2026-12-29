@@ -15,7 +15,7 @@ private : coverage ( x:f32 y:f32 z:f32 -- f32 ) +Store3
     i z blocked i 1 i+ z blocked dx lerp j z blocked j 1 i+ z blocked dx lerp dy lerp
   ] [ 0.0 ] if ;
 private : darken ( pixel:i32 alpha:f32 -- i32 )
-  pixel u32 24 shl 24 shr i>f  pixel u32 8 shr 256 imod i>f  pixel u32 16 shr 256 imod i>f v3 :> rgb
+  pixel u32 24 shl 24 shr u>f  pixel u32 16 shl 24 shr u>f  pixel u32 8 shl 24 shr u>f v3 :> rgb
   rgb 1.0 alpha 0.5 f* f- v3.scale 0.0 2.0 10.0 v3 alpha v3.scale v3.add rgba3 ;
 : resolve-shadows ( v:View3 light:View3 -- ) +Store3
   light light v.eye camera3 project3 :> origin

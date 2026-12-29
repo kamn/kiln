@@ -1,0 +1,19 @@
+# Vector overlays in canvas coordinates. Ink is 0xRRGGBBAA, as in
+# std.canvas. Each drawing word can also feed an offscreen canvas.
+device Path {
+  save ( -- ) restore ( -- ) clear ( -- )
+  translate ( at:v2 -- ) rotate ( radians:f32 -- ) transform ( x:v2 y:v2 origin:v2 -- )
+  begin ( at:v2 -- ) to ( at:v2 -- ) close ( -- ) clip ( -- )
+  fill ( ink:u32 -- ) stroke ( weight:f32 ink:u32 -- )
+  dash ( ink:f32 gap:f32 offset:f32 -- ) round ( -- )
+  line ( a:v2 b:v2 weight:f32 ink:u32 -- )
+  circle ( at:v2 radius:f32 weight:f32 ink:u32 -- )
+  rect ( at:v2 size:v2 ink:u32 -- )
+  image ( id:i32 at:v2 size:v2 -- )
+  font ( name:Text align:Text baseline:Text -- )
+  text ( at:v2 label:Text ink:u32 weight:f32 outline:u32 -- )
+}
+: path-dot ( at:v2 r:f32 fill:u32 -- ) +Path at r 0.0 fill Path.circle ;
+: path-quad ( a:v2 b:v2 c:v2 d:v2 fill:u32 -- ) +Path
+  a Path.begin b Path.to c Path.to d Path.to Path.close fill Path.fill ;
+layer Paths Path draw-list ;

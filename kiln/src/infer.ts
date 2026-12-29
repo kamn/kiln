@@ -34,9 +34,9 @@ export const inferState = (): InferState => ({ given: new Map(), seen: new Map()
 
 export function parseEffects(next: () => Tok, peek: () => Tok, fail: (t: Tok, msg: string, fix: string) => Error): EffectsDecl {
   const n = next(), d: EffectsDecl = { name: n.text, tok: n, members: [], names: [] };
-  if (!/^[A-Z][\w-]*$/.test(n.text)) throw fail(n, `an effects group is named like a device, found "${n.text}"`, "write effects Combat +Cmd +Audio ;");
+  if (!/^(?:[A-Za-z_][\w-]*\.)*[A-Z][\w-]*$/.test(n.text)) throw fail(n, `an effects group is named like a device, found "${n.text}"`, "write effects Combat +Cmd +Audio ;");
   for (let k = next(); k.text !== ";"; k = next()) {
-    if (!/^[+!][A-Z][\w-]*$/.test(k.text)) throw fail(k, `an effects group lists +Need and !Fail names, found "${k.text}"`, `write effects ${n.text} +Cmd +Audio !NoEntity ;`);
+    if (!/^[+!](?:[A-Za-z_][\w-]*\.)*[A-Z][\w-]*$/.test(k.text)) throw fail(k, `an effects group lists +Need and !Fail names, found "${k.text}"`, `write effects ${n.text} +Cmd +Audio !NoEntity ;`);
     d.members.push(k);
     d.names.push(k.text.slice(1));
   }

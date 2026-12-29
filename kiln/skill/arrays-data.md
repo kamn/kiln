@@ -1,5 +1,14 @@
 # Arrays, data tables and strings
 
+Use a positive integer constant wherever a literal capacity works. `T[LANES]` and `T[4]` are the same type when `const LANES 4` is in scope. You can qualify imported constants, for example `i32[Track.LANES]`. Decimal, unsigned and hexadecimal integer literals work in simulation code. Shader arrays also accept named capacities using the shader language's decimal integer constants. Expressions, floating-point values, zero and unknown names give K100. `T[*]` still means any capacity in a generic word, and `T[]` is a data table.
+
+```kiln
+const LANES 4
+resource Run persist { wave:i32 1 bank:i32 6 health:i32[LANES] }
+: set-health ( xs:i32[LANES] -- ) +Run  xs Run.set-health ;
+test lanes { [ 8 3 5 ] i32[LANES] set-health }  [ Run.health len Run.health cap ]  =>  { 3 4 } ;
+```
+
 **Arrays `T[N]`** are fixed-capacity values: a length, then `N` elements of `T` (any number, record, enum or v2/v3 type, or another array). No heap: an array is copied by value like a record, so `>>field` writes and named inputs work as usual. Its slots are its length then every element, flattened. **Costs:**
 
 - **A resource field** (`resource Grid { cells:i32[256] }`) is used in place. `R.f k at` and `R.f len` are one bounds check and one load; `R.f k v set R.set-f`, `R.f v push R.set-f`, `R.f k swap-remove R.set-f` and `R.f clear R.set-f` (the write-back word right after) store only what changes; `each-in`/`find`/`count`/`sum`/`index-of` are loops over memory. `R.f :> xs` names the field without copying it; it is copied (where it was named) only if something that may write memory comes before a later read of `xs`. An element that is an array, or a record holding one, is read in place too (`G.m i at j at`, `G.rows i at .cells`). Anything else copies it: passing it to a word, `pop`, a stack shuffle, `set` not followed by its write-back word.

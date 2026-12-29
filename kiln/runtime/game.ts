@@ -30,6 +30,8 @@ import * as shell from "./shell";
 import { Canvas2D, Raster } from "./canvas2d";
 import { Spatial, type ScenePackage } from "./spatial";
 import { Platform } from "./platform";
+import { saveSlots } from "./storage";
+import { liveOptions, livePreferences } from "./persist";
 
 type Handlers = Record<string, ((...args: any[]) => void) | undefined>;
 export type GameOpts = {
@@ -104,7 +106,8 @@ async function standard(o: GameOpts) {
     ? await artSurface(canvas(), o.raster, m, file) : null;
   const assets = await loadAssets(art || spatial ? [] : (m.assets ?? []).filter(a => a.kind !== "audio"), file);
   const sounds = Object.fromEntries((m.assets ?? []).filter(a => a.kind === "audio" && o.files?.[a.path] !== undefined).map(a => [a.path, file(a.path)]));
-  const open = () => Session.open(module, m, { ...(m.exports.reset && { init: "reset" }), ...o.session }, o.box3d ? { box3d: bytesOf(o.box3d) } : {});
+  const open = (opts = o.session) => Session.open(module, m, opts, o.box3d ? { box3d: bytesOf(o.box3d) } : {});
+  const live = () => open(liveOptions(m, o.session));
 
   // input: the program's actions; edges for pressed/released; the pointer for a point action (and a click action)
   const actions = m.inputs.flatMap(i => i.actions), keys = o.keys ?? defaultKeys(m);
@@ -120,9 +123,14 @@ async function standard(o: GameOpts) {
     else { input.pointer(...node.center); input.click(); input.pointer(-1, -1); }
   } }) : null;
 
-  let session = await open(), bound = bind(session.sim, m), renderer: Renderer | null = null, ctx2d: CanvasRenderingContext2D | null = null;
+  let session = await live(), bound = bind(session.sim, m), renderer: Renderer | null = null, ctx2d: CanvasRenderingContext2D | null = null;
   let unlocked = false, muted = false, on: Handlers | null = null;
+  let slots: ReturnType<typeof saveSlots>;
+  let persist: ReturnType<typeof livePreferences>;
   const start = (s: Session) => {
+    slots = saveSlots(s, o.name ?? document.title);
+    persist = livePreferences(s, bound.resources, o.name ?? document.title, o.onMsg);
+    persist.start();
     if (o.record) s.rec = [];
     if (m.audio) { const a = s.attachAudio({ sounds, ...o.audio }); a.setMuted(muted); if (unlocked) a.unlock(); }
   };
@@ -144,8 +152,8 @@ async function standard(o: GameOpts) {
     meta: m, input, assets, fx, a11y, stage, frame: null as Frame | null, paused: false,
     stats: shell.stats({ every: 200, simDigits: 3, adapt: true }),
     get audio() { return session.audio; },
-    open,                                              // a fresh session with the same options (a headless check, a replay)
-    async restart() { session.audio?.dispose(); session = await open(); bound = bind(session.sim, m); fx?.clear(); start(session); g.stats.reset(); },
+    open: () => open(),                                // fresh, with no browser profile (a headless check, a replay)
+    async restart() { persist.flush(); session.audio?.dispose(); session = await live(); bound = bind(session.sim, m); fx?.clear(); start(session); g.stats.reset(); },
     async useRenderer(kind = "auto") {
       renderer?.destroy(); renderer = null; ctx2d = null;
       if (kind === "2d" || kind === "3d") { const c = canvas(); ctx2d = c.getContext("2d"); }
@@ -155,49 +163,31 @@ async function standard(o: GameOpts) {
     },
     mute(on = !muted) { muted = on; session.audio?.setMuted(muted || document.hidden); },
     fullscreen() { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else stage.requestFullscreen?.({ navigationUI: "hide" }).catch(() => {}); },
-    // saves: localStorage "kiln:<name>:<slot>" = { v: 1, layout, tick, at, data }. Another layout (the game was rebuilt
-    // with different components, state or UI) is refused with K203 before anything is restored.
-    save(slot = "auto") {
-      const v = { v: 1, layout: session.sim.layout.hash, tick: session.tick, at: Date.now(), data: session.save() };
-      localStorage.setItem(saveKey(slot), JSON.stringify(v));
-      return { slot, tick: v.tick, layout: v.layout };
-    },
-    load(slot = "auto") {
-      const raw = localStorage.getItem(saveKey(slot));
-      if (raw === null) return false;
-      const v = JSON.parse(raw);
-      if (v.v !== 1 || v.layout !== session.sim.layout.hash)
-        throw new Error(JSON.stringify({ error: "K203 snapshot-mismatch", slot, expected: { layout: session.sim.layout.hash, v: 1 }, found: { layout: v.layout, v: v.v },
-          fix: "this save is from another build of the game (different components, state or UI): load it in that build, or delete it (g.deleteSave)" }));
-      session.restore(v.data); session.tick = v.tick; fx?.clear(); if (session.rec) session.rec = [];
+    save(slot?: string) { return slots.save(slot); },
+    load(slot?: string) {
+      if (!slots.load(slot)) return false;
+      persist.flush();
+      fx?.clear();
       return true;
     },
-    saves() {
-      const pre = saveKey(""), out: { slot: string; tick: number; at: number; compatible: boolean }[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i)!;
-        if (!k.startsWith(pre)) continue;
-        try { const v = JSON.parse(localStorage.getItem(k)!); out.push({ slot: k.slice(pre.length), tick: v.tick, at: v.at, compatible: v.v === 1 && v.layout === session.sim.layout.hash }); } catch {}
-      }
-      return out;
-    },
-    deleteSave(slot = "auto") { localStorage.removeItem(saveKey(slot)); },
+    saves() { return slots.saves(); },
+    deleteSave(slot?: string) { slots.deleteSave(slot); },
   };
-  const saveKey = (slot: string) => `kiln:${o.name ?? document.title}:${slot}`;
   on = typeof o.on === "function" ? o.on(g as Game) : o.on ?? null;
   await g.useRenderer(o.renderer ?? "auto");
-  shell.desktop({ memory: () => session.sim.memory, wasm: () => new Uint8Array(0), n: () => session.n, loaded: n => { session.setN(n); fx?.clear(); }, restart: () => g.restart() });
+  shell.desktop({ memory: () => session.sim.memory, wasm: () => new Uint8Array(0), n: () => session.n, loaded: n => { session.setN(n); persist.flush(); fx?.clear(); }, restart: () => g.restart() });
 
   const drawFn = o.draw === false ? null : o.draw ?? (m.exports.draw ? "draw" : null);
   let pad: Record<string, unknown> = {};
   shell.loop({
     STEP: session.dt,
     onHidden() { input.releaseAll(); session.audio?.setMuted(muted || document.hidden); },
-    step(first) {
+    step(first, late) {
       if (g.paused || o.paused?.()) return false;
       if (first) pad = input.take();
       if (m.ui) { const c = canvas(); session.viewport = [c.clientWidth, c.clientHeight]; }
-      session.step(pad);
+      session.step(pad, true, late);
+      persist.flush();
       fx?.feed(session);
       input.clearEdges(pad);   // an edge reaches the frame's first tick only
       return true;
@@ -228,6 +218,7 @@ async function standard(o: GameOpts) {
       g.frame = f;
       const refreshed = g.stats.update(now, t, { ms: performance.now() - t0, stale: true });
       o.after?.(now, t, refreshed, g as Game);
+      persist.flush();
     },
   });
   return g;
@@ -257,7 +248,7 @@ async function canvasGame(o: GameOpts) {
   if (!canvas || !buttons) throw new Error(`Kiln.game: renderer canvas needs canvas#${o.canvas} and nav#actions in the page`);
   const wasm = o.wasm instanceof WebAssembly.Module ? o.wasm : bytesOf(o.wasm);
   const url = new URLSearchParams(location.search).get("seed"), seed = url === null ? o.session?.seed : Number(url) | 0;
-  const session = await Session.open(wasm, m, { ...(m.exports.reset && { init: "reset" }), ...o.session, seed });
+  const session = await Session.open(wasm, m, liveOptions(m, { ...o.session, seed }));
   const renderer = new Canvas2D(canvas, new Raster(await WebAssembly.compile(bytesOf(o.raster.wasm) as BufferSource), o.raster.pages));
   const sounds: Record<string, Uint8Array> = {}, file = (p: string) => o.files?.[p] ?? "";
   await Promise.all((m.assets ?? []).map(a => a.kind === "audio" ? void (sounds[a.path] = bytesOf(file(a.path)))

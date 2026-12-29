@@ -67,6 +67,20 @@ test("effects", () => {
   expect(scopeOf(SRC, "!NoAmmo")).toContain("support.type.exception.fail.kiln");
 });
 
+test("qualified modules, named capacities and checked references", () => {
+  const src = `use "rules.kiln" as Rules
+resource Run persist { ids:i32[Rules.COUNT] }
+: read ( Rules.Item[COUNT] EntityRef -- bool ) +Rules.State !Rules.Empty ref-alive? ;`;
+  expect(scopeOf(src, "as")).toContain("keyword.control.import.kiln");
+  expect(scopeOf(src, "persist")).toContain("keyword.other.kiln");
+  expect(tokens(src).some(([x, ss]) => x === "i32[Rules.COUNT]" && ss.includes("storage.type.primitive.kiln"))).toBe(true);
+  expect(scopeOf(src, "Rules.Item[COUNT]")).toContain("entity.name.type.kiln");
+  expect(scopeOf(src, "EntityRef")).toContain("storage.type.primitive.kiln");
+  expect(scopeOf(src, "+Rules.State")).toContain("storage.modifier.need.kiln");
+  expect(scopeOf(src, "!Rules.Empty")).toContain("support.type.exception.fail.kiln");
+  expect(scopeOf(src, "ref-alive?")).toContain("support.function.entity.kiln");
+});
+
 test("numbers", () => {
   expect(scopeOf(SRC, "30.0")).toContain("constant.numeric.float.kiln");
   expect(scopeOf(SRC, "42u")).toContain("constant.numeric.integer.kiln");

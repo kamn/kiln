@@ -122,7 +122,10 @@ A click takes two ticks, because the button hit-tests against the previous tick'
 < {"from":92,"tick":132,"every":10,"hashes":["102:e755a294","112:61dae111","122:197f01e2","132:baed2018"]}
 ```
 
-**`kiln_prove(path, modes?, words?, depth?, states?, hold?, entities?, ignore?, save?)`**: `kiln prove` (`../skill/proofs.md`). `modes` picks `words` (Z3 over each word's wasm: ensures, callees' requires, array indices; K216 with a one-case `prop`), `explore` (breadth-first from reset over the declared actions: invariants, traps, soft-locks; K214 with a shortest scenario, K215) and `induct` (K217 with a counterexample to induction); default all three. Returns `{ failed, lines }`, the CLI's JSON lines.
+**`kiln_prove(path, modes?, words?, strict?, depth?, states?, ms?, hold?, entities?, ignore?, save?)`**: `kiln prove` (`../skill/proofs.md`). `modes` picks `words` (Z3 over each word's wasm: ensures, callees' requires, array indices; K216 with a one-case `prop`), `explore` (breadth-first from reset over the declared actions: invariants, traps, soft-locks; K214 with a shortest scenario, K215) and `induct` (K217 with a counterexample to induction); default all three. Returns `{ failed, lines }`, the CLI's JSON lines.
+
+Use `strict: true` to require every selected proof, including the dependencies of named words. The result sets `failed` for assumptions, unknowns, skipped or conditional proofs, incomplete exploration or failed induction. `ms` limits exploration time in milliseconds. For example, `kiln_prove {"path":"examples/proofs/glide.kiln","modes":["words","induct"],"strict":true}` checks contracts and induction. See [strict mode](../skill/proofs.md#strict-mode).
+
 ```
 > kiln_prove {"path":"garden.kiln","modes":["explore","induct"],"entities":4,"depth":3}
 < {"failed":false,"lines":[{"invariant":"moisture-ok","status":"holds","up_to":"depth 3","complete":false,"states":965},

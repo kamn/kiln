@@ -66,3 +66,18 @@ test("kiln mutate mutates generic number words", async () => {
   expect(r.generated).toBeGreaterThan(10);
   expect(r.killed).toBeGreaterThan(8);
 });
+
+test("signed words refuse a u32 (K101); the unsigned forms they name are right from 2^31 up", async () => {
+  for (const [op, out] of [["i<", "bool"], ["i>", "bool"], ["i<=", "bool"], ["i>=", "bool"], ["i/", "u32"], ["imod", "u32"]])
+    for (const ins of ["a:u32 b:u32", "a:i32 b:u32", "a:Seed b:i32"])
+      expect(compile(`component Seed u32\n: f ( ${ins} -- ${out} )  a b ${op} ;`).errors[0]?.fix).toContain("is signed");
+  expect(compile(": f ( a:u32 -- f32 )  a i>f ;").errors[0]?.fix).toContain("u>f");
+  const c = compile(`: rem ( a:u32 b:u32 -- u32 )  a  a b n/ b n*  n- ;
+test lt  { 4000000000u 1u } [ n< ] => { false } ;
+test div { 4000000000u 2u } [ n/ ] => { 2000000000u } ;
+test mod { 4000000001u 10u } [ rem ] => { 1u } ;
+test f   { 4000000000u } [ u>f ] => { 4000000000.0 } ;
+test eq  { 4000000000u 4000000000u } [ i= ] => { true } ;`, { tests: true });
+  expect(c.errors).toEqual([]);
+  expect((await runTests(c)).filter(r => r.status !== "pass")).toEqual([]);
+});

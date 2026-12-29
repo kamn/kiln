@@ -4,6 +4,7 @@ import { parse, ParseError, type Device, type Node, type Tok, type Word } from "
 import { Module, op, u, type Func, type Slot } from "./wasm";
 import { makeLang, U32_OPS, type Env } from "./lang";
 import { entityAccess } from "./entity";
+import { memberDot } from "./names";
 import { makeUi, type UiHelpers, type UiLayout } from "./ui";
 import { makeSnap, type SnapLayout } from "./snap";
 import { desugarScenes, sceneRuntime } from "./scene";
@@ -15,7 +16,9 @@ import { makeExtern } from "./extern";
 import { makeBuffers } from "./buffers";
 import { makeAudio, type AudioLayout, type Expected } from "./audio";
 import { makeFx, type FxLayout } from "./fx";
-import { makePlatform } from "./platform";
+import { makePlatform, type HostLayout } from "./platform";
+import { ShaderError } from "./shader-types";
+import { compileShader, shaderAsset, type Shader } from "./shader";
 import { makeAssets, type AssetInfo, type RecordLayout } from "./assets";
 import { makeArrays, bigFix, OPS as ARRAY_OPS, COMBINATORS as ARRAY_COMBS, type RangeSite, type Lazy } from "./arrays";
 import { makeData, type DataInfo } from "./data";
@@ -51,9 +54,13 @@ const OPS: Record<string, [string[], string, number[]]> = {
   "i>f": [[I], F, [0xb2]], "f>i": [[F], I, [0xfc, 0x00]],
   ...U32_OPS,
 };
+// signed opcodes: a u32 is also accepted as an i32, so these would misread one from 2^31 up. x: the unsigned way to write it
+const SIGNED: Record<string, string> = { ...Object.fromEntries(["<", ">", "<=", ">=", "/"].map(x => ["i" + x, `n${x} (unsigned when both inputs are u32: write 5u, or convert with u32)`])),
+  imod: "a  a b n/ b n*  n- (n/ is unsigned when both inputs are u32: write 5u, or convert with u32)", "i>f": "u>f" };
 // built-in words looked up before user words (word() below): a word of yours can't take these names (K100 at its definition)
 const BUILTIN = new Set([...Object.keys(OPS), "dup", "drop", "swap", "true", "false", "fclamp", "v2.scale", "v3.scale", "fsin", "fcos", "fatan2", "fmod",
-  ...["v2", "v3"].flatMap(v => ["add", "sub", "len", "dist"].map(w => `${v}.${w}`)), "despawning?", "empty-world", "follow-parents"]);
+  ...["v2", "v3"].flatMap(v => ["add", "sub", "len", "dist"].map(w => `${v}.${w}`)), "despawning?", "empty-world", "follow-parents",
+  "entity-ref", "resolve-ref", "ref-alive?", "no-ref"]);
 const N = 0, ERR = 1, DL = 2; // globals: entity count, current error code, draw-list cursor
 
 export type KilnError = { error: string; fix: string; [k: string]: unknown };
@@ -84,7 +91,7 @@ const mk = (code: string, word: string | null, at: At, fix: string, extra: objec
 const kerr = (code: string, ctx: Ctx, fix: string, extra: object = {}) => new KErr(mk(code, ctx.word, ctx.at, fix, extra));
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((t, i) => t === b[i]);
 
-export type Compiled = { proof?: { markers?: { mark: number; dec: number }; quants: { i: number; hi: number; acc: number; int?: boolean; trig?: boolean }[]; ints?: { fns: number[]; lits: string[] } }; module?: Module; readOnly?: [number, number]; types?: Map<string, TypeDef>; fns?: Record<string, number>; inferred?: Record<string, { needs: string[]; fails: string[] }>; trace?: TraceWord[]; files?: string[]; ranges?: RangeSite[]; data?: DataInfo[]; strings?: string[]; bytes?: Uint8Array; errors: KilnError[]; warnings?: KilnError[]; tests: string[]; emits?: Record<string, Expected[]>; eventEmits?: Record<string, EventExpect>; props?: PropInfo[]; contracts?: ContractInfo[]; assets?: AssetInfo[]; memory?: { audio?: AudioLayout; fx?: FxLayout; columns: string[]; draw: number; input: number; pages: number; max: number; ui?: UiLayout; snapshot: SnapLayout; life?: ReturnType<ReturnType<typeof makeLife>["layout"]>; records?: RecordLayout[]; tagged?: boolean; prev?: Record<string, number>; resources?: Record<string, { at: number; type: string }>; events?: EventLayout; bones?: { at: number; rate: number; bones: { id: number; asset: string; joint: string }[] } } };
+export type Compiled = { shaderFiles?: string[]; shaders?: Record<string, string>; proof?: { markers?: { mark: number; dec: number }; quants: { i: number; hi: number; acc: number; int?: boolean; trig?: boolean }[]; ints?: { fns: number[]; lits: string[] } }; module?: Module; readOnly?: [number, number]; types?: Map<string, TypeDef>; fns?: Record<string, number>; inferred?: Record<string, { needs: string[]; fails: string[] }>; trace?: TraceWord[]; files?: string[]; ranges?: RangeSite[]; data?: DataInfo[]; strings?: string[]; bytes?: Uint8Array; errors: KilnError[]; warnings?: KilnError[]; tests: string[]; emits?: Record<string, Expected[]>; eventEmits?: Record<string, EventExpect>; props?: PropInfo[]; contracts?: ContractInfo[]; assets?: AssetInfo[]; memory?: { audio?: AudioLayout; host?: HostLayout; persist?: string[]; fx?: FxLayout; columns: string[]; draw: number; input: number; pages: number; max: number; ui?: UiLayout; snapshot: SnapLayout; life?: ReturnType<ReturnType<typeof makeLife>["layout"]>; records?: RecordLayout[]; tagged?: boolean; prev?: Record<string, number>; resources?: Record<string, { at: number; type: string }>; events?: EventLayout; bones?: { at: number; rate: number; bones: { id: number; asset: string; joint: string }[] } } };
 
 // opts.dir: where to look for baked fonts first (then the working directory, then the kiln package)
 // opts.maxEntities: entities per column; overrides const MAX-ENTITIES in the source (default MAX)
@@ -97,6 +104,20 @@ type Opts = { tests?: boolean; dir?: string; maxEntities?: number; contracts?: b
 // opts.elide: K204 sites proved in range (kiln build --elide-proved, src/vc.ts elidable) get no check
 // opts.keep: also return the finished Module and each word's function index (src/prove.ts reads the code)
 // inferred: the needs and fails found for each private word that declares none (src/infer.ts)
+// Tools accept either target. Wasm consumers keep the invariant that a successful compile has bytes.
+export function compileSource(src: string, opts: Opts = {}): Compiled & { shader?: Shader } {
+  if (!/^\s*(?:#[^\n]*\n\s*)*shader(?:\s|$)/.test(src)) return compile(src, opts);
+  const files: string[] = [];
+  try { return { shader: compileShader(src, opts.dir, files), files, errors: [], tests: [] }; }
+  catch (e) { return { files, errors: [shaderIssue(e)], tests: [] }; }
+}
+
+function shaderIssue(e: unknown): KilnError {
+  if (e instanceof ModuleError) return e.e;
+  if (e instanceof ParseError) return mk(e instanceof ShaderError ? e.code : "K100", null, { tok: e.tok, stack: [] }, e.fix, { message: e.message });
+  throw e;
+}
+
 export function compile(src: string, opts: Opts = {}): Compiled {
   const st = inferState();
   for (let pass = 0; ; pass++) {
@@ -104,6 +125,20 @@ export function compile(src: string, opts: Opts = {}): Compiled {
     const c = compileOnce(src, opts, st), next = advance(st);
     if (next && pass < 64) { st.given = next; continue; }
     annotate(c.errors, st);
+    if (!c.errors.length) {
+      const files = new Set<string>();
+      for (const a of c.assets ?? []) {
+        if (a.kind !== "shader" || !a.path.endsWith(".kiln") || c.shaders?.[a.path]) continue;
+        const deps: string[] = [];
+        try { (c.shaders ??= {})[a.path] = shaderAsset(a.path, opts.dir, deps); }
+        catch (e) { c.errors.push(shaderIssue(e)); }
+        deps.forEach(f => files.add(f));
+      }
+      if (files.size) {
+        c.shaderFiles = [...files];
+        c.files = [...(c.files ?? []), ...files];
+      }
+    }
     return st.eligible.size || st.bounded.size ? { ...c, inferred: effective(st) } : c;
   }
 }
@@ -111,7 +146,10 @@ export function compile(src: string, opts: Opts = {}): Compiled {
 function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>): Compiled {
   let prog;
   const files: string[] = []; // imported files (src/modules.ts)
-  try { prog = parse(src); if (prog.uses.length) prog = link(src, prog, opts.dir ?? process.cwd(), files); } catch (e) {
+  try {
+    prog = parse(src);
+    if (prog.shader) throw new ParseError(prog.shader, "expected a Wasm program", "compile a shader with kiln check or kiln build, or declare it as an asset");
+    if (prog.uses.length) prog = link(src, prog, opts.dir ?? process.cwd(), files); } catch (e) {
     if (e instanceof ParseError) return { ...(files.length ? { files } : {}), errors: [mk("K100", null, { tok: e.tok, stack: [] }, e.fix, { message: e.message })], tests: [] };
     if (e instanceof ModuleError) return { ...(files.length ? { files } : {}), errors: [e.e], tests: [] };
     throw e;
@@ -122,6 +160,11 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
   m.globals = [I, I, I];
   const snap = makeSnap(m); // the snapshot state block (src/snap.ts)
   const report = (code: string, tok: Tok, fix: string) => errors.push(mk(code, null, { tok, stack: [] }, fix));
+  // Components and errors are installed after built-in types. They must
+  // never replace the representation that checked world access relies on.
+  for (const tok of [...prog.components.map(c => c.tok), ...prog.refines.map(r => r.tok), ...prog.errors])
+    if (tok.text === "Entity" || tok.text === "EntityRef") report("K100", tok, `${tok.text} is a built-in type. Choose a different name`);
+  if (errors.length) return { errors, tests: [] };
   let ext!: ReturnType<typeof makeExtern>; // extern handlers become wasm imports (src/extern.ts); reserved before any function
   try { ext = makeExtern(prog, m, (tok, code, fix) => { throw new KErr(mk(code, null, { tok, stack: [] }, fix)); }); }
   catch (e) { if (e instanceof KErr) return { errors: [e.e], tests: [] }; throw e; }
@@ -147,6 +190,8 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
 
   // ---- types: scalars, v2/v3, components (named columns), errors ----
   const types = new Map<string, TypeDef>([["i32", { slots: [I] }], ["f32", { slots: [F] }], ["bool", { slots: [I] }], ["World", { slots: [] }], ["int", { slots: ["i64"] }]]);
+  types.set("Entity", { slots: [I], under: I }); // available when resolving record and enum fields
+  types.set("EntityRef", { slots: [I, I, I] }); // opaque slot and 64-bit generation, constructed only by the world
   let arrays!: ReturnType<typeof makeArrays>; // T[N] arrays and T[] data tables (src/arrays.ts)
   const def = (t: string, tok: Tok) => {
     const d = (/\[\d*\]$/.test(t) ? arrays.ensure(t, tok) : undefined) ?? types.get(t); // ensure: K100 for a resource-only big array
@@ -183,7 +228,10 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
 
   const mentions = (x: unknown, t: string): boolean => Array.isArray(x) ? x.some(y => mentions(y, t)) : !!x && typeof x === "object" && ((x as Tok).text === t || Object.values(x).some(y => typeof y === "object" && mentions(y, t)));
   const doom = prog.words.some(w => w.life?.alive) || mentions([prog.words, prog.tests, prog.handlers, prog.props], "despawning?"); // pending despawns (src/life.ts)
-  const life = makeLife(prog, m, types, max, (code, tok, fix, word) => new KErr(mk(code, word ?? null, { tok, stack: [] }, fix)), opts.gridMin, doom); // Entity, spawn/despawn, where, pairs
+  const refs = /^(?:(?:[^:]*:)?EntityRef(?:\[|$)|(?:entity-ref|resolve-ref|ref-alive\?|no-ref)$)/;
+  const usesRefs = (x: unknown): boolean => !!x && typeof x === "object" &&
+    (refs.test((x as Tok).text ?? "") || refs.test((x as { type?: string }).type ?? "") || Object.values(x).some(usesRefs));
+  const life = makeLife(prog, m, types, max, (code, tok, fix, word) => new KErr(mk(code, word ?? null, { tok, stack: [] }, fix)), opts.gridMin, doom, usesRefs(prog));
   const math = makeMath(m); // fsin fcos fatan2 fmod, v2.add v2.sub v2.len v2.dist
   const hier = makeHierarchy(m, types, life, math); // follow-parents: Parent links and Local transforms (src/hierarchy.ts)
   let assets!: ReturnType<typeof makeAssets>; // asset handles, interpolated columns, tagged draw records (src/assets.ts)
@@ -192,12 +240,13 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
   let data!: ReturnType<typeof makeData>; // data tables and strings (src/data.ts)
   try { data = makeData(prog, m, types, opts.dir, (code, tok, fix, extra) => new KErr(mk(code, null, { tok, stack: [] }, fix, extra)), arrays.ensure); }
   catch (e) { if (e instanceof KErr) return { errors: [e.e], tests: [] }; throw e; }
-  const columns: string[] = [];
+  const columns: string[] = [], columnTypes: string[] = [];
   for (const c of prog.components) guard(() => {
     const d: TypeDef = c.fields ? record(c.fields, c.tok) : { slots: def(c.type!, c.tok).slots, under: c.type };
     d.column = columns.length;
     columns.push(...lang.columnNames(c.name, d));
     types.set(c.name, d);
+    columnTypes.push(...lang.slotTypes(c.name));
     const bad = arrays.unstorable(c.name);
     if (bad) throw new KErr(mk("K101", null, { tok: c.tok, stack: [] }, `component ${c.name} holds a ${bad}, which points into this build's data and can't be state; store a row index (i32) and look the row up with at`));
   });
@@ -220,9 +269,11 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
 
   // ---- devices and the host layer ----
   const devices = new Map(prog.devices.map(d => [d.name, d]));
+  const portDot = (s: string) => memberDot(s, n => devices.has(n) || !!types.get(n)?.error);
   let res!: ReturnType<typeof makeResources>; // resource Score { ... }: state-block globals behind +Score (src/resources.ts)
   try { res = makeResources(prog.resources, types, devices, snap, (code, tok, fix) => new KErr(mk(code, null, { tok, stack: [] }, fix)),
-    { ensure: (t, tok) => arrays.ensure(t, tok, true), unstorable: t => arrays.unstorable(t), names: (p, t) => lang.columnNames(p, types.get(t)!) }); } // array fields: src/arrays.ts
+    { ensure: (t, tok) => arrays.ensure(t, tok, true), names: (p, t) => lang.columnNames(p, types.get(t)!), slotTypes: lang.slotTypes,
+      payloadFields: t => lang.enumOf(t)?.variants.flatMap(v => v.fields.map(f => f.type)) ?? [], words: new Set([...prog.words.map(w => w.name), ...prog.consts.keys()]) }); }
   catch (e) { if (e instanceof KErr) return { errors: [e.e], tests: [] }; throw e; }
   if (!devices.has("World")) devices.set("World", { name: "World", tok: { text: "World", line: 0, col: 0 }, ports: [] }); // +World: T@ / T! reach other entities
   const portCode = new Map<string, number[]>();
@@ -550,7 +601,12 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
       }
     }
     const o = OPS[x];
-    if (o) { const got = take(ctx, o[0]); emit(ctx, o[2]); push(ctx, o[1] === o[0][0] ? got[0] : o[1]); return; }
+    if (o) {
+      const seen = ctx.stack.items.slice(-o[0].length);
+      if (SIGNED[x] && seen.some(t => assignable(t, "u32")))
+        throw kerr("K101", ctx, `${x} is signed and would misread a u32 of 2147483648 or more; use ${SIGNED[x]}`, { expected: o[0], found: seen });
+      const got = take(ctx, o[0]); emit(ctx, o[2]); push(ctx, o[1] === o[0][0] ? got[0] : o[1]); return;
+    }
     if (intWord(ctx, x)) return;
     if (x === "fclamp") { // ( x lo hi -- f32 ): min(max(x, lo), hi)
       const [t] = take(ctx, [F, F, F]), hi = spill(ctx, F);
@@ -616,7 +672,13 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
     if (x.startsWith(">>") && x.length > 2) return fieldWrite(ctx, x.slice(2));
     if (x.startsWith(".") && x.length > 1) return fieldRead(ctx, x.slice(1));
     if (ui.word(ctx, tok, H)) return;
-    const dot = x.indexOf(".");
+    if (entityAccess(x, { types, max, take: w => take(ctx, w), push: t => push(ctx, t), emit: c => emit(ctx, c), spill: t => spill(ctx, t),
+      valid: (l, comp) => life.valid(l, comp), reference: life.reference, topIsRef: () => assignable(ctx.stack.items.at(-1) ?? "", "EntityRef"),
+      noWorld: () => kerr("K100", ctx, `${x} with checked references needs a world handler in a layer (Cmd world)`), need: () => effect(ctx, ctx.needs, "World"),
+      raise: (extra, id) => { effect(ctx, ctx.fails, "NoEntity"); const pay = types.get("NoEntity")!.slots.length ? [...op.get(id), ...op.gset(payload("NoEntity")[0])] : [];
+        return ctx.failLabel === null ? [0x00] : [...pay, ...op.i32(types.get("NoEntity")!.error!), ...op.gset(ERR), 0x0c, ...u(ctx.depth + extra - ctx.failLabel)]; },
+      warn: () => { if (!warnings.some(w => (w.at as any).line === tok.line && (w.at as any).col === tok.col)) warnings.push({ ...mk("K111", ctx.word, ctx.at, `${x} reads or writes another entity directly; prefer a pairs system, Cmd spawn/despawn or a where filter`), severity: "warning" }); } })) return;
+    const dot = portDot(x);
     if (dot > 0) {
       const head = x.slice(0, dot);
       if (devices.has(head)) return port(ctx, head, x.slice(dot + 1));
@@ -629,11 +691,6 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
       for (const f of x.slice(dot + 1).split(".")) fieldRead(ctx, f);
       return;
     }
-    if (entityAccess(x, { types, max, take: w => take(ctx, w), push: t => push(ctx, t), emit: c => emit(ctx, c), spill: t => spill(ctx, t), local: s => local(ctx, s),
-      valid: (l, comp) => life.valid(l, comp), need: () => effect(ctx, ctx.needs, "World"),
-      raise: (extra, id) => { effect(ctx, ctx.fails, "NoEntity"); const pay = types.get("NoEntity")!.slots.length ? [...op.get(id), ...op.gset(payload("NoEntity")[0])] : [];
-        return ctx.failLabel === null ? [0x00] : [...pay, ...op.i32(types.get("NoEntity")!.error!), ...op.gset(ERR), 0x0c, ...u(ctx.depth + extra - ctx.failLabel)]; },
-      warn: () => { if (!warnings.some(w => (w.at as any).line === tok.line && (w.at as any).col === tok.col)) warnings.push({ ...mk("K111", ctx.word, ctx.at, `${x} reads or writes another entity directly; prefer a pairs system, Cmd spawn/despawn or a where filter`), severity: "warning" }); } })) return;
     if (["if", "when", "unless", "each", "each-pair", "each-event", "catch", ...QUERIES].includes(x))
       throw kerr("K100", ctx, `${x} takes literal quotations written right before it, e.g. cond [ a ] [ b ] if${comb.isQuot(ctx.stack.items.at(-1)) ? `; a stored quotation can't be one of them: run it inside a literal one, cond [ q call ] [ ... ] if` : ""}`);
     throw kerr("K110", ctx, `unknown word ${x}; define it with : ${x} ( -- ) ... ; or check the spelling`);
@@ -799,7 +856,7 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
     if (n.kind === "bind") { bound.add(n.name); return false; }
     if (n.kind === "quot") { const b = new Set(bound); return n.body.some(m => mayWrite(ctx, m, b)); }
     if (n.kind === "arms") return n.arms.some(a => { const b = new Set(bound); return a.body.some(m => mayWrite(ctx, m, b)); });
-    const x = n.tok.text, dot = x.indexOf("."), head = dot > 0 ? x.slice(0, dot) : x;
+    const x = n.tok.text, dot = portDot(x), head = dot > 0 ? x.slice(0, dot) : x;
     if (OPS[x] || ["dup", "drop", "swap", "fclamp", "v2.scale", "v3.scale", "if", "when", "unless", "catch", "fail", "while", "max"].includes(x) || /^(-?\d|0x|true$|false$)/.test(x)) return false;
     if (bound.has(head) || ctx.scope.has(head) || (prog.consts.has(x) && !words.has(x))) return false;
     const wi = words.get(x) ?? decls.get(x);
@@ -816,7 +873,7 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
     if (n.kind === "bind") return true;
     if (n.kind === "quot") return next?.kind === "word" && ARRAY_COMBS.includes(next.tok.text) && !words.has(next.tok.text);
     if (n.kind !== "word") return false;
-    const x = n.tok.text, head = x.split(".")[0];
+    const x = n.tok.text, dot = portDot(x), head = dot > 0 ? x.slice(0, dot) : x;
     return !!OPS[x] || ["dup", "drop", "fclamp", "v2.scale", "v3.scale"].includes(x) || /^(-?\d|0x|true$|false$)/.test(x) || ctx.scope.has(head)
       || prog.consts.has(x) || words.has(x) || ARRAY_OPS.includes(x) || x.startsWith(".") || x.startsWith(">>") || res.reads(x) || argPort(head) || (types.has(x) && !!(types.get(x)!.fields || types.get(x)!.under || types.get(x)!.error));
   };
@@ -894,7 +951,7 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
       errors.push(mk("K104", w.name, { tok: { ...g.use, text: "+" + g.name }, stack: [] }, `remove +${g.name} from the signature of ${w.name}; the body uses none of the effects group ${g.name}`, { declared, actual }));
   };
   lang.api = { take, push, emit, spill, slots, literal, branch, nodes, finish, kerr, words, portCode, compileWord };
-  res.api = { take, push, emit, spill, effect, kerr, pushLazy, local };
+  res.api = { take, push, emit, spill, effect, kerr, pushLazy, local, fieldRead };
   const quants: { i: number; hi: number; acc: number }[] = []; // forall/exists sites of a proof build (src/smt.ts)
   const hot = new Set<number>(), sites: Site[] = []; // bodies called once per entity/pair/event, and each loop's stores (src/opt.ts)
   const loopApi = { take, push, emit, spill, local, failCheck, effect, kerr, words, fn: (ctx: Ctx, wi: WordInfo) => { const f = lang.fn(ctx.env, wi); hot.add(f); return f; },
@@ -930,6 +987,8 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
     const s = wi.w.sig;
     if (s.ins.length !== 1 || s.outs.length !== 1 || s.ins[0].type !== "World" || s.outs[0].type !== "World")
       throw new KErr(mk("K101", e.text, { tok: e, stack: [] }, `exported words must be ( World -- World ), like tick and draw`));
+    const drawn = e.text === "draw" && [...wi.needs].find(n => events.has(n));
+    if (drawn) throw new KErr(mk("K100", "draw", { tok: e, stack: [] }, `draw needs +${drawn}, so every frame would take the ${drawn} events the next tick should read; read and emit ${drawn} in tick, and keep what draw shows in a component or resource`));
     const layer = prog.exportWith.get(e.text)?.text;
     errors.push(...lang.uncovered(new Map([...wi.needs].map(n => [n, { tok: e, stack: [] }])), layer, e.text));
     const args = argPorts.filter(a => wi.needs.has(a.device)), params: Slot[] = [I, ...args.map(a => a.slot)];
@@ -942,8 +1001,61 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
     m.exports.push([e.text, 0, m.funcs.push(f) - 1]);
   });
 
+  // Explicit host calls never participate in Session.perTick. Text arguments
+  // arrive as byte counts, never pointers. Tables and entities stay local. Reads
+  // leave the draw cursor intact. Only a word declaring a draw device starts a
+  // fresh list, just as a draw export does. No event, audio or lifecycle step.
+  const exposed = new Set<string>();
+  const callTextCapacity = 8192;
+  let callText: number | undefined;
+  const placeCallText = (at: number) => {
+    if (callText === undefined) return at;
+    m.ginit[callText] = at;
+    const size = m.globals.push("i32") - 1;
+    m.ginit[size] = callTextCapacity;
+    m.exports.push(["call_text", 3, callText], ["call_text_capacity", 3, size]);
+    return at + callTextCapacity;
+  };
+  for (const e of prog.exposed ?? []) guard(() => {
+    const at = { tok: e, stack: [] };
+    const wi = words.get(e.text);
+    if (!wi) throw new KErr(mk("K110", e.text, at, "expose names an ordinary word defined in the program"));
+    if (exposed.has(e.text)) throw new KErr(mk("K100", e.text, at, "expose this word only once"));
+    exposed.add(e.text);
+    const { sig } = wi.w;
+    if (wi.w.kind !== "word" || wi.w.private || wi.w.ghost || wi.fn < 0 || wi.fails.size ||
+        sig.ins.some(p => !["f32", "i32", "u32", "bool"].includes(p.type) &&
+          !(p.type === "Text" && !userNames.has("Text")) && !lang.enumOf(p.type)?.variants.every(v => v.fields.length === 0)) ||
+        sig.outs.some(p => p.type === "World" || !types.get(p.type)?.slots.length))
+      throw new KErr(mk("K101", e.text, at, "expose a public, non-failing word with only scalar number, bool, Text or fieldless enum inputs and ordinary value results"));
+    for (const n of wi.needs) {
+      if (prog.resources.some(r => r.name === n)) continue;
+      const handler = prog.layers[0]?.entries.find(a => a.device.text === n)?.handler.text;
+      if (handler !== "draw-list" && handler !== "buffers" && !(handler && (lang.isKiln(handler) || ext.has(handler))))
+        throw new KErr(mk("K102", e.text, at, "exposed words can use resources, Kiln or extern handlers, draw-list and buffers only; move +" + n + " into a World export"));
+    }
+    const args = slots(sig.ins.map(p => p.type === "Text" ? "i32" : p.type)), results = slots(sig.outs.map(p => p.type));
+    const f: Func = { type: m.type(args, results), nparams: args.length, locals: [...args], code: [] };
+    if (assets.isDrawing(wi.needs)) f.code.push(...op.i32(DRAW), ...op.gset(DL));
+    f.code.push(...op.i32(0), ...op.gset(ERR), ...text.reset(wi.needs));
+    const cursor = f.locals.length;
+    sig.ins.forEach((param, i) => {
+      if (param.type === "Text") {
+        callText ??= m.globals.push("i32") - 1;
+        if (f.locals.length === cursor) f.locals.push("i32");
+        // Check length <= capacity - cursor unsigned, before adding length.
+        f.code.push(...op.get(i), ...op.i32(callTextCapacity), ...op.get(cursor), 0x6b, 0x4b, 0x04, 0x40, 0x00, 0x0b,
+          ...op.gget(callText), ...op.get(cursor), 0x6a, ...op.get(i),
+          ...op.get(cursor), ...op.get(i), 0x6a, ...op.set(cursor));
+      } else f.code.push(...op.get(i));
+    });
+    f.code.push(...op.call(lang.fn(lang.exportEnv(undefined), wi)));
+    m.exports.push(["call:" + e.text, 0, m.funcs.push(f) - 1]);
+  });
+
   // ---- invariants: invariant:<name> ( n -- i32 ), read-only: it may read resources and query the World, nothing else (K113) ----
-  const writer = (x: string) => /^[A-Z][\w-]*\.(set(-[\w-]+)?|reset)$/.test(x) && prog.resources.some(r => x.startsWith(r.name + ".")) || /^[A-Z][\w-]*!$/.test(x) || x === "empty-world";
+  const writer = (x: string) => (x.includes(".") && res.has(x.slice(0, portDot(x))) && !res.reads(x))
+    || (x.endsWith("!") && types.get(x.slice(0, -1))?.column !== undefined) || x === "empty-world";
   for (const v of prog.invariants) guard(() => {
     const wi = words.get(`invariant/${v.name}`);
     if (!wi) return;
@@ -994,8 +1106,11 @@ function compileOnce(src: string, opts: Opts, st: ReturnType<typeof inferState>)
   contracts.finish();
   arrays.finish();
   contractErrors(errors);
-  const L = ui.layout, placed = snap.place(Math.ceil(events.place(host.place(audio.place(ui.end(INPUT + inputBytes)))) / 16) * 16, max, columns, L && [L.frame, L.boxes], life.stateRange(), events.snap());
-  m.pages = Math.max(1, Math.ceil(buffers.place(data.place(text.place(anim.place(fx.place(placed.end))))) / 65536)); // then data tables (src/data.ts), then buffers
+  const L = ui.layout, placed = snap.place(Math.ceil(events.place(host.place(audio.place(ui.end(INPUT + inputBytes)))) / 16) * 16, max,
+    { columns, columnTypes, components: prog.components.map(c => c.name), scenes: prog.scenes.map(s => s.name), generations: life.generations },
+    L && [L.frame, L.boxes], life.stateRange(),
+    events.snap(name => ({ fields: lang.columnNames(name, types.get(name)!), types: lang.slotTypes(name) })));
+  m.pages = Math.max(1, Math.ceil(buffers.place(data.place(placeCallText(text.place(anim.place(fx.place(placed.end)))))) / 65536)); // then data tables (src/data.ts), then buffers
   if (files.length) warnings.splice(0, Infinity, ...warnings.filter(w => !(typeof w.file === "string" && isStd(w.file)))); // the std library's own K111s
   if (errors.length) return { ...(files.length ? { files } : {}), errors, warnings, tests: [] };
   optimize(m, { hot, sites, columnsEnd: columns.length * max * 4, on: opts.opt !== false }); // off: only strips its markers

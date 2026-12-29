@@ -1,0 +1,67 @@
+# Optional WebGL2 client interfaces. Zero is the absent handle. A mesh can
+# have multiple surfaces, one paint per surface, and shared uniform groups.
+# All operations are synchronous. The host decodes images before startup.
+use std.materials
+record PartInfo { shape:i32 texture:i32 layer:i32 normals:bool floats:i32 }
+record ClipInfo { start:i32 frames:i32 }
+device Library {
+  image ( name:Text -- i32 ) dimensions ( texture:i32 -- v2 )
+  count ( group:Text -- i32 ) model ( group:Text index:i32 -- i32 )
+  named ( group:Text name:Text -- i32 ) parts ( model:i32 -- i32 )
+  part ( model:i32 index:i32 -- PartInfo ) skeleton ( model:i32 -- i32 i32 )
+  clip ( model:i32 key:Text -- ClipInfo )
+  copy ( name:Text slot:i32 -- ) read ( shape:i32 attribute:Text slot:i32 -- )
+}
+enum Lifetime { freezeData | borrowData | dynamicData | instanceData }
+device Mesh {
+  create ( base:i32 -- i32 ) fullscreen ( -- i32 )
+  stream ( shape:i32 layout:Text slot:i32 first:i32 floats:i32 how:Lifetime -- )
+  strip ( shape:i32 pairs:i32 -- ) indices ( shape:i32 slot:i32 -- )
+  points ( shape:i32 -- ) instances ( shape:i32 amount:i32 -- )
+  change ( shape:i32 attribute:Text vertices:i32 -- )
+}
+device Paint {
+  create ( base:i32 program:Text defines:Text -- i32 )
+  scalar ( paint:i32 name:Text value:f32 -- ) vector ( paint:i32 name:Text value:v3 -- )
+  pair ( paint:i32 name:Text value:v2 -- )
+  image ( paint:i32 name:Text texture:i32 -- )
+  buffer ( paint:i32 name:Text slot:i32 first:i32 floats:i32 -- )
+  matrix ( paint:i32 name:Text camera:i32 -- )
+}
+device Graph {
+  node ( parent:i32 shape:i32 paint:i32 -- i32 ) child ( parent:i32 index:i32 -- i32 )
+  shape ( node:i32 -- i32 ) paint ( node:i32 -- i32 ) replace ( node:i32 paint:i32 -- )
+  name ( node:i32 label:Text -- ) casts ( node:i32 on:bool -- )
+  show ( node:i32 on:bool -- ) visible ( node:i32 -- bool ) mask ( parent:i32 slot:i32 -- )
+  order ( node:i32 order:i32 -- ) cull ( node:i32 on:bool -- )
+  bound ( node:i32 centre:v3 radius:f32 -- ) range ( node:i32 start:i32 count:i32 -- )
+  move ( node:i32 pos:v3 -- ) scale ( node:i32 factor:v3 -- )
+  turn ( node:i32 rotation:v3 -- ) yxz ( node:i32 -- ) affine ( node:i32 slot:i32 start:i32 -- )
+  position ( node:i32 -- v3 ) angles ( node:i32 -- v3 )
+}
+device Surface {
+  start ( slot:i32 capacity:i32 -- ) size ( width:i32 height:i32 -- )
+  pixels ( slot:i32 width:i32 height:i32 layers:i32 channels:i32 repeat:bool -- i32 )
+  filter ( texture:i32 scale:f32 program:Text sampler:Text dimensions:Text -- )
+  target ( width:i32 height:i32 nearest:bool -- i32 )
+  resize ( target:i32 width:i32 height:i32 -- )
+  color ( target:i32 -- i32 ) depth ( target:i32 -- i32 )
+  camera ( -- i32 ) focus ( id:i32 lens:Lens aspect:f32 -- ) shift ( id:i32 x:f32 y:f32 -- )
+  clip ( camera:i32 slot:i32 -- ) prepare ( root:i32 -- )
+  draw ( root:i32 camera:i32 target:i32 shadow:bool -- )
+}
+extern handler webPrograms for Programs
+extern handler webLibrary for Library
+extern handler webMesh for Mesh
+extern handler webPaint for Paint
+extern handler webGraph for Graph
+extern handler webSurface for Surface
+layer WebGL Programs webPrograms Library webLibrary Mesh webMesh Paint webPaint Graph webGraph Surface webSurface ;
+effects Surfaces +Programs +Library +Mesh +Paint +Graph +Surface ;
+: nodeGroup ( parent:i32 -- i32 ) +Graph parent 0 0 Graph.node ;
+: material ( parent:i32 program:Text -- i32 ) +Paint parent program "" Paint.create ;
+: uniformGroup ( parent:i32 -- i32 ) +Paint parent "" material ;
+: scaleNode ( node:i32 s:f32 -- ) +Graph node s s s v3 Graph.scale ;
+: yawNode ( node:i32 a:f32 -- ) +Graph node 0.0 a 0.0 v3 Graph.turn ;
+: meshStream ( layout:Text slot:i32 first:i32 floats:i32 how:Lifetime -- i32 ) +Mesh
+  0 Mesh.create :> g g layout slot first floats how Mesh.stream g ;

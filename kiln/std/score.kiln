@@ -1,0 +1,17 @@
+# Real-time sound commands, outside the fixed-tick audio-list.
+# Pair 'Score draw-list' with scorePorts(player, assets) on the host.
+# A sweep starts at hz. Each later target is (seconds, hz), zero time skips it.
+# Keep a noise bed alive by id. Send its bands once before the first level.
+device Score {
+  sweep ( wave:Text hz:f32 to:v2 then:v2 duration:f32 gain:f32 attack:f32 delay:f32 q:f32 linear:bool -- )
+  sample ( key:Text gain:f32 pitch:f32 delay:f32 -- )
+  band ( id:i32 hz:f32 q:f32 rate:f32 -- )
+  bed ( id:i32 gain:f32 pan:f32 ramp:f32 -- )
+  bus ( name:Text gain:f32 ramp:f32 -- )
+  stem ( key:Text gain:f32 ramp:f32 -- )
+  mute ( muted:bool -- )
+}
+: glide ( wave:Text hz:f32 end:f32 seconds:f32 gain:f32 attack:f32 delay:f32 q:f32 -- ) +Score
+  wave hz seconds end v2 0.0 0.0 v2 seconds gain attack delay q false Score.sweep ;
+: chime ( key:Text -- ) +Score key 1.0 1.0 0.0 Score.sample ;
+layer Playback Score draw-list ;

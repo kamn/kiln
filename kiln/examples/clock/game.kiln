@@ -1,0 +1,48 @@
+# Native UTC input. Replay the same records headlessly with kiln play.
+const MAX-ENTITIES 256
+use std.clock
+use std.canvas
+use std.text
+input Pad { cursor:point clock-utc:point format:pressed }
+layer Host Canvas draw-list ;
+resource Saved persist { day:i32 -1 second:i32 total:i32 }
+resource VisitInfo { away:i32 sampled:bool readable:bool x:f32 -1.0 y:f32 -1.0 }
+
+: reset ( World -- World ) +Saved +VisitInfo Saved.reset VisitInfo.reset ;
+: tick ( World -- World ) +Pad +Saved +VisitInfo
+  Pad.cursor .x VisitInfo.set-x Pad.cursor .y VisitInfo.set-y
+  Pad.format-pressed? [ VisitInfo.readable not VisitInfo.set-readable ] when
+  Pad.clock-utc utc-stamp :> now
+  now utc-valid? [
+    Saved.day Saved.second i>f UtcStamp :> previous
+    previous now utc-elapsed :> delta
+    VisitInfo.sampled not [ delta VisitInfo.set-away true VisitInfo.set-sampled ] when
+    previous utc-valid? not delta 0 i> or [
+      now.day Saved.set-day now.second f>i Saved.set-second
+      Saved.total 2147483647 delta i- nmin delta i+ Saved.set-total
+    ] when
+  ] when ;
+: line ( t:Text y:f32 color:u32 -- ) +Canvas
+  t text-len [ :> i t i text-at i i>f 13.0 f* 22.0 f+ y v2 2.0 color 0 Canvas.glyph ] times ;
+: draw ( World -- World ) +Canvas +Saved +VisitInfo
+  320.0 400.0 v2 Canvas.size
+  0.0 0.0 v2 320.0 400.0 v2 0x0c151fff Canvas.rect
+  "KILN / UTC" 28.0 0x55e3c3ff line
+  VisitInfo.sampled [
+    "DAY " Saved.day fmt-int concat 88.0 0xf6f3dcff line
+    VisitInfo.readable [
+      "UTC " Saved.second 3600 i/ 2 fmt-pad concat ":" concat
+      Saved.second 3600 imod fmt-mmss concat
+    ] [ "SECOND " Saved.second fmt-int concat ] if 120.0 0xf6f3dcff line
+    "AWAY " VisitInfo.away fmt-int concat " S" concat 180.0 0xffcb59ff line
+    "TOTAL " Saved.total fmt-int concat " S" concat 212.0 0xf6f3dcff line
+  ] [ "WAITING FOR CLOCK" 88.0 0xffcb59ff line ] if
+  "TAP TO SWITCH FORMAT" 274.0 0x55e3c3ff line
+  "CLOSE AND REOPEN" 322.0 0x94aec2ff line
+  "TO CHECK TIME AWAY" 346.0 0x94aec2ff line
+  # Verify that touches still reach the pointer independently of UTC.
+  VisitInfo.x VisitInfo.y v2 :> p
+  p.x 0.0 f>= p.y 0.0 f>= and [
+    p 3.0 3.0 v2 v2.sub 6.0 6.0 v2 0xffcb59ff Canvas.rect
+  ] when ;
+export reset tick draw

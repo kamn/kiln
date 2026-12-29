@@ -1,4 +1,5 @@
 #include "headless.hpp"
+#include "profile.hpp"
 #if defined(_WIN32) || defined(__ANDROID__)
 #include <SDL3/SDL_main.h>
 #endif
@@ -9,8 +10,8 @@ void smoke(Machine &, Graphics &, Audio &);
 namespace {
 // Save only fields declared persist, in the project-specific SDL directory.
 struct Preferences {
-    std::string file;
-    using Saved = std::array<int32_t, std::size(abi::persistent)>;
+    Profile profile;
+    using Saved = Profile::Saved;
     Saved previous{};
     static Saved read(Machine &vm) {
         Saved values{};
@@ -24,31 +25,21 @@ struct Preferences {
             return;
         }
         char *path = SDL_GetPrefPath("Kiln", abi::profile);
-        if (path) {
-            file = std::string(path) + "profile";
-            SDL_free(path);
-        }
-        std::ifstream in(file);
-        Saved values{};
-        std::string key;
-        bool complete = !file.empty();
-        for (size_t i = 0; i < values.size() && complete; ++i)
-            complete = (in >> key >> values[i]) && key == abi::persistNames[i];
-        if (complete)
-            for (size_t i = 0; i < values.size(); ++i)
-                std::memcpy(vm.memory + abi::persistent[i], &values[i], sizeof(values[i]));
-        abi::configure(&vm.game, {int(complete), 0});
         previous = read(vm);
+        const bool saved = path && profile.load(std::string(path) + "profile", previous);
+        SDL_free(path);
+        if (!profile.writable())
+            KILN_ERR("Could not read preferences; leaving the existing profile untouched\n");
+        if (saved)
+            for (size_t i = 0; i < previous.size(); ++i)
+                std::memcpy(vm.memory + abi::persistent[i], &previous[i], sizeof(previous[i]));
+        abi::configure(&vm.game, {int(saved), 0});
     }
     void persist(Machine &vm) {
-        if (file.empty()) return;
+        if (!profile.writable()) return;
         const auto s = read(vm);
         if (s == previous) return;
-        std::ofstream out(file + ".new");
-        for (size_t i = 0; i < s.size(); ++i)
-            out << abi::persistNames[i] << ' ' << s[i] << '\n';
-        out.close();
-        if (out && SDL_RenamePath((file + ".new").c_str(), file.c_str()))
+        if (profile.save(s, SDL_RenamePath))
             previous = s;
         else
             KILN_ERR("Could not save preferences\n");
@@ -140,7 +131,7 @@ struct Display {
 
 void play(Machine &vm, Graphics &gfx, Audio &audio, Display &screen) {
     Preferences saves(vm);
-    Controls controls(vm, audio);
+    Controls controls(vm, audio, true);
     controls.view.audio_blocked = !audio.opened();
     Pads pads;
     int n = 0;

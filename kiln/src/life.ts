@@ -103,10 +103,13 @@ export type LifeApi = {
 type Program = { components: { name: string }[]; words: Word[]; devices: { name: string; ports: { name: string; tok: Tok; sig: Word["sig"] }[] }[]; layers: { entries: { device: Tok; handler: Tok }[] }[] };
 
 // doom: the program uses `where alive` or `despawning?` (pending despawns, below); without it nothing here changes
-export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, max: number, fail: (code: string, tok: Tok, fix: string, word?: string) => unknown, gridMin = GRID_MIN, doom = false) {
-  types.set("Entity", { slots: [I], under: I } as TypeDef); // a slot index; 3 Entity makes one, and it reads as an i32
+export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, max: number, fail: (code: string, tok: Tok, fix: string, word?: string) => unknown, gridMin = GRID_MIN, doom = false, refs = false) {
   const worldDevices = new Set(prog.layers.flatMap(l => l.entries.filter(e => e.handler.text === "world").map(e => e.device.text)));
   const on = worldDevices.size > 0;
+  // Only worlds that use checked references pay for generations. The counter
+  // survives empty-world and pool resizing. Zero is never a valid generation.
+  const generations = on && refs;
+  let SEQ = 0, GEN = 0;
   const bit = new Map(prog.components.map((c, k) => [c.name, 1 << (k + 1)]));
   let api!: LifeApi;
   let A = 0, HW = 0, FREE = 0, CMD = 0, LIVE = 0, MASK = 0, FL = 0, CB = 0, stride = 4, applyFn = -1, clearFn = -1, reserveFn = -1;
@@ -150,6 +153,7 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
       stride = Math.max(stride, 4 + 4 * ins.reduce((n, t) => n + types.get(t)!.slots.length, 0));
     });
     A = at; HW = A; FREE = A + 4; CMD = A + 8; LIVE = A + 12; MASK = A + 16; FL = MASK + max * 4; CB = FL + max * 4;
+    if (generations) { SEQ = CB; GEN = SEQ + 8; CB = GEN + 8 * max; }
     applyFn = m.funcs.push({ type: m.type([], []), nparams: 0, locals: [I, I, I, I, ...(linked() ? [I, I] : [])], code: apply() }) - 1;
     reserveFn = m.funcs.push({ type: m.type([], [I]), nparams: 0, locals: [], code: reserve() }) - 1;
     clearFn = m.funcs.push({ type: m.type([], []), nparams: 0, locals: [], code: clear(ncols) }) - 1;
@@ -165,6 +169,7 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
       ...g(id), ...ld(HW), 0x49, 0x04, 0x40, // id <u count, then mask[id] != 0: a dead or bad id is ignored
       ...g(id), 0x41, 2, 0x74, ...op.load(I, MASK), 0x04, 0x40,
       ...g(id), 0x41, 2, 0x74, ...op.i32(0), ...op.store(I, MASK),
+      ...(generations ? setGeneration(id, op.i32(0), op.i32(0)) : []),
       ...ld(FREE), 0x41, 2, 0x74, ...g(id), ...op.store(I, FL),
       ...st(FREE, [...ld(FREE), 0x41, 1, 0x6a]), ...st(LIVE, [...ld(LIVE), 0x41, 1, 0x6b]),
       ...cascade(id),
@@ -221,8 +226,19 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
     ];
   };
 
-  // reserve a slot for a spawn: pop the free stack, else take slot count if count < cap and count < MAX, else -1
+  const genAt = (id: number) => [...op.get(id), 0x41, 3, 0x74]; // two 32-bit words per slot
+  const setGeneration = (id: number, lo: number[], hi: number[]) => [
+    ...genAt(id), ...lo, ...op.store(I, GEN), ...genAt(id), ...hi, ...op.store(I, GEN + 4),
+  ];
+  const nextGeneration = (id: number) => [
+    ...st(SEQ, [...ld(SEQ), ...op.i32(1), 0x6a]),
+    ...st(SEQ + 4, [...ld(SEQ + 4), ...ld(SEQ), 0x45, 0x6a]), // carry
+    ...setGeneration(id, ld(SEQ), ld(SEQ + 4)),
+  ];
+  // Reserve a slot for a spawn: pop the free stack, else take slot count if count < cap and count < MAX, else -1.
+  // Refuse to wrap the last generation back to an identity an old reference could have held.
   const reserve = (): number[] => [
+    ...(generations ? [...ld(SEQ), ...ld(SEQ + 4), 0x71, ...op.i32(-1), 0x46, 0x04, 0x40, ...op.i32(-1), 0x0f, 0x0b] : []),
     ...ld(FREE), 0x04, 0x7f,
       ...st(FREE, [...ld(FREE), 0x41, 1, 0x6b]), ...ld(FREE), 0x41, 2, 0x74, ...op.load(I, FL),
     0x05,
@@ -234,7 +250,8 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
   // empty-world: zero every column and the mask over 0..count, then reset the header
   const clear = (ncols: number): number[] => {
     const fill = (addr: number) => [...op.i32(addr), ...op.i32(0), ...ld(HW), 0x41, 2, 0x74, 0xfc, 11, 0];
-    return [...Array.from({ length: ncols }, (_, c) => fill(c * max * 4)).flat(), ...fill(MASK), ...[HW, FREE, CMD, LIVE].flatMap(a => st(a, op.i32(0))), ...bump];
+    const invalidate = generations ? [...op.i32(GEN), ...op.i32(0), ...ld(HW), 0x41, 3, 0x74, 0xfc, 11, 0] : [];
+    return [...Array.from({ length: ncols }, (_, c) => fill(c * max * 4)).flat(), ...fill(MASK), ...invalidate, ...[HW, FREE, CMD, LIVE].flatMap(a => st(a, op.i32(0))), ...bump];
   };
 
   // world handler port: append one command record (kind, for a spawn the reserved id, then the payload words)
@@ -254,7 +271,7 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
       ...op.i32(-1), ...op.set(id),
       ...ld(CMD), ...op.i32(CMDS), 0x48, 0x04, 0x40,
         ...op.call(reserveFn), ...op.set(id),
-        ...op.get(id), ...op.i32(-1), 0x47, 0x04, 0x40, ...record, 0x0b,
+        ...op.get(id), ...op.i32(-1), 0x47, 0x04, 0x40, ...(generations ? nextGeneration(id) : []), ...record, 0x0b,
       0x0b,
       ...(ret ? op.get(id) : []),
     ];
@@ -314,7 +331,7 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
     if (wi?.w.kind !== (pairs ? "pairs" : "system"))
       throw api.kerr("K101", ctx, pairs ? "each-pair takes a quotation holding exactly one pairs name, e.g. [ collide ] each-pair" : "each takes a quotation holding exactly one system name, e.g. [ fall ] each");
     if (!pairs && wi.w.sig.outs.some(p => types.get(p.type)?.column === undefined)) // a query system (src/query.ts)
-      throw api.kerr("K101", ctx, `${wi.w.name} returns ${wi.w.sig.outs.map(p => p.type).join(" ")}, not components: it is a query; use it with count sum min max any all first nearest, e.g. [ ${wi.w.name} ] count`);
+      throw api.kerr("K101", ctx, `${wi.w.name} returns ${wi.w.sig.outs.map(p => p.type).join(" ")}, not components: it is a query; use it with count sum min max argmin argmax any all first nearest, e.g. [ ${wi.w.name} ] count`);
     api.take(ctx, ["World"]);
     api.push(ctx, "World");
     ctx.at = { tok: q.body[0].tok, stack: [...ctx.stack.items] };
@@ -397,6 +414,18 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
     ? [...op.get(l), ...ld(HW), 0x49, 0x04, 0x7f, ...op.get(l), 0x41, 2, 0x74, ...op.load(I, MASK), ...op.i32(1 | bit.get(comp)!), 0x71, ...op.i32(1 | bit.get(comp)!), 0x46, 0x05, ...op.i32(0), 0x0b]
     : [...op.get(l), ...op.gget(0), 0x49];
 
+  // Capture may see a reserved spawn. Resolving also requires the live mask,
+  // exactly as T@ does. Guard the loads with an unsigned bounds check first.
+  const reference = (id: number, lo?: number, hi?: number) => {
+    if (!generations) return;
+    const low = [...genAt(id), ...op.load(I, GEN)], high = [...genAt(id), ...op.load(I, GEN + 4)];
+    const test = lo === undefined
+      ? [...low, ...high, 0x72, 0x45, 0x45]
+      : [...op.get(id), 0x41, 2, 0x74, ...op.load(I, MASK), ...op.i32(1), 0x71,
+         ...low, ...op.get(lo), 0x46, 0x71, ...high, ...op.get(hi!), 0x46, 0x71];
+    return { check: [...op.get(id), ...ld(HW), 0x49, 0x04, 0x7f, ...test, 0x05, ...op.i32(0), 0x0b], generation: [...low, ...high] };
+  };
+
   // built-in words: empty-world ( -- World ), despawning? ( Entity -- bool ) +World: a despawn of it is queued this export
   const word = (ctx: any, x: string): boolean => {
     if (x === "despawning?") {
@@ -416,13 +445,13 @@ export function makeLife(prog: Program, m: Module, types: Map<string, TypeDef>, 
   };
 
   return {
-    on, place, valid, port: (key: string, ins: Slot[], raises?: boolean) => port(key, ins, raises), isSpawn: (key: string) => (cmds.get(key)?.kind ?? 0) > 0, decl, each, word,
+    on, place, valid, reference, generations, port: (key: string, ins: Slot[], raises?: boolean) => port(key, ins, raises), isSpawn: (key: string) => (cmds.get(key)?.kind ?? 0) > 0, decl, each, word,
     // start of every export (fromParams) and test side: the spawn capacity
     setup: (fromParams: boolean): number[] => on ? [...(fromParams ? op.get(0) : op.i32(max)), ...op.gset(CAP), ...bump] : [],
     scan: { on, bound, filter, masks, loads, col }, // the each loop's parts, for aggregation queries (src/query.ts)
     after: (): number[] => (on ? op.call(applyFn) : []), // every export applies the commands its body queued
     isWorld: (h: string) => h === "world",
-    layout: () => on ? { at: A, count: HW, free: FREE, cmds: CMD, live: LIVE, mask: MASK, freeList: FL, commands: CB, stride, bits: Object.fromEntries(bit) } : undefined,
+    layout: () => on ? { at: A, count: HW, free: FREE, cmds: CMD, live: LIVE, mask: MASK, freeList: FL, ...(generations && { sequence: SEQ, generations: GEN }), commands: CB, stride, bits: Object.fromEntries(bit) } : undefined,
     // lifecycle state for snapshots: header, masks and free list. The command buffer is per-tick scratch, not state.
     stateRange: (): [number, number] | undefined => on ? [A, CB] : undefined,
     set api(a: LifeApi) { api = a; },

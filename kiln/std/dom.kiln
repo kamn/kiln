@@ -1,0 +1,49 @@
+# Commands for native HTML controls. Select an existing root, open and close
+# elements within it, then address individual elements for incremental updates.
+# Text always becomes a text node. Templates come from the enclosing page.
+device Dom {
+  find ( selector:Text -- ) nth ( selector:Text i:i32 -- )
+  open ( tag:Text classes:Text -- ) close ( -- ) clear ( -- ) remove ( -- )
+  content ( label:Text -- ) append ( label:Text -- ) stamp ( template:Text -- )
+  attr ( name:Text value:Text -- ) style ( name:Text value:Text -- )
+  toggle ( name:Text on:bool -- ) hidden ( yes:bool -- )
+  value ( value:Text -- ) image ( key:Text -- )
+  scroll ( -- ) remember ( selector:Text -- ) restore ( selector:Text -- )
+  place ( x:f32 y:f32 -- ) contain ( -- )
+  measure ( slot:i32 offset:i32 -- )
+  restart ( -- )
+}
+: dom-tag ( tag:Text -- ) +Dom tag "" Dom.open ;
+: dom-div ( classes:Text -- ) +Dom "div" classes Dom.open ;
+: dom-id ( name:Text -- ) +Dom "id" name Dom.attr ;
+: dom-label ( tag:Text label:Text -- ) +Dom tag dom-tag label Dom.content Dom.close ;
+: dom-text ( selector:Text label:Text -- ) +Dom selector Dom.find label Dom.content ;
+: dom-show ( selector:Text show:bool -- ) +Dom selector Dom.find show not Dom.hidden ;
+: dom-pressed ( on:bool -- ) +Dom "aria-pressed" on [ "true" ] [ "false" ] if Dom.attr ;
+: dom-button ( classes:Text -- ) +Dom "button" classes Dom.open "type" "button" Dom.attr ;
+: dom-px ( n:f32 -- Text ) n 3 fmt-fixed "px" concat ;
+: dom-translate ( x:f32 y:f32 -- Text )
+  "translate(" x dom-px concat "," concat y dom-px concat ")" concat ;
+layer WebPage Dom draw-list ;
+test css-pixels { } [ 1.25 dom-px ] => { "1.250px" } ;
+
+# Runtime counterparts of std.style for values that change during play.
+# All positions are in logical pixels unless explicitly relative.
+: dom-move ( x:f32 y:f32 -- ) +Dom "transform" x y dom-translate Dom.style ;
+: dom-turn ( x:f32 y:f32 radians:f32 -- ) +Dom
+  "transform" x y dom-translate " rotate(" concat radians 6 fmt-fixed concat "rad)" concat Dom.style ;
+: dom-relative ( x:f32 y:f32 -- ) +Dom
+  "transform" "translate(" x 3 fmt-fixed concat "%," concat y 3 fmt-fixed concat "%)" concat Dom.style ;
+: dom-center ( x:f32 y:f32 scale:f32 -- ) +Dom
+  "transform" x y dom-translate " translate(-50%,-50%) scale(" concat scale 4 fmt-fixed concat ")" concat Dom.style ;
+: dom-reset-transform ( -- ) +Dom "transform" "none" Dom.style ;
+: dom-opacity ( value:f32 -- ) +Dom "opacity" value 4 fmt-fixed Dom.style ;
+: dom-scale-x ( ratio:f32 -- ) +Dom "transform" "scaleX(" ratio 6 fmt-fixed concat ")" concat Dom.style ;
+: dom-progress ( ratio:f32 -- ) +Dom
+  "stroke-dasharray" ratio 100.0 f* 4 fmt-fixed " 100" concat Dom.style ;
+: dom-percent ( name:Text value:f32 -- ) +Dom
+  "--" name concat value 4 fmt-fixed "%" concat Dom.style ;
+: dom-length ( name:Text value:f32 -- ) +Dom "--" name concat value dom-px Dom.style ;
+: dom-rgb ( color:u32 -- Text )
+  "#" 6 [ :> i "0123456789abcdef" color i 2 i+ 4 i* shl 28 shr text-at text-push ] times ;
+: dom-ground ( color:u32 -- ) +Dom "background" color dom-rgb Dom.style ;

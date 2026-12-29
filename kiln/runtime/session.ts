@@ -11,14 +11,16 @@
 // whole one the way the MCP step tools do: held, axis, point and value (i32/u32/f32) entries stay until changed;
 // pressed/released last one tick. Scenario and kiln play script segments don't resolve: each segment's input is
 // the whole record (skill/testing.md).
-import { hash, restore, snapshot } from "../src/snapshot";
-import { load, toB64, b64, type Sim } from "./load";
+import { fail, hash, restore, snapshot } from "../src/snapshot";
+import { load, toB64, fromSave, SAVE, type Sim } from "./load";
 import { columnsHash } from "./hash";
 import { createAudio, type AudioOptions } from "./audio";
-import { isValue, type Action, type Meta } from "./meta";
+import { inputLayout, isValue, type Action, type Meta } from "./meta";
 import { rng, spawn, MAX as CUBES_MAX } from "../runner/cubes";
 
 export type Rec = Record<string, unknown>;
+// raw record bytes per tick, with what they mean (Session.inputLayout): bytes alone can't tell left from right
+export type Recording = { snap?: Uint8Array; input: string[]; ticks: Uint8Array[] };
 export type Opts = {
   entities?: number;          // n passed to every export (default 100, or the capacity if smaller)
   seed?: number;              // i32 arg ports (e.g. Boot.seed of reset) and the cubes spawn; default 1
@@ -29,7 +31,6 @@ export type Opts = {
   viewport?: [number, number]; // the UI viewport written with every record; default [960, 540]
 };
 
-const SAVE = "kiln-save:";
 const CUBE_COLUMNS = ["Pos.x", "Pos.y", "Pos.z", "Vel.x", "Vel.y", "Vel.z", "Spin.angle", "Spin.rate", "Spin.axis.x", "Spin.axis.y", "Spin.axis.z", "Tint"];
 export const isCubes = (columns: string[]) => CUBE_COLUMNS.every((c, i) => columns[i] === c);
 
@@ -61,7 +62,12 @@ export class Session {
 
   private bind(m: Meta) { this.m = m; this.actions = new Map(m.inputs.flatMap(i => i.actions.map(a => [a.name, a] as const))); }
   // hot reload: the same session on a new instance (state already migrated into it) and a new layout
-  rebind(sim: Sim, m: Meta) { this.sim = sim; this.bind(m); this.perTick = this.perTick.filter(f => f in m.exports); }
+  // a recording ends here if the input record changed: its later ticks would mean something else
+  rebind(sim: Sim, m: Meta) {
+    if (inputLayout(m).join() !== this.inputLayout.join()) this.rec = null;
+    this.sim = sim; this.bind(m); this.perTick = this.perTick.filter(f => f in m.exports);
+  }
+  get inputLayout() { return inputLayout(this.m); }
 
   get cap() { return this.sim.layout.max; }
   setN(n: number) { this.n = n; this.sim.u32[this.sim.layout.state.at / 4] = n; }
@@ -112,9 +118,20 @@ export class Session {
   stepBytes(bytes: Uint8Array) { this.sim.u8.set(bytes, this.m.input); this.run(); }
 
   // record from here: a snapshot now, then every tick's record bytes; replay() runs one in another session
-  startRecording() { const r = { snap: this.snapshot(), n: this.n, ticks: [] as Uint8Array[] }; this.rec = r.ticks; return r; }
+  startRecording() { const r = { snap: this.snapshot(), n: this.n, input: this.inputLayout, ticks: [] as Uint8Array[] }; this.rec = r.ticks; return r; }
   stopRecording() { this.rec = null; }
-  replay(r: { snap?: Uint8Array; ticks: Uint8Array[] }) { if (r.snap) this.restore(r.snap); for (const b of r.ticks) this.stepBytes(b); return this; }
+  // the whole recording is checked before anything runs; on K203 the session is untouched
+  replay(r: Recording) {
+    const want = this.inputLayout, k = "K203 snapshot-mismatch";
+    if (!r.input) fail(k, "this recording doesn't say what its input bytes mean. If this same build made it, pass { input: session.inputLayout, ticks }");
+    const at = Array.from({ length: Math.max(want.length, r.input.length) }, (_, i) => i).find(i => want[i] !== r.input[i]);
+    if (at !== undefined) fail(k, "this recording is from a build with other input actions; replay it in that build, or record it again", { expected: want[at] ?? "no more actions", found: r.input[at] ?? "no more actions" });
+    const bad = r.ticks.findIndex(b => b.length !== this.m.record);
+    if (bad >= 0) fail(k, "the recording is truncated or corrupt", { tick: bad, expected: this.m.record, found: r.ticks[bad].length });
+    if (r.snap) this.restore(r.snap);
+    for (const b of r.ticks) this.stepBytes(b);
+    return this;
+  }
 
   hash() { return hash(this.sim); }
   columnsHash(ncols = this.m.columns.length) { return columnsHash(this.sim.u32, this.cap, ncols, this.n); }
@@ -127,8 +144,7 @@ export class Session {
   }
   snapshot() { this.setN(this.n); return snapshot(this.sim); }
   restore(data: Uint8Array | string) {
-    if (typeof data === "string" && !data.startsWith(SAVE)) throw new Error(JSON.stringify({ error: "K203 snapshot-mismatch", found: data.slice(0, 16), fix: `a save string starts with ${SAVE}` }));
-    restore(this.sim, typeof data === "string" ? b64(data.slice(SAVE.length)) : data);
+    restore(this.sim, typeof data === "string" ? fromSave(data) : data);
     this.n = this.sim.u32[this.sim.layout.state.at / 4];
   }
   save() { return SAVE + toB64(this.snapshot()); }

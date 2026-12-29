@@ -2,7 +2,8 @@
 // boundary is shared between projects and compiled into the executable.
 import { FACTS } from "../src/platform";
 import { defaultKeys } from "../runtime/game";
-import type { Meta } from "../runtime/meta";
+import { persistentFields, type Meta } from "../runtime/meta";
+import { valueShape, type ValueShape } from "../runtime/values";
 import { artworkSize, type Project } from "../src/project";
 import type { Session } from "../runtime/session";
 import { recordTypes, requireNative } from "./ports";
@@ -78,6 +79,26 @@ const str = (s: string) =>
 const array = (type: string, name: string, items: string[]) =>
   `inline constexpr std::array<${type},${items.length}> ${name}={{${items.join(",")}}};`;
 const id = (s: string) => s.replaceAll("-", "_");
+
+// Profile keys follow the source fields. Track the enclosing array length so
+// unused elements don't go into the file or reappear on a schema change.
+function profileSlots(m: Meta) {
+  const slots: { key: string; type: string; at: number; variants?: string[]; parent: number; index: number }[] = [];
+  function add(key: string, s: ValueShape, at: number, parent = -1, index = 0) {
+    if (s.fields) {
+      for (const f of s.fields) {
+        add(key + "." + f.name, f.shape, at, parent, index);
+        at += 4 * f.shape.size;
+      }
+    } else if (s.array) {
+      const { elem, cap } = s.array, length = slots.length;
+      slots.push({ key: key + ".len", type: "len:" + cap, at, parent, index });
+      for (let i = 0; i < cap; i++) add(key + "." + i, elem, at + 4 + i * elem.size * 4, length, i);
+    } else slots.push({ key, type: s.type, variants: s.variants, at, parent, index });
+  }
+  for (const f of persistentFields(m)) add(f.key, valueShape(m, f.type), f.at);
+  return slots;
+}
 const fields = (schema: Record<string, string>) =>
   Object.entries(schema)
     .map(([key, slot]) => `${slot === "f32" ? "float" : "i32"} ${id(key)}{};`)
@@ -104,7 +125,7 @@ function adapters(s: Session, draw: string) {
       `Missing or invalid native export ${entry}`,
     );
     const args = m.exports[entry].args.map(({ port, slot }) => {
-      const [device, key] = port.split(".");
+      const dot = port.lastIndexOf("."), device = port.slice(0, dot), key = port.slice(dot + 1);
       if (role && role === device) {
         const schema: Record<string, string> = role === "Focus" ? focus : FACTS;
         requireNative(schema[key] === slot, `Unsupported native fact ${port} (${slot})`);
@@ -220,7 +241,7 @@ export function header(
     if (last[1] === start) last[1] += s.n * 4;
     else ranges.push([start, start + s.n * 4]);
   }
-  const persisted = Object.entries(m.resources ?? {}).filter(([k]) => m.persist?.includes(k.split(".")[0]));
+  const persisted = profileSlots(m);
   const dynamic = !!m.exports.bindings && m.records?.some((r) => r.device === "Keymap") === true;
   const list = (m.assets ?? []).map((a) => `{${a.handle},${str(paths[a.path] ?? a.path)}}`);
   return [
@@ -244,16 +265,12 @@ constexpr bool extended=${binding.alive !== undefined}; constexpr u32 alive=${bi
     `constexpr bool deck=${n.deck}, fullscreen=${n.fullscreen}, keymap=${dynamic};`,
     `constexpr double dt=${s.dt}; constexpr float audioScale=float(${scale}); constexpr u32 maxVoices=${maxVoices};`,
     `constexpr u32 shell=${m.host?.at ?? 0}, shellBytes=${m.host?.cap ?? 0}, sceneSlot=${scene < 0 ? 0 : state.at + 4 * scene};`,
-    array(
-      "const char*",
-      "persistNames",
-      persisted.map(([k]) => str(k)),
-    ),
-    array(
-      "u32",
-      "persistent",
-      persisted.map(([, v]) => String(v.at)),
-    ),
+    array("const char*", "persistNames", persisted.map(f => str(f.key))),
+    array("const char*", "persistTypes", persisted.map(f => str(f.type))),
+    array("const char*", "persistVariants", persisted.map(f => str(f.variants?.join(" ") ?? ""))),
+    array("i32", "persistParent", persisted.map(f => String(f.parent))),
+    array("i32", "persistIndex", persisted.map(f => String(f.index))),
+    array("u32", "persistent", persisted.map(f => String(f.at))),
     `constexpr u32 capacity=${s.n}, seed=${s.seed >>> 0}u, input=${m.input}, record=${m.record}, draw=${m.draw}, stateAt=${state.at};`,
     `constexpr u32 audio=${m.audio?.at ?? 0},audioCap=${m.audio?.cap ?? 0},audioRecord=${m.audio?.record ?? 32};`,
     `constexpr u32 fx=${m.fx?.at ?? 0},fxCap=${m.fx?.cap ?? 0},fxRecord=${m.fx?.record ?? 64};`,
