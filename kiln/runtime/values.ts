@@ -27,7 +27,7 @@ export function valueShape(m: Meta, name: string): ValueShape {
 
 type Row = Record<string, unknown>;
 export const isRow = (x: unknown): x is Row => x !== null && typeof x === "object" && !Array.isArray(x);
-type Upgrade = { initial: unknown; trimmed: boolean };
+type Upgrade = { initial: unknown; trimmed: boolean; caps?: Row }; // caps: each array's capacity when it was saved, by path
 
 // A host assignment supplies a complete value. Only profile upgrades may
 // inherit new fields from reset, or keep a prefix after a capacity decrease.
@@ -35,7 +35,7 @@ export function checked(s: ValueShape, x: unknown, path: string, upgrade?: Upgra
   const invalid = (): never => { throw Error(`invalid ${path} (expected ${s.type})`); };
   if (s.readonly) return invalid();
   const child = (shape: ValueShape, value: unknown, key: string, initial: unknown) => {
-    const next = upgrade && { initial, trimmed: false };
+    const next = upgrade && { initial, trimmed: false, caps: upgrade.caps };
     const v = checked(shape, value, path + "." + key, next);
     if (upgrade && next?.trimmed) upgrade.trimmed = true;
     return v;
@@ -48,6 +48,8 @@ export function checked(s: ValueShape, x: unknown, path: string, upgrade?: Upgra
       if (i < cap) out.push(v);
     }
     if (upgrade && x.length > cap) upgrade.trimmed = true;
+    // Full then and full at reset now: a table, not a list, so its new slots take their reset values.
+    if (upgrade?.caps?.[path] === x.length && Array.isArray(init) && init.length === cap) out.push(...init.slice(x.length));
     return out;
   }
   if (s.fields) {

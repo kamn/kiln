@@ -74,7 +74,10 @@ class Profile {
                 std::istringstream bits(entry.value);
                 int32_t len;
                 if (!oldCap || !(bits >> len) || bits >> extra || len < 0 || len > oldCap) return false;
-                next[i] = std::min<int32_t>(len, cap);
+                // Full then and full at reset now: a table, not a list, so its
+                // new slots keep their reset values. As in runtime/values.ts.
+                const bool table = parent < 0 && len == oldCap && cap > oldCap && values[i] == cap;
+                next[i] = table ? cap : std::min<int32_t>(len, cap);
                 resized |= cap != oldCap;
                 // A saved element must have at least one row, even if all of
                 // its fields have since been renamed or removed.

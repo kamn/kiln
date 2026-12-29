@@ -138,3 +138,41 @@ export tick draw`);
     rmSync(root, { recursive: true, force: true });
   }
 }, 15000);
+
+test.skipIf(!Bun.which("c++") || process.platform === "win32")("a longer native table takes its new slots from reset, and a list keeps its length", async () => {
+  const root = mkdtempSync(join(tmpdir(), "kiln-profile-grow-"));
+  const run = (...cmd: string[]) => {
+    const r = Bun.spawnSync(cmd, { cwd: root, stdout: "pipe", stderr: "pipe" });
+    if (r.exitCode !== 0) throw Error(r.stderr.toString());
+    return r.stdout.toString().trim();
+  };
+  try {
+    await Bun.write(join(root, "kiln.json"), JSON.stringify({ name: "test", session: { entities: 1, per_tick: ["tick"] } }));
+    await Bun.write(join(root, "game.kiln"), `const MAX-ENTITIES 1
+device Canvas { size ( v2 -- ) rect ( v2 v2 u32 -- ) }
+layer Host Canvas draw-list ;
+resource Save persist { tree:i32[4] list:i32[4] }
+: tick ( World -- World ) ;
+: draw ( World -- World ) +Canvas  320.0 180.0 v2 Canvas.size ;
+export tick draw`);
+    const p = await project(root, join(root, "out")), g = await compileGame(p.main);
+    const s = await Session.open(g.c.bytes!, g.meta, p.config.session);
+    await Bun.write(join(root, "layout.hpp"), header(p, s, 0));
+    await Bun.write(join(root, "main.cpp"), `#include <cstdio>
+#include "profile.hpp"
+int main() {
+    kiln::Profile p;
+    kiln::Profile::Saved v{4, 7, 7, 7, 7, 0};
+    std::printf("%d", p.load("profile", v));
+    for (int x : v) std::printf(" %d", x);
+}`);
+    run("c++", "-std=c++17", "-Wall", "-Wextra", "-I", root, "-I", join(import.meta.dir, "../native/src"), "main.cpp", "-o", "check");
+    const rows = (len: string) => `KILN-PROFILE 1 6\nSave.tree.len ${len} 2\nSave.tree.0 i32 1\nSave.tree.1 i32 2\nSave.list.len len:2 2\nSave.list.0 i32 6\nSave.list.1 i32 6\n`;
+    await Bun.write(join(root, "profile"), rows("len:2"));
+    expect(run("./check")).toBe("1 4 1 2 7 7 2 6 6 0 0");
+    await Bun.write(join(root, "profile"), rows("len:3"));
+    expect(run("./check")).toBe("1 2 1 2 0 0 2 6 6 0 0");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 15000);

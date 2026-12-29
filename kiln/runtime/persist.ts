@@ -22,6 +22,13 @@ function overlay(before: unknown, now: unknown): unknown {
   return { ...before, ...Object.fromEntries(Object.entries(now).map(([k, v]) => [k, overlay(before[k], v)])) };
 }
 
+// Beside the values, a row keeps each array's capacity by path, to tell a full
+// table from a short list when a later build makes it longer.
+// ponytail: arrays inside array elements aren't recorded; they keep their saved length.
+const CAPS = "$caps";
+const capacities = (path: string, s: ValueShape): [string, number][] =>
+  s.array ? [[path, s.array.cap]] : (s.fields ?? []).flatMap(f => capacities(path + "." + f.name, f.shape));
+
 // Keep the original kiln.<game>.<resource> keys. Named fields can move, and
 // a bare scalar uses "value". Older canvas hosts saved bare scalars as {}.
 export function resourceStore(resources: Values, m: Meta, name: string, { backend, warn = console.warn }: Options = {}) {
@@ -45,8 +52,9 @@ export function resourceStore(resources: Values, m: Meta, name: string, { backen
         const known = fields.filter(f => Object.hasOwn(row, f.field));
         if (!known.length && Object.keys(row).length) throw Error("no matching fields");
         let backup: Values | undefined;
+        const caps = isRow(row[CAPS]) ? row[CAPS] : undefined;
         const values = known.map(f => {
-          const upgrade = { initial: resources[f.key], trimmed: false };
+          const upgrade = { initial: resources[f.key], trimmed: false, caps };
           const value = checked(f.shape, row[f.field], f.key, upgrade);
           if (upgrade.trimmed) backup = row;
           return { key: f.key, value };
@@ -67,7 +75,8 @@ export function resourceStore(resources: Values, m: Meta, name: string, { backen
       if (fields.every(f => unchanged(previous[f.field], resources[f.key]))) continue;
       try {
         const current = Object.fromEntries(fields.map(f => [f.field, checked(f.shape, resources[f.key], f.key)]));
-        const row = overlay(previous, current) as Values;
+        const row = overlay(previous, current) as Values, caps = fields.flatMap(f => capacities(f.key, f.shape));
+        if (caps.length) row[CAPS] = Object.fromEntries(caps);
         // On a capacity decrease, don't overwrite the longer array until
         // the old data is backed up and the player has changed something.
         if (entry.backup) { store.write(key + ".bak", entry.backup); delete entry.backup; }

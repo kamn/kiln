@@ -112,8 +112,8 @@ test("nested preferences round-trip bare values, arrays, bool, enum and u32 with
   expect(db.writes).toBe(4);
   a.store.flush();
   expect(db.writes).toBe(4);
-  expect(JSON.parse(db.getItem("kiln.test.Best")!)).toEqual({ value: pilot });
-  expect(JSON.parse(db.getItem("kiln.test.Health")!)).toEqual({ value: [5, 6, 7, 8] });
+  expect(JSON.parse(db.getItem("kiln.test.Best")!)).toEqual({ value: pilot, $caps: { "Best.hp": 4 } });
+  expect(JSON.parse(db.getItem("kiln.test.Health")!)).toEqual({ value: [5, 6, 7, 8], $caps: { Health: 4 } });
   const next = structured.replace("LANES 4", "LANES 5").replace("Idle | Active", "Active | Idle")
     .replace("at:v2 level:Level mode:Mode", "mode:Mode coins:i32 level:Level at:v2");
   const b = await start(db, next);
@@ -137,7 +137,7 @@ test("capacity reductions keep the prefix, back up the original and retain unkno
   a.s.step();
   a.store.flush();
   expect(JSON.parse(db.getItem("kiln.test.Run.bak")!)).toEqual(old);
-  expect(JSON.parse(db.getItem("kiln.test.Run")!)).toEqual({ waves: 9, legacy: 3,
+  expect(JSON.parse(db.getItem("kiln.test.Run")!)).toEqual({ waves: 9, legacy: 3, $caps: { "Run.roster": 2 },
     roster: [{ ...pilot, future: 4, hp: [3, 0] }, { ...pilot, hp: [3, 0] }] });
   a.r["Run.roster"] = [];
   a.store.flush();
@@ -157,7 +157,7 @@ test("a malformed nested field prevents partial publication or replacement of it
     a.s.step();
     a.store.flush();
     expect(db.getItem("kiln.test.Run")).toBe(raw);
-    expect(JSON.parse(db.getItem("kiln.test.Health")!)).toEqual({ value: [1, 2] });
+    expect(JSON.parse(db.getItem("kiln.test.Health")!)).toEqual({ value: [1, 2], $caps: { Health: 4 } });
   }
 });
 
@@ -218,4 +218,29 @@ test("a damaged slot cannot change the world or tick and an older valid slot sti
   expect(slots.load()).toBe(true);
   expect(s.tick).toBe(1);
   expect(() => s.restore("kiln-save:???")).toThrow(/K203/);
+});
+
+test("a longer table takes its new slots from reset; a list, a drawn-down table and a save without capacities keep their length", async () => {
+  const src = (n: number) => `
+use std.array
+const N ${n}
+record Bag { slots:i32[N] }
+resource Save persist { tree:i32[N] bag:Bag list:i32[N] deck:i32[N] }
+: reset ( World -- World ) +Save  i32[N] 7 fill Save.set-tree  i32[N] 5 fill Bag Save.set-bag  i32[N] 9 fill Save.set-deck ;
+: tick ( World -- World ) ;
+export reset tick
+`;
+  const backend = memory(), a = await start(backend, src(2));
+  Object.assign(a.r, { "Save.tree": [1, 2], "Save.bag": { slots: [3, 4] }, "Save.list": [6, 6], "Save.deck": [9] });
+  a.store.flush();
+  const saved = backend.getItem("kiln.test.Save")!;
+  const b = await start(backend, src(4));
+  expect(b.r).toMatchObject({ "Save.tree": [1, 2, 7, 7], "Save.bag": { slots: [3, 4, 5, 5] }, "Save.list": [6, 6], "Save.deck": [9] });
+  // What was filled is saved, and does not fill again.
+  b.r["Save.tree"] = [1, 2, 8, 7]; b.store.flush();
+  expect((await start(backend, src(4))).r["Save.tree"]).toEqual([1, 2, 8, 7]);
+  const { $caps, ...old } = JSON.parse(saved);
+  expect($caps).toEqual({ "Save.tree": 2, "Save.bag.slots": 2, "Save.list": 2, "Save.deck": 2 });
+  backend.setItem("kiln.test.Save", JSON.stringify(old));
+  expect((await start(backend, src(4))).r["Save.tree"]).toEqual([1, 2]);
 });
