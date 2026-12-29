@@ -3,6 +3,8 @@ import { test, expect } from "bun:test";
 import { compile } from "../src/compile";
 import { runTests } from "../src/cli";
 import { load, snapshot, restore, hash, type Sim } from "../src/host";
+import { build, swap } from "../src/reload";
+import { payloadBytes } from "../src/snapshot";
 
 const root = new URL("../", import.meta.url).pathname;
 const file = root + "examples/physics/cubes-physics.kiln";
@@ -56,6 +58,29 @@ test("after 300 ticks the cubes rest on the ground, stacked, and none fell throu
   expect(y.filter(v => v > 1.2).length).toBeGreaterThan(50);    // cubes on top of cubes
   expect(Math.max(...y)).toBeLessThan(12);
   expect(sim.physics!.exports.kiln_resting()).toBeGreaterThan(N * 0.95);
+});
+
+test("physics save and reload preserve the complete world and reject corrupt blocks before a write", async () => {
+  const { sim, step } = await pile(10);
+  step();
+  const saved = snapshot(sim), opts = { dir: root + "examples/physics" };
+  const old = build(src, opts).build!;
+  const { sim: other } = await swap(sim, old.meta, old);
+  expect(hash(other)).toBe(hash(sim));
+  step();
+  other.exports.tick(10);
+  expect(hash(other)).toBe(hash(sim));
+  const expected = hash(other), broken = saved.slice();
+  broken[16 + payloadBytes(sim.layout, 10) + 8] ^= 1;
+  expect(() => restore(other, broken)).toThrow(/K203/);
+  expect(hash(other)).toBe(expected);
+  // A Node Buffer slice may start anywhere in a larger underlying allocation.
+  const backing = Buffer.alloc(saved.length + 6);
+  backing.set(saved, 3);
+  restore(other, backing.subarray(3, -3));
+  expect(Buffer.compare(snapshot(other), saved)).toBe(0);
+  const shifted = build(src.replace(/^component /m, "component First i32\ncomponent "), opts).build!;
+  await expect(swap(other, old.meta, shifted)).rejects.toThrow(/K203/);
 });
 
 test("a burst throws every cube up", async () => {

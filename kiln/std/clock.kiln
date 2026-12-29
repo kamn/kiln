@@ -1,0 +1,39 @@
+# std.clock. Declare clock-utc:point in an input device. Native play puts one
+# UTC sample in that pair per tick. Replays and tests supply their own values.
+# Keep the day and the offset separate, even when saving a checkpoint.
+record UtcStamp { day:i32 second:f32 }
+
+: utc-stamp ( sample:v2 -- UtcStamp )
+  sample.x f>i :> day
+  sample.x day i>f f= [ day sample.y UtcStamp ] [ -1 -1.0 UtcStamp ] if ;
+
+: utc-valid? ( time:UtcStamp -- bool )
+  time.day 0 i>= time.day 106751 i<= and
+  time.second 0.0 f>= time.second 86400.0 f< and and ;
+
+: utc-after? ( now:UtcStamp prior:UtcStamp -- bool )
+  now utc-valid? prior utc-valid? and
+  now.day prior.day i> now.day prior.day i= now.second prior.second f> and or and ;
+
+# Elapsed whole seconds. Borrow one day before multiplying. Even the
+# distance from 1970 to 2262 must saturate rather than overflow i32.
+: utc-elapsed ( prior:UtcStamp now:UtcStamp -- i32 )
+  now prior utc-after? [
+    now.second prior.second f- ffloor f>i :> seconds
+    now.day prior.day i-
+    seconds 0 i< [ 1 i- seconds 86400 i+ ] [ seconds ] if :> part :> days
+    days 24855 i> days 24855 i= part 11647 i> and or
+    [ 2147483647 ] [ days 86400 i* part i+ ] if
+  ] [ 0 ] if ;
+
+test utc-pair { 25000.0 86399.9921875 v2 } [ utc-stamp ] => { 25000 86399.9921875 UtcStamp } ;
+test utc-missing { -1.0 -1.0 v2 } [ utc-stamp utc-valid? ] => { false } ;
+test utc-invalid { 22500.5 0.0 v2 } [ utc-stamp utc-valid? ] => { false } ;
+test utc-next-day { 26000 86399.25 UtcStamp 26001 0.25 UtcStamp } [ utc-elapsed ] => { 1 } ;
+test utc-fraction { 26000 86399.5 UtcStamp 26001 0.25 UtcStamp } [ utc-elapsed ] => { 0 } ;
+test utc-rest { 25200 70000.0 UtcStamp 25201 12400.0 UtcStamp } [ utc-elapsed ] => { 28800 } ;
+test utc-duplicate { 26000 20.0 UtcStamp } [ dup utc-elapsed ] => { 0 } ;
+test utc-backwards { 26000 20.0 UtcStamp 25999 86399.0 UtcStamp } [ utc-elapsed ] => { 0 } ;
+test utc-no-anchor { -1 -1.0 UtcStamp 26000 20.0 UtcStamp } [ utc-elapsed ] => { 0 } ;
+test utc-max { 0 0.0 UtcStamp 24855 11647.0 UtcStamp } [ utc-elapsed ] => { 2147483647 } ;
+test utc-saturation { 0 0.0 UtcStamp 24856 0.0 UtcStamp } [ utc-elapsed ] => { 2147483647 } ;

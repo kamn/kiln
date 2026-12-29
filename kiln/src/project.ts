@@ -166,7 +166,8 @@ export async function page(P: Project) {
     if (spatial && meshAsset(a.kind)) continue;
     const path = join(g.dir, a.path);
     if (!existsSync(path)) throw Object.assign(new Error("missing asset"), { report: { error: "missing-asset", asset: a.name, path: relative(process.cwd(), path), fix: `add the file, or remove asset ${a.name}` } });
-    let bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
+    const shader = g.c.shaders?.[a.path];
+    let bytes = shader ? new TextEncoder().encode(shader) : new Uint8Array(await Bun.file(path).arrayBuffer());
     if (a.kind === "gltf") { bytes = (await import("../scripts/bake-mesh")).bakeGlb(bytes); a.kind = "mesh"; }   // the runtime loads .kmesh
     files[a.path] = b64(bytes);
   }

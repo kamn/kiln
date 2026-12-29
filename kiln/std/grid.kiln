@@ -14,8 +14,8 @@
 # path is a shortest one). The open list is the cells array itself, popped by a linear scan (each-in).
 # Ties: lowest f = g + h, then lowest h (closest to the goal), then lowest cell number; neighbours are relaxed in
 # the order north, east, south, west. Same walls, start and goal: same path, on every host.
-resource PathGrid { cells:i32[256] walls:bool[256] }
 const GRID-MAX 256                                              # cells in the largest grid A* searches
+resource PathGrid { cells:i32[GRID-MAX] walls:bool[GRID-MAX] }
 private const GRID-NONE 1073741824                              # grid-best's key when nothing is open
 
 : grid-index ( x:i32 y:i32 w:i32 -- i32 )  y w i*  x i+ ;

@@ -29,6 +29,8 @@ Kiln is a typed stack language for deterministic game simulation. You write it; 
 | [`skill/render-fx.md`](skill/render-fx.md) | particles (`fx-list`), point and spot lights, shadows, post-processing |
 | [`skill/testing.md`](skill/testing.md) | playing the game headless and reading what changed (`kiln play`, `--emit-scenario`, `kiln critic`, K218), playing the whole game in a test (scenario files: reset, ticks, scripted input, UI, physics), driving a built game from TypeScript, contract builds and K201, a failing prop (shrinking, replay), `kiln mutate` (K109, K112), `kiln guard`/`kiln grade`, `kiln run --trace` |
 | [`skill/proofs.md`](skill/proofs.md) | machine-checked facts with `kiln prove` (a tutorial): refinement types, `assert`, loop invariants and measures, lemmas by induction, ghost words, quantifiers, f32 bounds, unbounded `int` specs, lemma patterns, `calc`, world invariants over every reachable state (explore, induction), counterexamples as props and scenarios, what is trusted, K214-K217, K220-K226 |
+| [`skill/web-client.md`](skill/web-client.md) | linked web clients, browser input, storage, audio, native controls, typed styles and standalone pages |
+| [`skill/shaders.md`](skill/shaders.md) | Kiln vertex and fragment shaders, shared GPU libraries, material bindings and WebGL 2 output |
 | [`skill/host-tools.md`](skill/host-tools.md) | TypeScript around a program (bindings, `Kiln.game`, projects), the MCP tools (`kiln_play`, inspect, snapshots, hot reload, debugger), `kiln fmt` layout rules |
 
 ## The loop
@@ -66,7 +68,7 @@ In this repo a Claude Code hook runs `check` then `test` after every Edit/Write 
 - `#` starts a comment to end of line. No infix, no precedence: `a b f+` is a+b, `a b f-` is a-b.
 - Literals: `42` `-7` (i32), `1.5` `-0.25` (f32; **the dot is required**, `1` is i32), `1/60` (folded to f32), `42u` `0x9c1e44a0` (u32; hex is always u32), `true false` (bool). No exponent form: write `3000000000.0`, not `3.0e9`. A string `"Start"` is a `Text` in any word (`skill/text.md`); in a `data` block it is a `Str` (`skill/arrays-data.md`).
 - Names: words kebab-case (`spawn-rock`, `alive?`), types/devices/layers/variants PascalCase.
-- Top-level items: `const component device error : private system pairs layer input export test prop use record enum handler ui font theme scene resource asset data effects invariant`. `use "lib/x.kiln"` and `use std.math` import a module (`skill/modules-std.md`).
+- Top-level items: `shader const component device error : private system pairs layer input export test prop use record enum handler ui font theme scene resource asset data effects invariant`. A module can supply plain names with `use std.math` or qualified names with `use std.math as Math` and `Math.lerp` (`skill/modules-std.md`).
 - `const NAME literal` defines a number/bool constant. `const MAX-ENTITIES 4096` sets entries per column (default 262144; see Components and systems). **For a small game, set it** to a little more than the `n` the host passes (`const MAX-ENTITIES 16` for 4 entities): the default reserves memory for 262,144 entities.
 - Field read `p.x` (= `p .x`), chained `s.at.x`; field write `>>x ( T v -- T )` returns a new value. `.x` alone reads the value on top of the stack and consumes it; to read two fields of an unnamed value (a call's result), bind it first: `a b v2.add :> s  s.x s.y` (Records, enums and match).
 - Constructors are the type name and take the flattened fields: `1.0 2.0 v2`, `3 1.5 Hit`, `0.0 1.0 0.0 Pos` (a v3 component takes three f32, not a v3).
@@ -115,10 +117,10 @@ test flip-it    { 1 2 }          [ flip ]    =>  { 2 1 } ;
 | `fabs fneg fsqrt ffloor` | `( f32 -- f32 )` |
 | `fclamp` | `( x lo hi -- f32 )` = min(max(x, lo), hi) |
 | `f= f< f> f<= f>=` | `( f32 f32 -- bool )` |
-| `i+ i- i* i/ imod` | `( i32 i32 -- i32 )` (u32 accepted; `i/ imod` are signed) |
-| `i= i< i> i<= i>=` | `( i32 i32 -- bool )`; `i=` also takes two values of one enum (`s Alive i=`): equal tag and payload |
+| `i+ i- i* i/ imod` | `( i32 i32 -- i32 )` `i+ i- i*` also take u32. `i/ imod` are signed and refuse u32 (K101): use `n/`, and `a  a b n/ b n*  n-` for the remainder |
+| `i= i< i> i<= i>=` | `( i32 i32 -- bool )`, signed: a u32 is K101 except in `i=`, use `n< n> n<= n>=`; `i=` also takes two values of one enum (`s Alive i=`): equal tag and payload |
 | `and or` / `not` | `( bool bool -- bool )` / `( bool -- bool )` (bool only, not bitwise). **No short-circuit**: both operands are computed before `and`/`or` runs; guard a trap (`i/` by 0) with `if` |
-| `i>f` `f>i` | `( i32 -- f32 )` `( f32 -- i32 )`. `f>i` truncates toward zero and **saturates, never traps** (wasm `i32.trunc_sat_f32_s`): NaN → 0, ≥ 2^31 → 2147483647, ≤ -2^31 → -2147483648 |
+| `i>f` `f>i` | `( i32 -- f32 )` `( f32 -- i32 )`. A u32 needs `u>f` (K101). `f>i` truncates toward zero and **saturates, never traps** (wasm `i32.trunc_sat_f32_s`): NaN → 0, ≥ 2^31 → 2147483647, ≤ -2^31 → -2147483648 |
 | `u32` `u>f` `u32>unit` | `( i32 -- u32 )` `( u32 -- f32 )` `( u32 -- f32 )` top 24 bits / 2^24 in [0,1) |
 | `xor` / `shl shr` | `( u32 u32 -- u32 )` / `( u32 i32 -- u32 )` (shr is logical) |
 | `v2.scale v3.scale` | `( V f32 -- V )` |
@@ -129,7 +131,9 @@ test flip-it    { 1 2 }          [ flip ]    =>  { 2 1 } ;
 | `entity-count` | `( -- i32 )` the `n` passed to the export. **Only in a program that declares a `font`** (it belongs to the UI words, `skill/ui.md`); K110 otherwise |
 | `n Entity` | `( i32 -- Entity )`; an Entity is accepted wherever an i32 is: `e 2 i=`, `e i>f` |
 | `empty-world` | `( -- World )` clears every entity now (lifecycle programs only; see Entity lifecycle) |
-| `T@` `T!` | `( e:Entity -- T )` `( v:T e:Entity -- )` +World !NoEntity: the escape hatch (`skill/world.md`) |
+| `T@` `T!` | `( e:Entity -- T )` `( v:T e:Entity -- )` +World !NoEntity. Either accepts an `EntityRef` too. |
+| `entity-ref` / `resolve-ref` | `( Entity -- EntityRef )` / `( EntityRef -- Entity )` +World !NoEntity. Keep a target across despawns using [checked references](skill/world.md#checked-entity-references). |
+| `no-ref` / `ref-alive?` | `( -- EntityRef )` / `( EntityRef -- bool )`. Only `ref-alive?` needs `+World`. |
 | `len cap at set push pop clear swap-remove index-of sum` | arrays `T[N]` and data tables `T[]` (`skill/arrays-data.md`) |
 | `each-in find count` | `arr [ q ] each-in` and friends (`skill/arrays-data.md`) |
 | `concat text-push text-slice text-at text-len fmt-int fmt-fixed` | runtime text: `( Text Text -- Text )` ... (`skill/text.md`) |
@@ -431,11 +435,30 @@ test scores        { 5 }  [ add-points  2 add-points  Score.points ]  =>  { 7 } 
 test hurt-twice    { }  [ hurt hurt Score.lives ]  =>  { 1 } ;
 ```
 
-- Field types: `i32 u32 f32 bool Entity`. Words: `R.field ( -- T )`, `R.set-field ( T -- )`, `R.reset ( -- )` (back to the declared values); a single value has `R.get`/`R.set`/`R.reset`. Each needs `+R` in the signature (K102 missing, K104 unused), from any word, system or pairs. No layer entry is needed, in exports or tests.
-- Resources live in the snapshot state: snapshots, hashes, rollback and saves include them; hot reload keeps each field by name; a new field starts at its declared value.
+- A field can hold `i32 u32 f32 bool Entity EntityRef`, a scalar refinement, a fieldless enum, `v2`, `v3`, a plain record or a fixed array. Records and arrays can nest. Scalar fields accept initial literals. Records and vectors start at zero, arrays start empty and a checked reference starts invalid. Set other defaults in the game's `reset` word.
+- A named field has `R.field ( -- T )` and `R.set-field ( T -- )`. A single value has `R.get` and `R.set`. `R.reset ( -- )` restores the declaration. Each needs `+R` (K102 missing, K104 unused). No layer entry is needed.
+- Reading returns a value. Use `>>field` to change a copy, then write it back. `Probe.last.point.z` also reads as `Probe.last .point .z`. Keep names distinct. The compiler reserves `reset` and the `set-` prefix for generated ports.
+
+```kiln
+record RayHit { point:v3 fraction:f32 }
+resource Probe { hit:bool last:RayHit }
+resource Aim v2
+
+: remember ( p:v3 f:f32 -- ) +Probe  p f RayHit Probe.set-last  true Probe.set-hit ;
+: retarget ( p:v3 -- ) +Probe
+  ensures [ Probe.last.fraction [ Probe.last.fraction ] old f= ]
+  Probe.last p >>point Probe.set-last ;
+
+test copy-hit { 1.0 2.0 3.0 v3 0.5 remember }
+  [ Probe.last :> before  4.0 5.0 6.0 v3 retarget
+    before.point.z Probe.last.point.z Probe.last.fraction ]
+  => { 3.0 6.0 0.5 } ;
+```
+
+- Snapshots, hashes, rollback and saves include every leaf. Hot reload matches paths such as `Probe.last.point.z` by name. Reordering fields keeps their values. Moving or renaming a field creates a new path and requires an explicit migration if you want to retain the old value.
 - **Each test starts from the declared values** (like handler state). `empty-world` doesn't touch resources: call `R.reset` in `reset`.
 - Hosts find them in `compile().memory.resources["Score.points"]` (`{ at, type }`); grading scenarios check `{ "resource": "Score.points", "op": ">", "value": 0 }`.
-- **`resource Options persist { volume:i32 7 }`**: the page keeps it between visits (PICO-8 cartdata style; `runtime/platform.ts`, `skill/host-tools.md`). Nothing else changes: it is ordinary state, in snapshots and the hash. The page loads the saved fields over the start values before the first frame (as it sets arg ports; replays and headless runs start from the declared values) and saves after any call that changed them. Scalar fields only (an array field is K101). Check loaded values in a `configure` export: they come from outside.
+- **`persist`** keeps preferences and progress between visits. For example, `const LANES 4` lets `resource Run persist { wave:i32 1 health:i32[LANES] }` and array literals share one capacity. Live browser and native players load before `configure` and the first tick. Check game-specific ranges in `configure`. Use a whole-world save slot for `EntityRef`. Tests and headless sessions start clean. See [host tools](skill/host-tools.md) and [native profiles](native/README.md#saved-preferences).
 
 ### Events and queries
 
@@ -672,6 +695,8 @@ invariant score-never-negative [ Run.score 0 i>= ]
 
 `kiln prove game.kiln` (MCP `kiln_prove`) explores every state reachable from `reset` over the declared actions (each invariant holds up to a depth, or a **shortest** failing input script comes back as a ready-to-save scenario: K214; soft-locks: K215), proves each word's `ensures`, its callees' `requires`, its array indices and divisions with Z3 for **all** inputs (i32 wraparound and IEEE f32 exactly; a counterexample comes back as a one-case `prop` to paste: K216), and tries induction (K217). `unknown` (long loops, timeouts, budgets) changes nothing.
 
+Use `kiln prove game.kiln --strict --words --induct` in CI to require proved contracts and invariants. For a focused check, use `--strict --words --word step`. This checks imported helpers too. Assumptions, skipped proofs and unknowns fail strict runs. Adding `--explore` requires the frontier to empty within the budget. See [strict mode](skill/proofs.md#strict-mode) for the JSON summary, limits and exit codes.
+
 ### Proofs: refinements, asserts, loop invariants, lemmas
 
 State facts for `kiln prove` to check; all of it is erased from builds (the game runs the same bytes). Tutorial: `skill/proofs.md`.
@@ -717,6 +742,7 @@ Every error is one JSON line with `error`, `at`, `stack` and `fix`. The full tab
 | K214 invariant-failed | `kiln prove` or a scenario: an `invariant` is false in a reachable state | replay the scenario it gives, fix the code |
 | K216 contract-refuted | `kiln prove`: Z3 inputs (replayed) that break a contract or an index | fix the word, paste the `prop` it gives |
 | K220-K226 | `kiln prove`: a refinement, assert, loop invariant or measure refuted or unproved; an assume used; a ghost word in code | `skill/proofs.md`; `skill/errors.md` |
+| K227 incomplete-proof | strict mode found an unchecked claim, a conditional result or unfinished exploration | inspect `why` and `coverage` in the proof output |
 | K218 not-exercised | warning at the end of `kiln test`: no scenario presses some action, runs `tick`, emits some event or fires some button | run the `kiln play` command in `fix`, then keep it with `--emit-scenario` |
 
 ## How to add a feature
@@ -761,10 +787,10 @@ Tracing a failing test call by call (`kiln run --trace`), `kiln mutate`, `kiln g
 - Reading an enum field directly: `match` on it.
 - Calling a Kiln-handled device from a test without the handler in the **first** layer: wrap in `[ ... ] Layer provide`.
 - Defining `tick` in a file with `scene` declarations.
-- Expecting an emitted event to be read in the same tick: readers see it in the next export call that needs `+Event`. And `+Event` on `draw` makes draw take the tick's events.
+- Expecting an emitted event to be read in the same tick: readers see it in the next export call that needs `+Event`. `+Event` on an exported `draw` is K100: it would take the tick's events.
 - A query without `+World` (K102), or inside a contract (K113); `[ query-system ] each` (K101).
 - Keeping a `Text` past the frame it was built in: it lives in the per-frame scratch (`skill/text.md`); store the number and format it again.
 
 ## Not implemented yet (do not write these)
 
-Animation: IK, morph targets, CUBICSPLINE clips, root motion, clip events, `bone-pos` rotations (positions only). Quotations as closures that outlive their word (they are compile-time values, inlined); `replay`, `snapshot`, `with` in tests, `emits` for devices other than `audio-list` and events, more than one `emits` clause per test; events: `!Full`, readers as quotations, filtering events by field, reading the dropped count from Kiln; queries: early exit, a query over `pairs`, `nearest` with wrap-around; props: `with`, `emits`, `where`, `stream random` pads, joint shrinking across generators; contracts on `ui`/handler words, `old` values beyond the named inputs; payloads on `Full`/`Empty`, `!PoolFull` on a despawn or a non-world port; adding/removing components on a live entity, resources of record/enum/`v2` type, named contract predicates that read resources; scene enter/exit hooks, per-scene layers, scene stacks, data passed with `Scene.go`; extern handlers for devices other than `Physics` (the host links only Box3D, `skill/physics.md`), `on-tick`, layer extension, `export layer`, `export Pos`; `fpow ftan fexp flog` (`v2.dot` and `v3.dot` need `use std.math`), bitwise `and/or` on ints, u32 division/comparison except through `n/ n<` ...; generic records, generic systems; text: bytes outside ASCII 32..126 (drawn as `?`), `Text` in components, records or resources, parsing numbers from text, `f32` formatting with an exponent; arrays: generated by props, a capacity named by a `const` (`i32[MAX]`), arrays inside data rows, a `data` file other than JSON/CSV/Tiled .tmj (infinite or base64 Tiled maps); tiles: imported flip bits, several tilesets per map, animated tiles, slopes, isometric maps (`skill/tiles.md`); `input ... players N`, scripted/replay Pad handlers; UI `image clip`, per-column grid widths, `Ui.free?`, kerning, text input, UI words in Kiln test blocks (scenario files play them); K004 inside `kiln check` (only `kiln fmt --check` reports it), K107, K202, a token-level `--trace` (it traces word calls), hash ids (`move#a41c`), `.d.ts` generation; mutation `# kiln: equivalent` markers and `--changed`; proofs: f32 arithmetic in `kiln prove` (it comes back unknown), invariants in imported modules, k-induction and liveness beyond soft-locks (`skill/proofs.md`).
+Animation: IK, morph targets, CUBICSPLINE clips, root motion, clip events, `bone-pos` rotations (positions only). Quotations as closures that outlive their word (they are compile-time values, inlined); `replay`, `snapshot`, `with` in tests, `emits` for devices other than `audio-list` and events, more than one `emits` clause per test; events: `!Full`, readers as quotations, filtering events by field, reading the dropped count from Kiln; queries: early exit, a query over `pairs`, `nearest` with wrap-around; props: `with`, `emits`, `where`, `stream random` pads, joint shrinking across generators; contracts on `ui`/handler words, `old` values beyond the named inputs; payloads on `Full`/`Empty`, `!PoolFull` on a despawn or a non-world port; adding/removing components on a live entity, resources holding a single record, an enum with a payload, `v2` or `v3`, named contract predicates that read resources; scene enter/exit hooks, per-scene layers, scene stacks, data passed with `Scene.go`; extern handlers for devices other than `Physics` (the host links only Box3D, `skill/physics.md`), `on-tick`, layer extension, `export layer`, `export Pos`; `fpow ftan fexp flog` (`v2.dot` and `v3.dot` need `use std.math`), bitwise `and/or` on ints, u32 division/comparison except through `n/ n<` ...; generic records, generic systems; text: bytes outside ASCII 32..126 (drawn as `?`), `Text` in components, records or resources, parsing numbers from text, `f32` formatting with an exponent; arrays: generated by props, a capacity named by a `const` (`i32[MAX]`), arrays inside data rows, a `data` file other than JSON/CSV/Tiled .tmj (infinite or base64 Tiled maps); tiles: imported flip bits, several tilesets per map, animated tiles, slopes, isometric maps (`skill/tiles.md`); `input ... players N`, scripted/replay Pad handlers; UI `image clip`, per-column grid widths, `Ui.free?`, kerning, text input, UI words in Kiln test blocks (scenario files play them); K004 inside `kiln check` (only `kiln fmt --check` reports it), K107, K202, a token-level `--trace` (it traces word calls), hash ids (`move#a41c`), `.d.ts` generation; mutation `# kiln: equivalent` markers and `--changed`; proofs: f32 arithmetic in `kiln prove` (it comes back unknown), invariants in imported modules, k-induction and liveness beyond soft-locks (`skill/proofs.md`).

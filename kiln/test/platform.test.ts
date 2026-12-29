@@ -57,7 +57,7 @@ test("host ports are checked by name and shape", () => {
   expect(compile(host("cursor ( style:i32 -- ) toggle-fullscreen ( -- ) lock-landscape ( -- ) clear-input ( -- ) announce ( s:Str -- )")).errors).toEqual([]);
 });
 
-test("persist resources hold scalars only", () => {
-  expect(err("resource Bag persist { items:i32[4] }")).toMatchObject({ error: "K101 stack-mismatch" });
+test("persist resources accept fixed arrays and scalars", () => {
+  expect(compile("resource Bag persist { items:i32[4] }").errors).toEqual([]);
   expect(compile("resource Clock persist f32 0.5").errors).toEqual([]);
 });

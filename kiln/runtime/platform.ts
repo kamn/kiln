@@ -21,6 +21,7 @@
 //   (blur, pagehide, a hidden tab), back-button (a cancelable "kiln-back" window event, sent by mobile wrappers),
 //   rotated (a touch screen turned), pad-lost (the active gamepad disconnected), pointer-unlocked (pointer lock
 //   left the canvas). Each ticks at once, so a paused game stops before the next frame.
+import { resourceStore } from "./persist";
 import { Controls } from "./controls";
 import { bind, type Bindings } from "./bind";
 import { desktop } from "./shell";
@@ -38,7 +39,7 @@ export class Platform {
   live = true;
   private pending: Rec = {};
   private opening?: Uint8Array;
-  private stored: Record<string, string> = {};
+  private readonly persist: ReturnType<typeof resourceStore>;
   private saved = 0;
   private quiet = false;
   private unlocking = false;
@@ -53,6 +54,7 @@ export class Platform {
   constructor(readonly o: { s: Session; name: string; canvas: HTMLCanvasElement; buttons: HTMLElement;
     audio?: ReturnType<typeof createAudio>; safe?: HTMLElement; status?: HTMLElement }) {
     this.s = o.s; this.k = bind(o.s.sim, o.s.m);
+    this.persist = resourceStore(this.k.resources, o.s.m, o.name);
     this.controls = new Controls(o.canvas, o.buttons, this, key => this.action(key), () => this.unlock());
     this.turned = this.portrait.matches;
     const focus = () => this.event("focus-lost");
@@ -87,36 +89,18 @@ export class Platform {
   private call(fn: string) { if (this.has(fn)) { this.s.call(fn); this.take(); } }
 
   // ---- persist resources ----
-  private fields = (r: string) => Object.keys(this.s.m.resources ?? {}).filter(k => k.startsWith(r + "."));
-  private key = (r: string) => `kiln.${this.o.name}.${r}`;
-  private load() {
-    this.saved = 0;
-    for (const r of this.s.m.persist ?? []) {
-      let v: Record<string, unknown> | null = null;
-      try { v = JSON.parse(localStorage.getItem(this.key(r)) ?? "null"); } catch { /* no storage, or not ours */ }
-      if (!v || typeof v !== "object") continue;
-      this.saved = 1;
-      for (const f of this.fields(r)) {
-        const x = v[f.slice(r.length + 1)];
-        if (typeof x === "number" || typeof x === "boolean") this.k.resources[f] = x;
-      }
-    }
+  private configure() {
+    this.saved = +this.persist.load();
+    this.facts();
+    this.call("configure");
+    this.controls.rebind(); // bindings may depend on the loaded state
+    this.sync();
   }
-  private store() {
-    for (const r of this.s.m.persist ?? []) {
-      const json = JSON.stringify(Object.fromEntries(this.fields(r).map(f => [f.slice(r.length + 1), this.k.resources[f]])));
-      if (json === this.stored[r]) continue;
-      this.stored[r] = json;
-      try { localStorage.setItem(this.key(r), json); } catch { /* private mode: keep playing */ }
-    }
-  }
-  // the bindings export may read loaded state (a saved controller layout), so reload them after it
-  private configure() { this.load(); this.facts(); this.call("configure"); this.controls.rebind(); this.store(); }
 
   // ---- the program's ticks ----
-  start() { this.configure(); this.opening = this.s.snapshot(); this.sync(); }
-  restart() { this.s.restore(this.opening!); this.configure(); this.sync(); }
-  sync() { this.call("report"); this.store(); }
+  start() { this.opening = this.s.snapshot(); this.configure(); }
+  restart() { this.persist.flush(); this.s.restore(this.opening!); this.configure(); }
+  sync() { this.call("report"); this.persist.flush(); }
   // an i32/u32/f32 input action: page data (a peer count, a clock), written with every tick until set again
   private values: Rec = {};
   set(name: string, v: number) {
@@ -155,6 +139,7 @@ export class Platform {
     this.rotation();
     this.facts(now);
     this.controls.sync(render());
+    this.persist.flush();
     const style = CURSORS[this.cursor ?? 0] ?? "default";
     if (this.o.canvas.style.cursor !== style) this.o.canvas.style.cursor = style;
     this.cursor = undefined;
@@ -188,14 +173,14 @@ export class Platform {
       fullscreen: document.fullscreenEnabled && !root.hasAttribute("data-installed") ? +!!document.fullscreenElement : -1,
       "reduced-motion": +matchMedia("(prefers-reduced-motion: reduce)").matches, saved: this.saved, "audio-blocked": +this.quiet,
     };
-    for (const port of names) this.s.args[port] = page[port.slice(port.indexOf(".") + 1)] ?? 0;
+    for (const port of names) this.s.args[port] = page[port.slice(port.lastIndexOf(".") + 1)] ?? 0;
   }
 
   // ---- commands ----
   private take() {
     let full = false, landscape = false;
     for (const { port, args: a } of this.k.host()) {
-      switch (port.slice(port.indexOf(".") + 1)) {
+      switch (port.slice(port.lastIndexOf(".") + 1)) {
         case "live": this.live = a[0] as boolean; break;
         case "toggle-fullscreen": full = true; break;
         case "lock-landscape": landscape = true; break;

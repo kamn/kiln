@@ -1,6 +1,6 @@
 # Proofs: refinement types, asserts, loop invariants, lemmas, world invariants, f32
 
-Read this to state and machine-check facts about a Kiln program with `kiln prove` (MCP `kiln_prove`): refinement types (`refine Slot i32 [ ... ]`), `requires`/`ensures` proved for **all** inputs, `[ ... ] assert`, loop invariants and measures, lemmas proved by induction, invariants of the whole game for every reachable state, f32 bounds, unbounded `int` specs, lemma patterns (SMT triggers) and `calc` chains; or when you see K214–K217 or K220–K226. Contracts themselves are in `SKILL.md`; props and scenarios in `skill/testing.md`.
+Read this to state and machine-check facts about a Kiln program with `kiln prove` (MCP `kiln_prove`): refinement types (`refine Slot i32 [ ... ]`), `requires`/`ensures` proved for **all** inputs, `[ ... ] assert`, loop invariants and measures, lemmas proved by induction, invariants of the whole game for every reachable state, f32 bounds, unbounded `int` specs, lemma patterns (SMT triggers) and `calc` chains; or when you see K214–K217 or K220–K227. Contracts themselves are in `SKILL.md`; props and scenarios in `skill/testing.md`.
 
 **How it works.** `kiln prove` compiles the program in a *proof build* and runs every word's wasm (the code the game runs) on symbolic inputs with the Z3 solver: i32 is 32-bit two's complement (wraparound, shifts mod 32, `i/` and `imod` trap), f32 is IEEE binary32. Each check is an **obligation**: `proved` (for every input), `counterexample` (Z3's inputs, replayed as a one-case `prop`), or `unknown` (with `why`). Everything in this file except `requires`/`ensures` and `invariant` is **erased** from normal builds: `kiln build`, `kiln test` and the game compute exactly what they computed without it (the same bytes).
 
@@ -9,7 +9,7 @@ bun run src/cli.ts prove game.kiln                  # --words, --explore and --i
 bun run src/cli.ts prove game.kiln --words --word step,clamp-hp
 ```
 
-One JSON object per line, then `{"summary":true,...}`. Exit 1 when anything fails: a counterexample, a K214, or any obligation **you wrote to be proved** (a refinement, assert, loop invariant, decreases, lemma) that is not `proved`. Results are cached per word (keyed by the code it reaches): a re-check re-proves only what changed (`KILN_PROVE_CACHE=0` turns the cache off).
+Kiln prints one JSON object per line, then `{"summary":true,...}`. Without `--strict` the command exits 1 for a counterexample, a K214, or any obligation **you wrote to be proved** (a refinement, assert, loop invariant, decreases, lemma) that is not `proved`. Ordinary runs cache each result using the code the word reaches. Set `KILN_PROVE_CACHE=0` to turn off the cache.
 
 ## 1. Refinement types
 
@@ -269,6 +269,27 @@ bun run src/cli.ts build game.kiln -o out.wasm --elide-proved   # drop the K204 
 {"invariant":"ripe-is-planted","induction":"inductive","holds":"every reachable state","by":"reset establishes it and every tick keeps it"}
 {"invariant":"hp-ok","induction":"not-inductive","cti":{"Hp[0]":0},"error":"K217 not-inductive","reachable":true,"scenario":{...}}
 ```
+
+## Strict mode
+
+Use `--strict` in CI when success must mean the selected checks passed. For example, the first command checks Glide's word contracts and proves its paddle stays on the track after reset and every tick. The second checks just one word and its dependencies.
+
+```sh
+bun run src/cli.ts prove examples/proofs/glide.kiln --strict --words --induct
+bun run src/cli.ts prove examples/proofs/glide.kiln --strict --words --word step
+```
+
+Exit **0** means the selected checks passed, **1** means a check failed or remains open, and **2** means invalid CLI arguments. The equivalent MCP call uses `kiln_prove` with `strict: true`. Ordinary runs keep their existing exit rules and cache. Strict runs compute fresh results.
+
+- **Words.** `--word` selects the roots. Kiln also checks the helpers they call, including imports, contract predicates and pattern lemmas used as axioms. An explicit `requires` still defines the allowed inputs. To verify that callers supply those inputs, include the callers. An `assume` or `admit` (K225), an unknown or skipped word (K224), a missing name, or a selected word with no checks fails the run. Kiln reports dependent checks as `conditional` (K227) and excludes them from the proved count.
+- **Induction.** Both reset and the step must pass. The step checks the transition with debug contracts erased. A possible trap or solver limit leaves the step unknown. A counterexample to induction (K217) fails even if the explorer cannot reach it. Strict mode reports `reachable: true` only with a concrete violation. `reachable: false` is scoped to `up_to`. Strict word proofs use world refinements only when the same run establishes them by induction.
+- **Exploration.** The frontier must empty for the chosen input alphabet, entity count and hold duration. Kiln checks intermediate ticks of a held input and continues after an invariant fails. A depth, state or time limit with work left fails the run (K227). Increase `--depth`, `--states` or `--ms`, or select `--words --induct` to require just those proofs. Strict exploration rejects `--ignore`. Soft-lock warnings (K215) remain advisory.
+
+With no mode flags all three modes run. A run with no claims fails. A successful word can list its input `requires` and verified `dependencies`. The final JSON line includes `strict`, `failed`, `modes`, `limits` and `coverage`. Execution and query times are per word or invariant and per solver call respectively. `--ms` controls the exploration budget. Inspect `coverage.skipped` for words the prover could not analyze and `coverage.withoutChecks` for words without obligations. Helpers with no checks are allowed unless explicitly selected.
+
+Automatic field checks currently stop at array elements and enum payloads. Strict mode identifies such unchecked refinements in the selected signatures or world, even if another claim passed. An explicit invariant can catch a bad value, but the prover cannot establish that it covers every missing automatic check.
+
+`kiln build --elide-proved` uses the strict word checks to decide which array bounds checks can be removed. An unproved assumption in a helper, a predicate or a caller responsible for a precondition keeps the affected checks in the build.
 
 ## How to use it
 

@@ -24,6 +24,13 @@ export const b64 = (s: string): Uint8Array => {
 };
 export function toB64(b: Uint8Array) { let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); }
 
+export const SAVE = "kiln-save:";
+export function fromSave(s: string): Uint8Array {
+  if (!s.startsWith(SAVE)) fail("K203 snapshot-mismatch", `a save string starts with ${SAVE}`, { found: s.slice(0, 16) });
+  try { return b64(s.slice(SAVE.length)); }
+  catch { return fail("K203 snapshot-mismatch", "the save contains invalid base64"); }
+}
+
 const compiled = (m: Bytes | WebAssembly.Module) => m instanceof WebAssembly.Module ? Promise.resolve(m) : WebAssembly.compile(m as BufferSource);
 
 export function layoutOf(module: WebAssembly.Module): SnapLayout {

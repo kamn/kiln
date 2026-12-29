@@ -231,3 +231,65 @@ export class Canvas2D {
     return buttons;
   }
 }
+
+// Smoothing, clipping, transforms and system fonts for std.paths. These
+// ports also work on a transparent overlay without a raster module.
+export function pathPorts(source: CanvasRenderingContext2D | (() => CanvasRenderingContext2D),
+                          images: Record<number, CanvasImageSource> = {}) {
+  // A page can select a different canvas between commands. Resolve that
+  // surface at dispatch, so an unmounted menu canvas is never reused.
+  const context = typeof source === "function" ? source : () => source;
+  const begin = (p: V2) => { const c = context(); c.beginPath(); c.moveTo(p.x, p.y); };
+  const stroke = (weight: number, ink: number) => {
+    const c = context();
+    c.strokeStyle = rgba(ink); c.lineWidth = weight; c.stroke();
+  };
+  const fill = (ink: number) => { const c = context(); c.fillStyle = rgba(ink); c.fill(); };
+  return {
+    "Path.save": () => context().save(),
+    "Path.restore": () => context().restore(),
+    "Path.clear": () => { const c = context(); c.save(); c.resetTransform(); c.clearRect(0, 0, c.canvas.width, c.canvas.height); c.restore(); },
+    "Path.translate": (at: V2) => context().translate(at.x, at.y),
+    "Path.rotate": (radians: number) => context().rotate(radians),
+    "Path.transform": (a: V2, b: V2, o: V2) => context().transform(a.x, a.y, b.x, b.y, o.x, o.y),
+    "Path.begin": begin,
+    "Path.to": (p: V2) => context().lineTo(p.x, p.y),
+    "Path.close": () => context().closePath(),
+    "Path.clip": () => context().clip(),
+    "Path.fill": fill,
+    "Path.stroke": stroke,
+    "Path.round": () => { const c = context(); c.lineCap = c.lineJoin = "round"; },
+    "Path.dash": (ink: number, gap: number, offset: number) => {
+      const c = context();
+      c.setLineDash([ink, gap]); c.lineDashOffset = offset;
+    },
+    "Path.line": (a: V2, b: V2, weight: number, ink: number) => {
+      begin(a); context().lineTo(b.x, b.y); stroke(weight, ink);
+    },
+    "Path.circle": (p: V2, r: number, weight: number, ink: number) => {
+      const c = context();
+      c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2);
+      if (weight > 0) stroke(weight, ink); else fill(ink);
+    },
+    "Path.rect": (p: V2, s: V2, ink: number) => { const c = context(); c.fillStyle = rgba(ink); c.fillRect(p.x, p.y, s.x, s.y); },
+    "Path.image": (id: number, p: V2, size: V2) => context().drawImage(images[id], p.x, p.y, size.x, size.y),
+    "Path.font": (name: string, align: CanvasTextAlign, baseline: CanvasTextBaseline) => {
+      const c = context();
+      c.font = name; c.textAlign = align; c.textBaseline = baseline;
+    },
+    "Path.text": (p: V2, label: string, ink: number, weight: number, outline: number) => {
+      const c = context();
+      if (weight > 0) { c.strokeStyle = rgba(outline); c.lineWidth = weight; c.strokeText(label, p.x, p.y); }
+      c.fillStyle = rgba(ink); c.fillText(label, p.x, p.y);
+    },
+  };
+}
+
+export function imageSurface(width: number, height: number, pixels: Uint8Array) {
+  const c = surface(width, height);
+  if (pixels.length !== width * height * 4) throw new Error("expected a full RGBA image");
+  const image = c.createImageData(width, height);
+  image.data.set(pixels);
+  c.putImageData(image, 0, 0);
+  return c.canvas;
+}

@@ -70,13 +70,43 @@ export async function webgpu(canvas: HTMLCanvasElement, passes: Pass[], o: Rende
   };
 }
 
+// A custom multi-pass renderer can use the same context and compiler as the
+// standard record passes without creating a second canvas or animation loop.
+export function glContext(gl: WebGL2RenderingContext): GLCtx {
+  const shader = (type: number, src: string) => {
+    const s = gl.createShader(type);
+    if (!s) throw new Error("could not create a WebGL shader");
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    return s;
+  };
+  function program(vs: string, fs: string) {
+    const p = gl.createProgram();
+    if (!p) throw new Error("could not create a WebGL program");
+    const stages: WebGLShader[] = [];
+    try {
+      stages.push(shader(gl.VERTEX_SHADER, vs));
+      stages.push(shader(gl.FRAGMENT_SHADER, fs));
+      for (const s of stages) gl.attachShader(p, s);
+      gl.linkProgram(p);
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        throw new Error([...stages.map(s => gl.getShaderInfoLog(s)), gl.getProgramInfoLog(p)].filter(Boolean).join("\n") || "WebGL link failed");
+      }
+      return p;
+    } catch (e) {
+      gl.deleteProgram(p);
+      throw e;
+    } finally {
+      for (const s of stages) gl.deleteShader(s);
+    }
+  }
+  return { gl, program };
+}
+
 export function webgl2(canvas: HTMLCanvasElement, passes: Pass[], o: RenderOpts = {}): Renderer | null {
   const gl = canvas.getContext("webgl2", { antialias: true, powerPreference: "high-performance" });
   if (!gl) return null;
-  const sh = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s);
-    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)!); return s; };
-  const program = (vs: string, fs: string) => { const p = gl.createProgram()!; gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
-    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)!); return p; };
+  const { program } = glContext(gl);
   const ps = passes.map(p => p.gl({ gl, program })).filter(Boolean) as GLPass[];
   gl.bindVertexArray(null);
   const [r, g, b] = o.clear ?? BG, dprOf = o.dpr ?? defaultDpr;
@@ -162,6 +192,10 @@ export const mat = {
     return zeroToOne ? [f/aspect,0,0,0, 0,f,0,0, 0,0,far*nf,-1, 0,0,far*near*nf,0]
                      : [f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)*nf,-1, 0,0,2*far*near*nf,0];
   },
+  ortho(halfHeight: number, aspect: number, near: number, far: number, zeroToOne: boolean) {
+    const nf = 1 / (near - far);
+    return [1/(halfHeight*aspect),0,0,0, 0,1/halfHeight,0,0, 0,0,(zeroToOne ? 1 : 2)*nf,0, 0,0,(zeroToOne ? near : far+near)*nf,1];
+  },
   lookAt(e: number[], c: number[], up: number[]) {
     const norm = (v: number[]) => { const l = Math.hypot(...v); return v.map(x => x / l); };
     const cross = (a: number[], b: number[]) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -176,8 +210,11 @@ export const mat = {
   },
 };
 // a camera: { eye, at, fovy, near, far }
-export type Camera = { eye: number[]; at: number[]; fovy: number; near: number; far: number };
-export const viewProj = (c: Camera, aspect: number, zeroToOne: boolean) => mat.mul(mat.persp(c.fovy, aspect, c.near, c.far, zeroToOne), mat.lookAt(c.eye, c.at, [0, 1, 0]));
+export type Camera = { eye: number[]; at: number[]; fovy: number; near: number; far: number; halfHeight?: number };
+export const projection = (c: Camera, aspect: number, zeroToOne: boolean) => c.halfHeight
+  ? mat.ortho(c.halfHeight, aspect, c.near, c.far, zeroToOne)
+  : mat.persp(c.fovy, aspect, c.near, c.far, zeroToOne);
+export const viewProj = (c: Camera, aspect: number, zeroToOne: boolean) => mat.mul(projection(c, aspect, zeroToOne), mat.lookAt(c.eye, c.at, [0, 1, 0]));
 
 // a unit box mesh: 36 vertices of position + normal
 export function boxMesh() {

@@ -132,6 +132,39 @@ test("portable starter needs only Kiln source and a manifest on both targets", a
   );
 });
 
+test("android target plans one APK, a valid package id and PNG-only images", async () => {
+  const dest = join(dir, "my-game");
+  expect(cli("new", dest, "--2d")).toMatchObject({ code: 0 });
+  const p = await project(dest, out);
+  expect(await prepare(p, "android", join(dir, "android-stage"))).toMatchObject({
+    target: "android",
+    binary: "my-game-android-arm64.apk",
+    archive: "my-game-android-arm64.apk",
+    package: "local.kiln.my_game",
+    orientation: "landscape",
+  });
+  expect(settings({ ...p, name: "1abc" } as typeof p).package).toBe("local.kiln.g1abc");
+  for (const bad of ["bad..id", "1abc.x", "single", "a.b-c", 7]) {
+    p.config.native = { package: bad };
+    expect(() => settings(p)).toThrow(/native.package/);
+  }
+  p.config.native = { package: "com.example.Game_2" };
+  expect(settings(p).package).toBe("com.example.Game_2");
+  p.config.native = { width: 180, height: 320 };
+  expect(settings(p).orientation).toBe("portrait");
+
+  const art = join(dir, "webp-game");
+  await scaffold(art);
+  await Bun.write(join(art, "tree.webp"), await new Bun.Image(await Bun.file(join(root, "examples/assets/art/tree.png")).bytes()).webp().bytes());
+  await Bun.write(join(art, "game.kiln"), (await Bun.file(join(art, "game.kiln")).text()).replace(/^/, 'asset tree "tree.webp"\n'));
+  const plan = await prepare(await project(art, out), "android", join(dir, "webp-stage"));
+  expect(plan.webp).toBe(false);
+  expect(await Bun.file(join(dir, "webp-stage/data/tree.webp.png")).exists()).toBe(true);
+
+  const usage = cli("build", dest, "--target", "ios");
+  expect(usage).toMatchObject({ code: 2, result: { error: "usage", fix: expect.stringContaining("android") } });
+});
+
 test("standard Kiln raster module tests still run independently of the games", async () => {
   const files = new Bun.Glob("*.kiln").scanSync(join(root, "std/raster"));
   const all = [];

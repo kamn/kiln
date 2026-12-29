@@ -1,0 +1,14 @@
+/* Common reset and accessibility behavior for standalone Kiln clients. */
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent }
+body, html {
+  margin: 0; height: 100%; overflow: hidden;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+body > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: 0 }
+body > main, body > main > div, #loading { position: fixed; inset: 0; pointer-events: none }
+[hidden] { display: none !important }
+button, input { pointer-events: auto; color: inherit; font: inherit; cursor: pointer; touch-action: manipulation }
+button { padding: 0; border: 0; background: none; appearance: none }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}

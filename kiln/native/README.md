@@ -49,6 +49,7 @@ Open the HTML path printed by each build. Use the same project directory with `-
 | `macos` | Ad hoc signed app and ZIP for the host architecture | Apple Silicon Mac, Apple command line tools, pkg-config, SDL3, and libwebp for WebP images |
 | `linux` | x86-64 folder and tar.gz for Linux and Steam Deck | Zig, CMake, pkg-config and a CMake build tool such as Make |
 | `windows` | x86-64 GUI executable, data folder and ZIP | Zig, CMake and a CMake build tool |
+| `android` | One signed arm64 APK (Android 8.0+) | Android SDK with an NDK, build-tools and a platform, a JDK 17 or later, and CMake |
 
 The native build scripts run on Apple Silicon macOS and x86-64 Linux. Use Bun, curl and Python 3.12 or later. On the development Mac we used Bun 1.4.2, Python 3.15, Zig 0.17.1 and CMake 4.4.2. For example, Homebrew users can install the native build dependencies with `brew install python cmake pkgconf sdl3 webp zig`.
 
@@ -65,6 +66,61 @@ bun src/cli.ts build examples/asteroids --target web --out build/games/web
 `bun run sounds` generates the two ignored Asteroids WAV files on a fresh checkout. [Asteroids](../examples/asteroids/game.kiln) reuses the original simulation and adds Kiln artwork. Use left and right to turn, up to thrust and Space to fire. On a controller use the left stick, A and X.
 
 Build output is JSON. Native results include `out` for the executable, `archive` for distribution, byte count and SHA-256. Give players the entire archive. Keep the data folder with the executable. The builder stages before replacing a managed target directory. It refuses an existing output without a matching project and target marker. Keep personal files outside that directory.
+
+## Android
+
+`bun src/cli.ts build my-game --target android` writes `build/android/my-game/my-game-android-arm64.apk`. Install it with `adb install -r <apk>`. There is no Gradle step: the build compiles the same player with the NDK, adds a cached `libSDL3.so` and SDL's Java (built once per SDL, NDK and platform version), then aligns and signs the APK.
+
+- The build finds the SDK through `ANDROID_HOME`, `ANDROID_SDK_ROOT` or the default location (`~/Library/Android/sdk` on macOS), takes the newest NDK unless `ANDROID_NDK_HOME` names one, and finds the JDK through `JAVA_HOME` or `PATH`.
+- Without configuration, the APK is signed with a debug key kept in the native cache. Deleting the cache creates a new key, and Android then refuses to update installs signed with the old one. For a release key, set `KILN_ANDROID_KEYSTORE`, `KILN_ANDROID_KEY_ALIAS` and `KILN_ANDROID_KEYSTORE_PASS`.
+- The package name is `local.kiln.<name>`. Set `native.package` in `kiln.json`, for example `com.example.mygame`, before publishing.
+- The game runs full screen and is locked to landscape or portrait by its native width and height. Taps arrive as the pointer and `Mouse0`. Gamepads and keyboards use the usual bindings. Back acts as Escape.
+- Not yet: on-screen touch thumbsticks and buttons, Play Store bundles (AAB), other ABIs, and safe-area insets. `bun run android:test` builds four projects, checks the APKs and, when `adb` lists a device or emulator, runs two of them.
+
+### UTC input for Android and desktop
+
+The SDL player supplies `clock-utc:point` to a game that declares that action. The two components carry a UTC day since 1970-01-01 and seconds within that day. Both come from one [SDL_GetCurrentTime](https://wiki.libsdl.org/SDL3/SDL_GetCurrentTime) call just before the live tick. The offset has 1/128-second resolution. This keeps both components exact in the input record, including after 2038. There is no background process or additional Android permission.
+
+```kiln
+use std.clock
+input Pad { cursor:point clock-utc:point }
+resource Last persist { day:i32 -1 second:i32 }
+: tick ( World -- World ) +Pad +Last
+  Pad.clock-utc utc-stamp :> now
+  now utc-valid? [
+    Last.day Last.second i>f UtcStamp :> prior
+    prior now utc-elapsed :> seconds
+    prior utc-valid? not seconds 0 i> or [
+      # Advance the simulation by seconds here before saving the new anchor.
+      now.day Last.set-day now.second f>i Last.set-second
+    ] when
+  ] when ;
+export tick
+```
+
+* Read the sample in `tick`. Input memory has no measurement during `reset`. The first tick after launch or resume carries current UTC. The SDL player restores persisted fields before that first live tick.
+* [std.clock](../std/clock.kiln) validates the pair and computes elapsed whole seconds, saturating at the largest signed 32-bit value. Missing readings, duplicate times and backward changes produce a zero interval. Keep the previous checkpoint on a rollback. A user or the network can change the [Android wall clock](https://developer.android.com/reference/android/os/SystemClock). A forward jump cannot establish how much time truly passed.
+* Only the live SDL player samples real time. Native `--headless` and `--self-test` leave the pair at `[-1,-1]` on a tick without a recording. Native `--inputs` uses exactly the supplied bytes. In a shared project, declare the ordinary cursor first because the standard web player routes the pointer to the first point action and supplies no UTC.
+* Use one source for each interval. Applying both frame ticks and elapsed time would pay twice. Keep the checkpoint and the corresponding game state together. Break long absences into bounded batches and save how far each batch got.
+
+The [clock example](../examples/clock/game.kiln) shows the clock, first gap and total. Tap to switch between seconds of day and a UTC time. Close the process and start it again to check the saved interval.
+
+```sh
+kiln test std/clock.kiln
+kiln test examples/clock/game.kiln --all
+kiln play examples/clock/game.kiln --entities 1 --script examples/clock/game.scenario.json
+kiln build examples/clock --target android
+```
+
+## Saved preferences
+
+The live SDL player keeps `persist` fields in `profile` under the game's SDL preference directory. Keep the game name and field names stable. A resource such as `resource Bonus persist i32` uses the key `Bonus`. A field in `resource Run persist { points:i32 lives:i32 3 }` uses `Run.points` or `Run.lives`. The player restores fields after initialization, before `configure` and the first tick. A new field keeps its starting value.
+
+Records and vectors use dotted leaf names such as `Run.pilot.pos.x`. A fixed array uses a length such as `Run.team.len len:4 2`, followed by the active elements at `Run.team.0` and `Run.team.1`. Element records add their field names to that path. A capacity increase keeps the saved length, unless the array was full when saved and `reset` fills it now: its new slots then keep their reset values. Arrays inside another array's elements always keep their length. A decrease keeps the prefix that fits. The reader validates the old length against the stored capacity before trimming. Keep paths and import aliases stable across builds. A renamed field requires an explicit migration.
+
+[The reader](src/profile.hpp) accepts the original key and integer pairs in any order. The versioned format records a field count, types, numeric bits and enum variant names. Legacy profiles had no types or variant names, so keep the original scalar types and enum order while upgrading them. The first changed save after a schema upgrade keeps the old file in `profile.bak`. Writes go through a temporary file and a rename.
+
+A failed read, unsupported version, incompatible field or profile with no recognized keys leaves the existing file untouched. The game can still run with its initial values. Recover using the original build and a copy of the profile. Headless runs leave the player's preferences alone.
 
 ## What the player accepts
 

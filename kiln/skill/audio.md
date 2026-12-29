@@ -30,3 +30,32 @@ test hums          { 3 Entity 1.0 2.0 Pos 4.0 0.0 Vel }  [ whirr ]  =>  { }  emi
 ```
 
 A failed `emits` is `{"test":"hard-landing","status":"fail","error":"emits","message":"expected { ... } but the test emitted { ... }"}` (assets print as handles). Host side: `runtime/audio.ts` (`createAudio`, call `tick(time)` after every sim tick).
+
+## Custom web renderers
+
+`session.attachAudio({ sounds })` takes audio assets by path as bytes or URLs.
+Unpack base64 with `Kiln.b64` first. Call `audio.unlock()` on a user gesture.
+`session.step(input, true, late)` reads and plays the tick once. Pass the loop's
+lateness in seconds and avoid playing the command list again in the render pass.
+
+```ts
+const audio = session.attachAudio({ sounds, stems: [calm, action], muteWhenHidden: true })
+audio.setStem(calm, 1)
+audio.setStem(action, 0)
+// On entering combat, fade levels on the same music clock.
+audio.setStem(calm, 0, 0.4)
+audio.setStem(action, 1, 0.4)
+```
+
+Stem IDs are asset handles. Each stem starts silent unless given a level. They
+start together after decoding and loop at the shortest duration. A missing
+layer leaves the set silent and records the failure in `audio.stats.errors`.
+The single `music` port remains independent. For a menu cue, use `audio.play(id)`
+or the optional `audio.synth` instruments after unlocking. The optional
+`playback` callback can set volume, delay in seconds or spatialization per
+merged command. Call `audio.dispose()` when discarding the session.
+
+A [linked web client](web-client.md) can use `Mixer` from `std.web` and
+the `Score` draw list from `std.score`. Keep asset selection, envelopes,
+music transitions and cue timing in Kiln. The web runtime handles the
+audio context, buses, decoding, scheduling and synchronized playback.

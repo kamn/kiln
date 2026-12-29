@@ -21,6 +21,7 @@ Version 0.x. Expect breaking changes. The meanings of the error codes (K-codes) 
 | Headless (Bun) | supported: tests, props, replays, `play`, `critic`, `prove` |
 | Web (one HTML file, WebGPU with WebGL2 fallback) | supported |
 | Native desktop (Linux, macOS, Windows via SDL3) | preview |
+| Android (arm64 APK via SDL3, no Gradle) | preview |
 
 The code in this repository is written by AI agents and reviewed by the owner.
 

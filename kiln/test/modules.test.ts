@@ -1,6 +1,6 @@
 // Modules (src/modules.ts), the tools that follow imports, and the std library (kiln/std/).
 import { test, expect, afterAll } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { compile } from "../src/compile";
@@ -147,7 +147,9 @@ test("errors inside an imported file carry that file and its line", () => {
   expect(cli("check", "priv.kiln").lines[0].file).toBe("priv.kiln");
   // missing files and bad use syntax
   expect(build(put("missing.kiln", 'use "lib/nope.kiln"\n')).errors[0]).toMatchObject({ error: "K120 unresolved-import", at: { line: 1, col: 5 } });
-  expect(build(put("missing2.kiln", "use std.nope\n")).errors[0].fix).toContain("std.array std.canvas std.geom std.grid std.math std.noise std.physics2d std.physics3d std.random std.raster std.raster3d std.scene3d std.sort std.text std.tiles std.tween");
+  const modules = readdirSync(join(root, "std")).filter(f => f.endsWith(".kiln")).sort()
+    .map(f => "std." + f.slice(0, -5));
+  expect(build(put("missing2.kiln", "use std.nope\n")).errors[0].fix).toContain(modules.join(" "));
   expect(build(put("badsyntax.kiln", "use collide\n")).errors[0].error).toBe("K120 unresolved-import");
 });
 
@@ -244,13 +246,15 @@ test("the edit hook rechecks the examples that import an edited std module", asy
 
 // ---------------------------------------------------------------- the std library
 
-for (const m of ["math", "tween", "random", "grid", "tiles"])
+for (const [m, minimum] of Object.entries({
+  math: 16, tween: 16, random: 16, grid: 16, tiles: 16, transform: 3, stage: 2, store: 2,
+}))
   test(`std.${m}: its own test blocks pass`, async () => {
     const c = build(join(root, `std/${m}.kiln`));
     expect(c.errors).toEqual([]);
     const rs = await runTests(c);
     expect(rs.filter(r => r.status !== "pass")).toEqual([]);
-    expect(rs.length).toBeGreaterThan(15);
+    expect(rs.length).toBeGreaterThanOrEqual(minimum);
   });
 
 // std.grid's A* has its own test blocks; here random mazes are driven through exports and compared with a
@@ -394,3 +398,25 @@ test("scenes.kiln: importing std.random keeps the snapshot layout and every stat
   expect(a.hs).toEqual(b.hs);
   expect(new Set(a.hs).size).toBeGreaterThan(100); // the game actually ran
 }, 30000);
+
+test("K123 respects another module's parameters, scoped locals and device ports", () => {
+  put("lib/locals.kiln", "private : prev ( -- i32 ) 4 ;\nprivate : sample ( -- ) ;\n");
+  const base = 'use "lib/locals.kiln"\n';
+  expect(build(put("scoped.kiln", base + `
+device Output { sample ( i32 -- ) }
+: distance ( prev:v2 -- f32 ) prev.x prev.y f+ ;
+: echo ( x:i32 -- i32 ) x :> prev prev ;
+`)).errors).toEqual([]);
+  expect(build(put("escape.kiln", base + ": x ( -- i32 ) true [ 1 :> prev prev drop ] when prev ;")).errors[0]).toMatchObject({ name: "prev", error: "K123 private-name" });
+});
+
+test("a private helper can call a same-named device port", () => {
+  put("lib/ports.kiln", `
+device Draw { band ( x:f32 -- ) }
+private : band ( -- ) 0.5 Draw.band ;
+: bands ( -- ) +Draw band band ;
+`);
+  const c = build(put("pair.kiln", 'use "lib/ports.kiln"\nlayer View Draw draw-list ;\nexpose bands\n'));
+  expect(c.errors).toEqual([]);
+  expect(c.memory?.records?.[0]?.port).toBe("band");
+});

@@ -42,6 +42,8 @@ class Controls {
     abi::Focus focus{};
     abi::V movement{};
     bool triggerOnly = false;
+    // Non-null only for interactive play in a game that asks for UTC.
+    uint8_t *utc = nullptr;
     Machine &vm;
     Audio &audio;
     void bind();
@@ -54,7 +56,7 @@ class Controls {
     abi::View view = initialView();
     Status status;
     bool exit = false, fullscreen = false;
-    Controls(Machine &sim, Audio &sound);
+    Controls(Machine &sim, Audio &sound, bool realtime = false);
     void sync(const Graphics &gfx);
     void update(const Sample &pad);
     void key(const std::string &code, bool down);

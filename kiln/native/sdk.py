@@ -1,11 +1,15 @@
 """Fetch pinned build tools into build/ only. No system installs."""
 
 import concurrent.futures
+import fcntl
+import functools
 import hashlib
 import io
 import json
 import os
 import platform
+import re
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -330,3 +334,102 @@ set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
     )
     run(["cmake", "--build", out, "--parallel", "4", "--target", "SDL3-static"])
     return out
+
+
+ANDROID_API = 26  # minSdk: AAudio, and nearly every active device
+
+
+# Android: the installed SDK provides the NDK, build-tools, a platform jar
+# and a JDK. Nothing is downloaded except the pinned SDL sources.
+@functools.cache
+def android_tools():
+    def newest(d, pattern="*"):
+        found = sorted(d.glob(pattern), key=lambda p: [int(x) for x in re.findall(r"\d+", p.name)])
+        return found[-1] if found else None
+
+    home = next(
+        (Path(v).expanduser() for v in (os.getenv("ANDROID_HOME"), os.getenv("ANDROID_SDK_ROOT")) if v),
+        Path("~/Library/Android/sdk" if platform.system() == "Darwin" else "~/Android/Sdk").expanduser(),
+    )
+    ndk = Path(os.environ["ANDROID_NDK_HOME"]) if os.getenv("ANDROID_NDK_HOME") else newest(home / "ndk")
+    build = newest(home / "build-tools")
+    jar = newest(home / "platforms", "android-*")
+    missing = [
+        (name, pkg)
+        for name, pkg, ok in (
+            ("Android NDK", "ndk;28.2.13676358", ndk and (ndk / "build/cmake/android.toolchain.cmake").is_file()),
+            ("Android build-tools", "build-tools;36.1.0", build and (build / "aapt2").is_file()),
+            ("Android platform", "platforms;android-36", jar and (jar / "android.jar").is_file()),
+        )
+        if not ok
+    ]
+    if missing:
+        name, pkg = missing[0]
+        raise RuntimeError(
+            f"{name} not found under {home}. Install it with: sdkmanager '{pkg}' "
+            "(or set ANDROID_HOME / ANDROID_NDK_HOME)"
+        )
+    java_home = os.getenv("JAVA_HOME")
+    jdk = {}
+    for t in ("javac", "keytool"):
+        path = Path(java_home, "bin", t) if java_home else shutil.which(t)
+        # macOS ships a /usr/bin/javac stub that only prompts to install Java.
+        if not path or subprocess.run([str(path), "-version" if t == "javac" else "-help"], capture_output=True).returncode:
+            raise RuntimeError(f"{t} not found. Install a JDK 17 or later, or set JAVA_HOME")
+        jdk[t] = Path(path)
+    host = "darwin-x86_64" if platform.system() == "Darwin" else "linux-x86_64"  # universal on Apple Silicon
+    return {
+        "ndk": ndk,
+        "clang": ndk / f"toolchains/llvm/prebuilt/{host}/bin/clang",
+        "build": build,
+        "jar": jar / "android.jar",
+        "target_api": int(re.findall(r"\d+", jar.name)[0]),  # targetSdk: the installed platform
+        **jdk,
+    }
+
+
+@functools.cache
+def android_sdl():
+    """libSDL3.so and SDL's Java as classes.dex, built once per SDL, NDK and platform."""
+    tools = android_tools()
+    out = BUILD / "android" / f"{SDL.name}-{tools['ndk'].name}-{tools['target_api']}"
+    so, dex = out / "lib/libSDL3.so", out / "classes.dex"
+    if so.is_file() and dex.is_file():
+        return out
+    sdl_sources()
+    off = ["-DSDL_" + k + "=OFF" for k in ("STATIC", "TESTS", "TEST_LIBRARY", "INSTALL", "EXAMPLES", "VULKAN", "GPU", "RENDER_GPU", "CAMERA", "ANDROID_JAR")]
+    run(
+        [
+            "cmake", "-S", SDL, "-B", out / "cmake",
+            "-DCMAKE_BUILD_TYPE=MinSizeRel",
+            "-DCMAKE_TOOLCHAIN_FILE=" + str(tools["ndk"] / "build/cmake/android.toolchain.cmake"),
+            "-DANDROID_ABI=arm64-v8a",
+            f"-DANDROID_PLATFORM=android-{ANDROID_API}",
+            "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384",
+            "-DSDL_SHARED=ON",
+            *off,
+        ]
+    )
+    run(["cmake", "--build", out / "cmake", "--parallel", "4", "--target", "SDL3-shared"])
+    so.parent.mkdir(parents=True, exist_ok=True)
+    run([tools["clang"].parent / "llvm-strip", "--strip-unneeded", out / "cmake/libSDL3.so", "-o", so])
+    classes = out / "classes"
+    java = sorted((SDL / "android-project/app/src/main/java/org/libsdl/app").glob("*.java"))
+    run([tools["javac"], "-source", "8", "-target", "8", "-nowarn", "-Xlint:-options", "-bootclasspath", tools["jar"], "-d", classes, *java])
+    run([tools["build"] / "d8", "--release", "--min-api", ANDROID_API, "--lib", tools["jar"], "--output", out, *sorted(classes.rglob("*.class"))])
+    return out
+
+
+def android_keystore(tools):
+    """A debug key generated once in the cache. Its password is not a secret."""
+    store = BUILD / "android/debug.keystore"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    with (BUILD / ".sdk.lock").open("a") as lock:  # concurrent first builds share one key
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not store.is_file():
+            temp = store.with_suffix(".part")
+            temp.unlink(missing_ok=True)
+            run([tools["keytool"], "-genkeypair", "-keystore", temp, "-alias", "kiln-debug", "-keyalg", "RSA",
+                 "-keysize", "2048", "-validity", "10000", "-dname", "CN=Kiln Debug", "-storepass", "android", "-keypass", "android"])
+            temp.replace(store)
+    return store

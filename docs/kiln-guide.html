@@ -321,7 +321,7 @@ ul.notyet li { break-inside: avoid; }
 
   <h3>Records and enums</h3>
   <p>A record is a plain value copied on the stack; records nest, and a type must be declared before it is used. An enum is a tagged union whose variants may carry fields. Constructors are words named after the type and take the flattened fields. Enums have no field reads: <code>match</code> on them.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 250</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 254</p>
 <pre><code data-k>record Hit  { a:i32 b:f32 }
 record Shot { hit:Hit at:v2 }                 # records nest; declare before use
 enum ShipState { Alive | Dead { timer:i32 } }
@@ -354,7 +354,7 @@ test dead-alive  { 120 Dead }  [ alive? ]  =&gt;  { false } ;</code></pre>
 
   <h3>Arrays and data tables</h3>
   <p><code>T[N]</code> is a fixed-capacity array: a length and <code>N</code> elements, flattened into slots and copied by value like a record, so it fits on the stack, in a component (one column per slot: <code>Bag.len Bag.0.id ...</code>), in snapshots, the hash and hot reload. Its cost grows with <code>N</code>, so capacity times element slots is capped at 256. <code>at</code>, <code>set</code> and <code>swap-remove</code> trap with K204 out-of-range on a bad index in every build; <code>push</code> and <code>pop</code> raise the typed fails <code>Full</code> and <code>Empty</code>.</p>
-<p class="label src">Compiles, tests pass · skill/arrays-data.md line 28</p>
+<p class="label src">Compiles, tests pass · skill/arrays-data.md line 37</p>
 <pre><code data-k>record Item { id:i32 qty:i32 }
 component Bag Item[4]                               # columns Bag.len Bag.0.id Bag.0.qty ... Bag.3.qty
 
@@ -373,7 +373,7 @@ test drop-it     { [ 7 2 Item  9 5 Item ] Item[4] Bag }  [ drop-first ]  =&gt;  
 test ops         { [ 3 1 2 ] i32[4] }  [ :&gt; a  a len  a cap  a 1 at  a sum  a 2 index-of ]  =&gt;  { 3 4 1 6 2 } ;
 test pop-it      { [ 3 1 ] i32[4] }  [ [ pop ] Empty [ 0 ] catch ]  =&gt;  { [ 3 ] i32[4] 1 } ;</code></pre>
   <p><code>T[]</code> is a data table: constant rows written in the source or loaded at compile time from JSON, CSV or a Tiled map (tile layers become an <code>i32</code> grid with width and height constants, object layers a table of records). Tables sit in a read-only data segment, outside the state; malformed data is K114 with the data file's line. <code>Str</code> handles carry dialogue and names from those tables.</p>
-<p class="label src">Compiles, tests pass · skill/arrays-data.md line 69</p>
+<p class="label src">Compiles, tests pass · skill/arrays-data.md line 78</p>
 <pre><code data-k>enum Kind { Coin | Slime }
 record Wave { count:i32 delay:f32 }
 record Line { who:Str says:Str }
@@ -402,7 +402,7 @@ test same-who   { lines 0 at .who  lines 1 at .who }  [ i= ]  =&gt;  { false } ;
   ensures  predicate
   body ;</code></pre>
   <p>Unnamed inputs stay on the stack. Named inputs are taken off the stack and bound, and each use pushes a copy. <code>:&gt;</code> binds the top of the stack partway through a body. Prefer names when a value is used more than once; that is what keeps shuffles out (rule K002).</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 89</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 91</p>
 <pre><code data-k>const G 30.0
 
 : double ( f32 -- f32 )  2.0 f* ;                    # unnamed input stays on the stack
@@ -427,10 +427,10 @@ test flip-it    { 1 2 }          [ flip ]    =&gt;  { 2 1 } ;</code></pre>
       <tr><td><code>fabs fneg fsqrt ffloor</code></td><td><code>( f32 -- f32 )</code></td></tr>
       <tr><td><code>fclamp</code></td><td><code>( x lo hi -- f32 )</code> = min(max(x, lo), hi)</td></tr>
       <tr><td><code>f= f&lt; f&gt; f&lt;= f&gt;=</code></td><td><code>( f32 f32 -- bool )</code></td></tr>
-      <tr><td><code>i+ i- i* i/ imod</code></td><td><code>( i32 i32 -- i32 )</code> (u32 accepted; <code>i/ imod</code> are signed)</td></tr>
-      <tr><td><code>i= i&lt; i&gt; i&lt;= i&gt;=</code></td><td><code>( i32 i32 -- bool )</code>; <code>i=</code> also takes two values of one enum (<code>s Alive i=</code>): equal tag and payload</td></tr>
+      <tr><td><code>i+ i- i* i/ imod</code></td><td><code>( i32 i32 -- i32 )</code> <code>i+ i- i*</code> also take u32. <code>i/ imod</code> are signed and refuse u32 (K101): use <code>n/</code>, and <code>a  a b n/ b n*  n-</code> for the remainder</td></tr>
+      <tr><td><code>i= i&lt; i&gt; i&lt;= i&gt;=</code></td><td><code>( i32 i32 -- bool )</code>, signed: a u32 is K101 except in <code>i=</code>, use <code>n&lt; n&gt; n&lt;= n&gt;=</code>; <code>i=</code> also takes two values of one enum (<code>s Alive i=</code>): equal tag and payload</td></tr>
       <tr><td><code>and or</code> / <code>not</code></td><td><code>( bool bool -- bool )</code> / <code>( bool -- bool )</code> (bool only, not bitwise). <b>No short-circuit</b>: both operands are computed before <code>and</code>/<code>or</code> runs; guard a trap (<code>i/</code> by 0) with <code>if</code></td></tr>
-      <tr><td><code>i&gt;f</code> <code>f&gt;i</code></td><td><code>( i32 -- f32 )</code> <code>( f32 -- i32 )</code>. <code>f&gt;i</code> truncates toward zero and <b>saturates, never traps</b> (wasm <code>i32.trunc_sat_f32_s</code>): NaN → 0, ≥ 2^31 → 2147483647, ≤ -2^31 → -2147483648</td></tr>
+      <tr><td><code>i&gt;f</code> <code>f&gt;i</code></td><td><code>( i32 -- f32 )</code> <code>( f32 -- i32 )</code>. A u32 needs <code>u&gt;f</code> (K101). <code>f&gt;i</code> truncates toward zero and <b>saturates, never traps</b> (wasm <code>i32.trunc_sat_f32_s</code>): NaN → 0, ≥ 2^31 → 2147483647, ≤ -2^31 → -2147483648</td></tr>
       <tr><td><code>u32</code> <code>u&gt;f</code> <code>u32&gt;unit</code></td><td><code>( i32 -- u32 )</code> <code>( u32 -- f32 )</code> <code>( u32 -- f32 )</code> top 24 bits / 2^24 in [0,1)</td></tr>
       <tr><td><code>xor</code> / <code>shl shr</code></td><td><code>( u32 u32 -- u32 )</code> / <code>( u32 i32 -- u32 )</code> (shr is logical)</td></tr>
       <tr><td><code>v2.scale v3.scale</code></td><td><code>( V f32 -- V )</code></td></tr>
@@ -441,7 +441,9 @@ test flip-it    { 1 2 }          [ flip ]    =&gt;  { 2 1 } ;</code></pre>
       <tr><td><code>entity-count</code></td><td><code>( -- i32 )</code> the <code>n</code> passed to the export. **Only in a program that declares a <code>font</code>** (it belongs to the UI words, <code>skill/ui.md</code>); K110 otherwise</td></tr>
       <tr><td><code>n Entity</code></td><td><code>( i32 -- Entity )</code>; an Entity is accepted wherever an i32 is: <code>e 2 i=</code>, <code>e i&gt;f</code></td></tr>
       <tr><td><code>empty-world</code></td><td><code>( -- World )</code> clears every entity now (lifecycle programs only; see Entity lifecycle)</td></tr>
-      <tr><td><code>T@</code> <code>T!</code></td><td><code>( e:Entity -- T )</code> <code>( v:T e:Entity -- )</code> +World !NoEntity: the escape hatch (<code>skill/world.md</code>)</td></tr>
+      <tr><td><code>T@</code> <code>T!</code></td><td><code>( e:Entity -- T )</code> <code>( v:T e:Entity -- )</code> +World !NoEntity. Either accepts an <code>EntityRef</code> too.</td></tr>
+      <tr><td><code>entity-ref</code> / <code>resolve-ref</code></td><td><code>( Entity -- EntityRef )</code> / <code>( EntityRef -- Entity )</code> +World !NoEntity. Keep a target across despawns using [checked references](skill/world.md#checked-entity-references).</td></tr>
+      <tr><td><code>no-ref</code> / <code>ref-alive?</code></td><td><code>( -- EntityRef )</code> / <code>( EntityRef -- bool )</code>. Only <code>ref-alive?</code> needs <code>+World</code>.</td></tr>
       <tr><td><code>len cap at set push pop clear swap-remove index-of sum</code></td><td>arrays <code>T[N]</code> and data tables <code>T[]</code> (<code>skill/arrays-data.md</code>)</td></tr>
       <tr><td><code>each-in find count</code></td><td><code>arr [ q ] each-in</code> and friends (<code>skill/arrays-data.md</code>)</td></tr>
       <tr><td><code>concat text-push text-slice text-at text-len fmt-int fmt-fixed</code></td><td>runtime text: <code>( Text Text -- Text )</code> ... (<code>skill/text.md</code>)</td></tr>
@@ -449,7 +451,7 @@ test flip-it    { 1 2 }          [ flip ]    =&gt;  { 2 1 } ;</code></pre>
   </table></div>
   <p class="note">Checked against the compiler: <code>entity-count</code> is only known in programs that declare a <code>font</code> (a UI); elsewhere it is K110.</p>
   <p>Arithmetic keeps the type of its first input. The math words (<code>fsin fcos fatan2 fmod</code>) are built from exactly specified f64 operations, so they give the same bits on every host.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 139</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 143</p>
 <pre><code data-k>: add2 ( a:v2 b:v2 -- v2 )  a.x b.x f+  a.y b.y f+  v2 ;
 : rand-bits ( x:u32 -- u32 )  x  x 13 shl xor ;
 : half ( i:i32 -- f32 )  i i&gt;f 2.0 f/ ;
@@ -485,7 +487,7 @@ test dist-345    { 4.0 6.0 v2  1.0 2.0 v2 }  [ v2.dist ]  =&gt;  { 5.0 } ;</code
       <tr><td><code>x { A [ ... ] B [ ... ] } match</code></td><td>see Records, enums and match</td></tr>
     </tbody>
   </table></div>
-<p class="label src">Compiles, tests pass · SKILL.md line 211</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 215</p>
 <pre><code data-k>: bounce-floor ( y:f32 vy:f32 -- f32 f32 )
   y 0.0 f&lt;  [ 0.0  vy fabs ]  [ y vy ]  if ;
 : cap ( v:f32 -- f32 )  v  v 10.0 f&gt;  [ drop 10.0 ] when ;
@@ -496,13 +498,13 @@ test cap-low      { 3.0 }   [ cap ]  =&gt;  { 3.0 } ;
 test inc-false    { 1 false }  [ inc-unless ]  =&gt;  { 2 } ;</code></pre>
 
   <h3>Shuffles are rejected</h3>
-<p class="label src">Fails with K105 · skill/errors.md line 95</p>
+<p class="label src">Fails with K105 · skill/errors.md line 96</p>
 <pre><code data-k data-expect="K105">: aim ( a:f32 b:f32 -- f32 )  a b over f- ;</code></pre>
   <p>The fix is to say what each value is: <code>: aim ( a:f32 b:f32 -- f32 )  b a f- ;</code>.</p>
 
   <h3>match</h3>
   <p>One arm per variant; each arm gets the variant's fields on the stack, and all arms must leave the same types (see <code>alive?</code> and <code>tick-respawn</code> in <a href="#types">Types</a>). A missing variant is K108.</p>
-<p class="label src">Fails with K108 · SKILL.md line 293</p>
+<p class="label src">Fails with K108 · SKILL.md line 297</p>
 <pre><code data-k data-expect="K108">enum Light { Red | Green | Blue }
 : go? ( l:Light -- bool )  l { Red [ false ] Green [ true ] } match ;</code></pre>
 
@@ -510,7 +512,7 @@ test inc-false    { 1 false }  [ inc-unless ]  =&gt;  { 2 } ;</code></pre>
     <div class="yes"><h4>Works</h4><ul><li><code>dup drop swap</code>; <code>if when unless match</code></li><li><code>each each-pair catch provide</code></li><li>Quotations in <code>requires</code>/<code>ensures</code></li><li><code>call dip keep bi tri bi* bi@ v2.bi</code>, stored quotations, quotation types <code>q:[ i32 -- i32 ]</code> on inline words</li><li><code>times</code>, <code>while max N</code></li></ul></div>
     <div class="no"><h4>Not yet (<a href="#rm-combinators">R1</a>)</h4><ul><li>Quotations that outlive their word (closures)</li></ul></div>
   </div>
-<p class="label src">Fails with K100 · SKILL.md line 226</p>
+<p class="label src">Fails with K100 · SKILL.md line 230</p>
 <pre><code data-k data-expect="K100">: pick-q ( b:bool -- i32 )  [ 1 ] [ 2 ] :&gt; no :&gt; yes  b yes no if ;   # if takes literal quotations, not stored ones</code></pre>
 
   <h3>Quotation values</h3>
@@ -612,21 +614,21 @@ test twice-f32  { 3.0 }  [ [ 2.0 n* ] twice ]  =&gt;  { 12.0 } ;</code></pre>
 
   <h3>Raising and catching</h3>
   <p><code>error Name</code> declares an error. <code>Name fail</code> raises it; the word must declare <code>!Name</code> or catch it. The handler of <code>catch</code> gets the body's input stack and must leave the same types.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 506</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 529</p>
 <pre><code data-k>error Neg
 : checked ( x:f32 -- f32 ) !Neg  x 0.0 f&lt;  [ Neg fail ]  [ x ]  if ;
 : safe ( f32 -- f32 )  [ checked ] Neg [ drop 0.0 ] catch ;
 test safe-neg  { -1.0 }  [ safe ]  =&gt;  { 0.0 } ;
 test safe-pos  { 2.0 }   [ safe ]  =&gt;  { 2.0 } ;</code></pre>
-<p class="label src">Fails with K103 · skill/errors.md line 66</p>
+<p class="label src">Fails with K103 · skill/errors.md line 67</p>
 <pre><code data-k data-expect="K103">error Neg
 : checked ( x:f32 -- f32 ) !Neg  x 0.0 f&lt;  [ Neg fail ]  [ x ]  if ;
 : unsafe ( f32 -- f32 )  checked ;</code></pre>
-<p class="label src">Fails with K102 · skill/errors.md line 72</p>
+<p class="label src">Fails with K102 · skill/errors.md line 73</p>
 <pre><code data-k data-expect="K102">device Time { dt ( -- f32 ) }
 layer Host  Time arg ;
 : fall ( y:f32 -- f32 )  y Time.dt f- ;</code></pre>
-<p class="label src">Fails with K104 · skill/errors.md line 78</p>
+<p class="label src">Fails with K104 · skill/errors.md line 79</p>
 <pre><code data-k data-expect="K104">device Time { dt ( -- f32 ) }
 layer Host  Time arg ;
 : still ( y:f32 -- f32 ) +Time  y ;</code></pre>
@@ -661,7 +663,7 @@ test pool-full   { }  [ spawn3 ]  =&gt;  { -7 Entity } ;</code></pre>
   <div class="eyebrow">8 · Reference <span class="badge partly">partly</span></div>
   <h2>Handlers and layers</h2>
   <p>A handler implements a device. It can be written in Kiln, with its own state, or be built in. A layer picks one handler for each device; the first layer is the default for exports, tests and words outside <code>provide</code>. Because every layer is known when the game is compiled, a call to <code>Rng.unit</code> compiles to a direct call to <code>seeded.unit</code>. There is no service lookup at runtime.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 453</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 476</p>
 <pre><code data-k>device Rng  { unit ( -- f32 ) }
 device Time { dt ( -- f32 ) }
 
@@ -708,7 +710,7 @@ test fixed-step  { }  [ step ]  =&gt;  { 1/60 } ;</code></pre>
   <div class="eyebrow">9 · Reference <span class="badge works">works</span></div>
   <h2>Components and systems</h2>
   <p>A <code>system</code> is a word over one entity's components. Its inputs say which components it reads; its outputs say which it writes, in signature order. <code>[ sys ] each</code> runs it over the world. A system is also a plain word, which is how tests call it.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 300</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 304</p>
 <pre><code data-k>component Pos  v3                         # columns Pos.x Pos.y Pos.z
 component Vel  v3
 component Spin { angle:f32 rate:f32 }     # inline record
@@ -731,7 +733,7 @@ test spin-advances  { 1.0 30.0 Spin }  [ spin ]  =&gt;  { 1.5 30.0 Spin } ;</cod
 
   <h3>Lifecycle: spawn, despawn, where</h3>
   <p>Give a device the built-in <code>world</code> handler and the program gets a lifecycle. Systems never create or delete entities directly: they emit commands, and the commands are applied at the end of the export call, in order. Systems only visit live entities that hold their components, filtered further by <code>where with</code> and <code>where without</code>. The tick runs systems in the order written; there is no scheduler, so the order is part of the code.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 358</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 362</p>
 <pre><code data-k>component Pos    v2
 component Vel    v2
 component Bullet { life:i32 }
@@ -754,7 +756,7 @@ test bullet-ages  { 3 Entity 9 Bullet }  [ age ]  =&gt;  { 8 Bullet } ;</code></
 
   <h3>Pair systems</h3>
   <p>A <code>pairs</code> system takes two groups of inputs separated by <code>&amp;</code>. <code>[ p ] each-pair</code> calls it for every pair from the two groups, and <code>near R</code> keeps pairs whose <code>Pos</code> are within R. Outputs are written back right after each call, so a later pair sees them.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 390</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 394</p>
 <pre><code data-k>component Pos    v2
 component Rock   { radius:f32 }
 component Bullet { life:i32 }
@@ -790,7 +792,7 @@ test ids-in-order  { }  [ 1.0 1.0 Pos 9 Hp Cmd.spawn-boss  2.0 2.0 Pos 9 Hp Cmd.
 
   <h3>Wrap-aware near, and the grid</h3>
   <p><code>near R wrap W H</code> measures the distance on a torus, so collisions work across the screen edge. With <code>near</code>, big worlds run a uniform grid built inside wasm that visits exactly the N² loop's pairs in the same order, so hashes never depend on which one ran: about 80× faster at 20,000 entities.</p>
-<p class="label src">Compiles, tests pass · skill/world.md line 101</p>
+<p class="label src">Compiles, tests pass · skill/world.md line 128</p>
 <pre><code data-k>const W 320.0
 const H 180.0
 component Pos  v2
@@ -809,7 +811,7 @@ test crash-counts  { 0 Hits 1.0 90.0 Pos 318.0 90.0 Pos 4.0 Rock }  [ crash ]  =
 
   <h3>Resources</h3>
   <p>A <code>resource</code> is one global per program: a score, a clock, a spawner's state. It lives in the snapshot state, so it is in hashes, rollback and saves, and hot reload keeps it by name. Reading or writing it is an effect (<code>+Score</code>) like any device; contracts may read it but not write it, and every test starts from the declared values.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 417</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 421</p>
 <pre><code data-k>resource Score { points:i32 lives:i32 3 }   # one per program; a literal after a field is its start value (else 0)
 resource Clock f32                          # a single value: Clock.get / Clock.set / Clock.reset
 
@@ -874,7 +876,7 @@ test nothing-near       { 0.0 0.0 v2 }  [ aim ]  =&gt;  { -1 Entity  1.0 0.0 f/ 
 
   <h3>Hierarchy</h3>
   <p>A child follows its parent through plain components: <code>Parent</code> (an <code>Entity</code>), <code>Local</code> (an offset, optionally rotated by the parent's <code>Angle</code>), and the built-in <code>follow-parents</code>, which updates parents before children whatever their slots. A chain deeper than 16, so any cycle, is the runtime fault K208; despawning a parent despawns its children. The links are columns, so snapshots and hashes include them.</p>
-<p class="label src">Compiles, tests pass · skill/world.md line 69</p>
+<p class="label src">Compiles, tests pass · skill/world.md line 96</p>
 <pre><code data-k>const MAX-ENTITIES 16
 component Pos    v2
 component Angle  f32
@@ -898,10 +900,21 @@ test swivel-it { 4.0 0.0 v2 0.5 Local  3.0 Turret }  [ swivel ]  =&gt;  { 4.0 0.
 
   <h3>The escape hatch</h3>
   <p><code>T@</code> and <code>T!</code> read or write another entity's component. They need <code>+World</code>, raise <code>NoEntity</code>, and every use is a K111 warning.</p>
-<p class="label src">Compiles, tests pass · skill/world.md line 124</p>
-<pre><code data-k>component Hp i32
-: hp-of ( e:Entity -- Hp ) +World  [ e Hp@ ] NoEntity [ 0 Hp ] catch ;   # K111 warning, still builds
-test no-such-entity  { 3 Entity }  [ hp-of ]  =&gt;  { 0 Hp } ;</code></pre>
+<p class="label src">Compiles, tests pass · skill/world.md line 55</p>
+<pre><code data-k>const MAX-ENTITIES 16
+component Hp i32
+resource Lock { target:EntityRef }
+device Cmd { spawn ( Hp -- Entity ) kill ( Entity -- ) }
+layer Host Cmd world ;
+
+: pick ( World -- World ) +Cmd +World +Lock
+  [ 7 Hp Cmd.spawn entity-ref Lock.set-target ] NoEntity [ no-ref Lock.set-target ] catch ;
+: hp ( -- i32 ) +Lock +World
+  [ Lock.target Hp@ ] NoEntity [ -1 Hp ] catch ;
+: release ( World -- World ) +Cmd +World +Lock
+  [ Lock.target resolve-ref Cmd.kill ] NoEntity [ ] catch  no-ref Lock.set-target ;
+export pick release
+test empty-lock { }  [ Lock.target ref-alive? hp ]  =&gt;  { false -1 } ;</code></pre>
   <div class="split">
     <div class="yes"><h4>Works</h4><ul><li>Systems, <code>where</code>, <code>pairs</code>/<code>each-pair</code>, <code>near</code> with <code>wrap</code> and a grid broad phase</li><li>Deterministic slot reuse, spawn ids, <code>empty-world</code> for resets</li><li>Resources (globals)</li><li>Events (<code>event</code>, <code>each-event</code>) and queries (<code>count</code> … <code>nearest</code>)</li></ul></div>
     <div class="no"><h4>Not yet (<a href="#rm-effects">R2</a>)</h4><ul><li>Adding or removing components on a live entity; record-typed resources</li></ul></div>
@@ -946,7 +959,7 @@ test step-it { 1.0 }  [ step ]  =&gt;  { 1.0 1/60 f+ } ;</code></pre>
   <p>All of it runs headless, under Bun, against the same <code>.wasm</code> the browser loads.</p>
   <h3>test: a stack equation</h3>
   <p>Given these values, running this quotation leaves those values. Both sides must have the same types and equal values. Tests use the first layer, where <code>n</code> is 0, so test systems by calling them as words.</p>
-<p class="label src">Fails with K101 · SKILL.md line 630</p>
+<p class="label src">Fails with K101 · SKILL.md line 653</p>
 <pre><code data-k data-expect="K101">: one ( -- i32 )  1 ;
 test wrong-type  { }  [ one ]  =&gt;  { 1.0 } ;</code></pre>
   <h3>Beyond the sketch: tests you can't fake</h3>
@@ -974,7 +987,7 @@ test wrong-type  { }  [ one ]  =&gt;  { 1.0 } ;</code></pre>
     </tbody>
   </table></div>
   <p>Drawing is a separate export that needs <code>+Screen</code>. <code>tick</code> never needs it, so the type checker proves the simulation can't draw, and headless runs never call <code>draw</code>. A <code>draw-list</code> port appends its flattened inputs, 4 bytes each, at a cursor that starts over on every export call.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 520</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 543</p>
 <pre><code data-k>component Pos  v3
 component Tint f32
 device Screen { cube ( Pos f32 -- ) }
@@ -1019,7 +1032,7 @@ test dust-size  { }  [ dust .count ]  =&gt;  { 24 } ;</code></pre>
   <h2>Input</h2>
   <p>Input works like graphics in the opposite direction. The browser delivers events to JavaScript, never to WebAssembly. Events can arrive at any moment, even between ticks; if the simulation read them directly, the same key presses could produce different games. So the host writes one fixed-size record per tick, and that record is the only input the simulation sees. A list of those records is a replay, a multiplayer packet and an AI agent's move, all in the same format.</p>
   <h3>Declare actions, not keys</h3>
-<p class="label src">Compiles, tests pass · SKILL.md line 490</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 513</p>
 <pre><code data-k>component Vel v3
 device Time { dt ( -- f32 ) }
 input Pad { brake:held  burst:pressed  wind:axis }
@@ -1138,7 +1151,7 @@ ui m ( -- ) +Ui  &quot;Hi&quot; label ;</code></pre>
   <div class="eyebrow">15 · Reference <span class="badge works">works</span></div>
   <h2>Scenes</h2>
   <p>Not in the original sketch. <code>scene Name tick word [ draw word ] ;</code> generates an enum, a <code>Scene</code> device and the <code>tick</code>/<code>draw</code> words. <code>Scene.go</code> takes effect at the end of the tick, and the current scene is in the snapshot, so it survives hot reload and rewind.</p>
-<p class="label src">Compiles, tests pass · SKILL.md line 535</p>
+<p class="label src">Compiles, tests pass · SKILL.md line 558</p>
 <pre><code data-k>const MAX-ENTITIES 16
 input Pad { start:pressed }
 
@@ -1409,7 +1422,7 @@ test pinned-rng       { }  [ [ rand ] Headless provide  [ rand ] Headless provid
   <div class="eyebrow">18 · Compiler trace <span class="badge partly">partly</span></div>
   <h2>Step through what the checker sees</h2>
   <p>A model is bad at holding an implicit stack in its head, so the compiler holds it instead: every error carries <code>stack</code>, the types at the failing token. The steps below were produced by the real checker at build time, on <code>move</code> from the skill files; the broken version swaps its first two tokens, and its error is the compiler's own output. At run time, <code>kiln run --trace</code> prints every word call of a test or an export with its input and output values, one JSON line each.</p>
-<script type="application/json" id="trace-data">{"file":"SKILL.md","line":358,"ok":{"toks":["p","v","Time.dt","v2.scale","v2.add",";"],"stacks":[["Pos"],["Pos","Vel"],["Pos","Vel","f32"],["Pos","Vel"],["Pos"],["Pos"]],"needs":[[],[],["Time"],["Time"],["Time"],["Time"]],"sig":"system move ( p:Pos v:Vel -- Pos ) +Time","error":null},"bad":{"toks":["v","p","Time.dt","v2.scale","v2.add",";"],"stacks":[["Vel"],["Vel","Pos"],["Vel","Pos","f32"],["Vel","Pos"],["Vel"],["Vel"]],"needs":[[],[],["Time"],["Time"],["Time"],["Time"]],"sig":"system move ( p:Pos v:Vel -- Pos ) +Time","error":{"error":"K101 stack-mismatch","word":"move","at":{"line":9,"col":8,"token":"move"},"stack":["Vel"],"expected":["Pos"],"found":["Vel"],"fix":"the body leaves ( Vel ) but move declares ( -- Pos ); push the missing outputs or fix their types"}}}</script>
+<script type="application/json" id="trace-data">{"file":"SKILL.md","line":362,"ok":{"toks":["p","v","Time.dt","v2.scale","v2.add",";"],"stacks":[["Pos"],["Pos","Vel"],["Pos","Vel","f32"],["Pos","Vel"],["Pos"],["Pos"]],"needs":[[],[],["Time"],["Time"],["Time"],["Time"]],"sig":"system move ( p:Pos v:Vel -- Pos ) +Time","error":null},"bad":{"toks":["v","p","Time.dt","v2.scale","v2.add",";"],"stacks":[["Vel"],["Vel","Pos"],["Vel","Pos","f32"],["Vel","Pos"],["Vel"],["Vel"]],"needs":[[],[],["Time"],["Time"],["Time"],["Time"]],"sig":"system move ( p:Pos v:Vel -- Pos ) +Time","error":{"error":"K101 stack-mismatch","word":"move","at":{"line":9,"col":8,"token":"move"},"stack":["Vel"],"expected":["Pos"],"found":["Vel"],"fix":"the body leaves ( Vel ) but move declares ( -- Pos ); push the missing outputs or fix their types"}}}</script>
   <div class="tracer" id="tracer">
     <div class="tracer-top">
       <div class="tabs" role="group" aria-label="Example">
@@ -1452,8 +1465,8 @@ test pinned-rng       { }  [ [ rand ] Headless provide  [ rand ] Headless provid
     <thead><tr><th>Code</th><th>Name</th><th>Defined in</th><th>Typical cause</th><th>Fix</th></tr></thead>
     <tbody>
       <tr><td><code>K004</code></td><td>not-formatted</td><td><code>src/compile.ts</code></td><td><code>kiln fmt --check</code> only: the file isn't in the canonical layout (<code>at.line</code>, <code>found</code>, <code>expected</code>)</td><td>run <code>kiln fmt file.kiln</code></td></tr>
-      <tr><td><code>K100</code></td><td>syntax</td><td><code>src/compile.ts</code></td><td>parse error; <code>[x]</code> without spaces; a stored quotation given to <code>if</code>/<code>when</code>/<code>each</code>/<code>catch</code>; an inline word that recurses; code after <code>fail</code>; duplicate word/layer/arm; a word named after a built-in word (<code>swap</code>, <code>i+</code>, <code>fsqrt</code>, <code>v2.len</code>, <code>true</code>, <code>empty-world</code>; at the definition); <code>with</code> in a test; defining <code>tick</code> with scenes; a contract clause that uses input/output names but first drops only some of its stack copies (<code>remove the N leading drop/:&gt;</code>); a named output with an input's name</td><td>follow <code>fix</code>; separate brackets; use <code>if/when/unless/each/catch/provide</code></td></tr>
-      <tr><td><code>K101</code></td><td>stack-mismatch</td><td><code>src/compile.ts</code></td><td>body leaves wrong types; wrong input types to a word; branches/arms disagree; system over a non-component; export not <code>( World -- World )</code>; <code>1</code> where f32 is needed; a query system in <code>each</code>, a wrong system shape for a query or reader, an <code>emits</code> record with the wrong number of values</td><td>read <code>stack</code> vs <code>expected</code>/<code>found</code>; add <code>.0</code>; convert with <code>i&gt;f</code>/<code>f&gt;i</code>; drop extras</td></tr>
+      <tr><td><code>K100</code></td><td>syntax</td><td><code>src/compile.ts</code></td><td>parse error; <code>[x]</code> without spaces; a stored quotation given to <code>if</code>/<code>when</code>/<code>each</code>/<code>catch</code>; an inline word that recurses; code after <code>fail</code>; duplicate word/layer/arm; a word named after a built-in word (<code>swap</code>, <code>i+</code>, <code>fsqrt</code>, <code>v2.len</code>, <code>true</code>, <code>empty-world</code>; at the definition); <code>with</code> in a test; an exported <code>draw</code> that needs an event; defining <code>tick</code> with scenes; a contract clause that uses input/output names but first drops only some of its stack copies (<code>remove the N leading drop/:&gt;</code>); a named output with an input's name</td><td>follow <code>fix</code>; separate brackets; use <code>if/when/unless/each/catch/provide</code></td></tr>
+      <tr><td><code>K101</code></td><td>stack-mismatch</td><td><code>src/compile.ts</code></td><td>body leaves wrong types; wrong input types to a word; branches/arms disagree; system over a non-component; export not <code>( World -- World )</code>; <code>1</code> where f32 is needed; a u32 given to a signed word (<code>i&lt; i&gt; i&lt;= i&gt;= i/ imod i&gt;f</code>); a query system in <code>each</code>, a wrong system shape for a query or reader, an <code>emits</code> record with the wrong number of values</td><td>read <code>stack</code> vs <code>expected</code>/<code>found</code>; add <code>.0</code>; convert with <code>i&gt;f</code>/<code>f&gt;i</code>; drop extras</td></tr>
       <tr><td><code>K102</code></td><td>missing-need</td><td><code>src/compile.ts</code></td><td>port call without <code>+Device</code> (also <code>Event.emit</code>/<code>each-event</code> without <code>+Event</code>, a query without <code>+World</code>, a call of an inferred private word: <code>via</code> shows the chain, <code>missing</code> every need); layer has no handler for a needed device (export/test)</td><td>add <code>+Device</code> (or all of <code>missing</code>), add <code>Device handler</code> to the layer, <code>export w with Layer</code>, or wrap in <code>[ ... ] Layer provide</code></td></tr>
       <tr><td><code>K103</code></td><td>unhandled-fail</td><td><code>src/compile.ts</code></td><td>callee can fail and you neither declare <code>!E</code> nor catch</td><td>add <code>!E</code>, or <code>[ ... ] E [ handler ] catch</code></td></tr>
       <tr><td><code>K104</code></td><td>unused-effect</td><td><code>src/compile.ts</code></td><td>declared <code>+D</code>/<code>!E</code> never happens (also after <code>provide</code> removed it); an effects group <code>+G</code> none of whose members is used</td><td>remove it from the signature</td></tr>
@@ -1467,12 +1480,12 @@ test pinned-rng       { }  [ [ rand ] Headless provide  [ rand ] Headless provid
       <tr><td><code>K114</code></td><td>bad-data</td><td><code>src/compile.ts</code></td><td>a <code>data</code> table's file or literal doesn't fit the row type: wrong value type, missing/extra field, bad CSV header, unknown layer, JSON syntax (<code>data: { file, line }</code>)</td><td>fix the data at that line, or the row record</td></tr>
       <tr><td><code>K120</code></td><td>unresolved-import</td><td><code>src/modules.ts</code></td><td><code>use</code> names a missing file or std module, or isn't <code>&quot;path.kiln&quot;</code> / <code>std.name</code></td><td>fix the path (relative to the importing file) or pick a listed std module</td></tr>
       <tr><td><code>K121</code></td><td>import-cycle</td><td><code>src/modules.ts</code></td><td>files import each other in a loop (<code>cycle</code> lists them)</td><td>move what both need into a third module</td></tr>
-      <tr><td><code>K122</code></td><td>name-clash</td><td><code>src/modules.ts</code></td><td>one public name declared in two files (<code>first</code>, <code>second</code>); an imported module's private names never clash</td><td>rename one; don't redeclare what a module brings (<code>device Rng</code> with <code>use std.random</code>)</td></tr>
+      <tr><td><code>K122</code></td><td>name-clash</td><td><code>src/modules.ts</code></td><td>duplicate visible name or conflicting import alias (<code>first</code>, <code>second</code>)</td><td>give a module a distinct alias such as <code>use std.math as Math</code> or make a helper private</td></tr>
       <tr><td><code>K123</code></td><td>private-name</td><td><code>src/modules.ts</code></td><td>a <code>private</code> word/record/enum/const used from another file</td><td>use the module's public words, or remove <code>private</code> there</td></tr>
       <tr><td><code>K124</code></td><td>bad-asset</td><td><code>src/compile.ts</code></td><td>a glTF asset whose clips or joints the program names is missing, not a <code>.glb</code>, has no skin or two, more than 64 joints, a CUBICSPLINE clip, or two names that lowercase the same; a <code>tileset</code> asset whose map/tileset file is missing or unusable (<code>file</code> names it)</td><td>fix the path; re-export the model (one skin, LINEAR/STEP keys); embed the tileset or save it as .tsj</td></tr>
       <tr><td><code>K125</code></td><td>type-constraint</td><td><code>src/compile.ts</code></td><td>a generic word's type variable can't be bound: an input outside its kind (<code>bool</code> for <code>N:num</code>, f32 for <code>N:int</code>), or two inputs of one variable with different types (<code>variable kind bound found</code>)</td><td>convert the inputs (<code>i&gt;f</code>, <code>0.0</code> for <code>0</code>) so every <code>N</code> input has one type of the kind</td></tr>
       <tr><td><code>K201</code></td><td>contract-failed</td><td><code>src/contracts.ts</code></td><td>runtime, debug builds and tests: a <code>requires</code>/<code>ensures</code> was false (<code>word clause contract entity tick</code>)</td><td>fix the code, or the caller (requires) / the generator <code>range</code> (props)</td></tr>
-      <tr><td><code>K203</code></td><td>snapshot-mismatch</td><td><code>src/bindings.ts</code></td><td>host <code>restore</code> of a snapshot from another layout (runtime, <code>src/host.ts</code>)</td><td>rebuild/restore with the same program layout</td></tr>
+      <tr><td><code>K203</code></td><td>snapshot-mismatch</td><td><code>src/bindings.ts</code></td><td>host <code>restore</code> of a snapshot from another layout (runtime, <code>src/host.ts</code>), or <code>Session.replay</code> of a recording whose input actions differ</td><td>rebuild/restore with the same program layout</td></tr>
       <tr><td><code>K204</code></td><td>out-of-range</td><td><code>src/contracts.ts</code></td><td>runtime, every build: <code>at</code>/<code>set</code>/<code>swap-remove</code> with an index outside <code>0..len-1</code> (<code>word op index len at</code>)</td><td>check <code>len</code> first, or use <code>find</code>/<code>index-of</code> (they give -1)</td></tr>
       <tr><td><code>K205</code></td><td>ui-overflow</td><td><code>src/cli.ts</code></td><td><code>kiln check --ui</code>: a box's text, or a child box, is wider or taller than the box at a sample viewport (usually <code>fill</code> on a small screen)</td><td>shorten the text, use a smaller font, drop <code>fill</code>/<code>size</code> on the container</td></tr>
       <tr><td><code>K206</code></td><td>ui-offscreen</td><td><code>src/cli.ts</code></td><td><code>kiln check --ui</code>: a box ends up outside the viewport</td><td>anchor it with <code>place</code>, lower the margin, make the UI smaller</td></tr>
@@ -1485,18 +1498,19 @@ test pinned-rng       { }  [ [ rand ] Headless provide  [ rand ] Headless provid
       <tr><td><code>K214</code></td><td>invariant-failed</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code> (and every scenario, after every tick): an <code>invariant</code> is false in a state reachable from <code>reset</code>; the finding carries a shortest input script as a scenario</td><td>replay the scenario (<code>--save</code> writes it next to the game), find the tick that breaks it, fix the code; never weaken the invariant (the guard refuses it)</td></tr>
       <tr><td><code>K215</code></td><td>soft-lock</td><td><code>src/critic.ts</code></td><td><code>kiln prove</code> warning: a reachable state from which no input of the explored alphabet changes the state (<code>certain</code>: it loops), or not for <code>lookahead</code> steps</td><td>add a way out (restart, a button that stays enabled); if it is a timer, ignore it</td></tr>
       <tr><td><code>K216</code></td><td>contract-refuted</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code>: inputs (found by Z3, then replayed) that make a word break its <code>ensures</code>, call a word outside its <code>requires</code>, or index an array outside <code>0..len-1</code>; the finding carries a one-case <code>prop</code></td><td>fix the word (or the contract), then paste the <code>prop</code> into the file so it stays fixed</td></tr>
-      <tr><td><code>K217</code></td><td>not-inductive</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code>: an invariant that some tick can break from a state where it holds (<code>cti</code>); <code>reachable: true</code> with a scenario when the game gets there</td><td>reachable: fix the code; else strengthen the invariant (or add another) so it rules the <code>cti</code> out</td></tr>
+      <tr><td><code>K217</code></td><td>not-inductive</td><td><code>src/proof-strict.ts</code></td><td><code>kiln prove</code>: an invariant that some tick can break from a state where it holds (<code>cti</code>); <code>reachable: true</code> with a scenario when the game gets there</td><td>reachable: fix the code; else strengthen the invariant (or add another) so it rules the <code>cti</code> out</td></tr>
       <tr><td><code>K218</code></td><td>not-exercised</td><td><code>src/scenario.ts</code></td><td><code>kiln test</code> / <code>kiln_test</code> <b>warning</b> (never a failure), the line before the summary: what no scenario file played: <code>scenarios: 0</code>, <code>actions_never_pressed</code>, <code>exports_never_run</code> (<code>reset</code>/<code>tick</code>), <code>invariants_never_checked</code>, <code>events_never_emitted</code>, <code>buttons_never_accepted</code></td><td>run the <code>kiln play</code> command in <code>fix</code>, read the timeline, add <code>--emit-scenario</code> and keep the file after editing its expectations to the spec (<code>skill/testing.md</code>)</td></tr>
       <tr><td><code>K220</code></td><td>refinement-refuted</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code>: a value of a refined type (<code>refine Slot i32 [ ... ]</code>) that is not in it: a word's output, or an argument passed where one is expected; with inputs and a one-case <code>prop</code></td><td>guard it, or add <code>requires</code> to the word so its callers prove it; never widen the refinement (the guard refuses it)</td></tr>
       <tr><td><code>K221</code></td><td>assertion-refuted</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code>: an <code>[ ... ] assert</code>, a <code>calc</code> step (named: <code>calc step 2 of 3</code>), a lemma's <code>ensures</code>, or a lemma's <code>requires</code> at a call, is false for these inputs; or an <code>int&gt;i32</code> whose value may not fit, an <code>int/</code>/<code>intmod</code> whose divisor may be 0</td><td>fix the code, or give the proof more steps: an assert of an intermediate fact, a case split, a lemma call</td></tr>
       <tr><td><code>K222</code></td><td>loop-invariant-refuted</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code>: a loop's <code>[ ... ] invariant</code> is false when the loop starts, or one iteration from a state where it holds breaks it</td><td>fix it, or strengthen it with what the loop keeps true about every value it changes (skill/proofs.md, loops)</td></tr>
       <tr><td><code>K223</code></td><td>no-termination</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code>: a <code>decreases</code> measure that is negative, or not smaller at a recursive call / after an iteration</td><td>a measure (an i32 of the inputs or the loop's values) that is &gt;= 0 and drops each time</td></tr>
-      <tr><td><code>K224</code></td><td>not-proved</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code>: an obligation you wrote to be proved (refinement, assert, lemma, loop invariant, decreases) came back <code>unknown</code>; <code>why</code> says why (timeout, unmodeled op, loop without invariant, a recursive word without <code>decreases</code>, a pattern lemma that can't be an axiom, a matching loop of patterns stopped at the timeout)</td><td>split it: asserts, a lemma, a loop invariant, a <code>requires</code>; for f32 a range first</td></tr>
-      <tr><td><code>K225</code></td><td>assume-used</td><td><code>src/prove.ts</code></td><td><code>kiln prove</code> <b>warning</b>: an <code>[ ... ] assume</code> or <code>admit</code> the proof trusts without proof</td><td>prove the fact (assert, lemma) and remove it; the guard refuses adding one</td></tr>
+      <tr><td><code>K224</code></td><td>not-proved</td><td><code>src/proof-strict.ts</code></td><td>A proof obligation remains unknown. Strict mode also reports skipped words and unknown induction steps.</td><td>Read <code>why</code>. Check the name, supply a stronger precondition, add a lemma or split the proof.</td></tr>
+      <tr><td><code>K225</code></td><td>assume-used</td><td><code>src/proof-strict.ts</code></td><td>The proof trusts <code>[ ... ] assume</code> or <code>admit</code>. This warns by default and fails <code>--strict</code>.</td><td>Prove the fact with an assertion or lemma and remove the assumption.</td></tr>
       <tr><td><code>K226</code></td><td>ghost-in-code</td><td><code>src/compile.ts</code></td><td>compile: a <code>ghost</code> word or a <code>lemma</code> called from code that runs; <code>int</code> (a literal like <code>3n</code>, <code>int+</code>, <code>i32&gt;int</code>, an int-typed word) in code that runs, a test, a prop, a world invariant, or a resource/component/record field</td><td>call it inside <code>[ ... ] assert</code> or <code>[ ... ] ghost</code> (proof code, erased), or from a contract or another ghost word; for int: compute with i32 and say what it means with <code>i32&gt;int</code> in a contract or assert (skill/proofs.md, int)</td></tr>
+      <tr><td><code>K227</code></td><td>incomplete-proof</td><td><code>src/proof-strict.ts</code></td><td>Strict mode found a conditional result, missing proof coverage or unfinished exploration.</td><td>Follow <code>why</code> and <code>dependencies</code>. Resolve the missing checks or increase the exploration budget named in <code>limit</code>.</td></tr>
     </tbody>
   </table></div>
-<p class="label src">Real compiler output for skill/errors.md line 72</p>
+<p class="label src">Real compiler output for skill/errors.md line 73</p>
 <pre><code>{&quot;error&quot;:&quot;K102 missing-need&quot;,&quot;word&quot;:&quot;fall&quot;,&quot;at&quot;:{&quot;line&quot;:3,&quot;col&quot;:28,&quot;token&quot;:&quot;Time.dt&quot;},&quot;stack&quot;:[&quot;f32&quot;],&quot;declared&quot;:{&quot;needs&quot;:[],&quot;fails&quot;:[]},&quot;actual&quot;:{&quot;needs&quot;:[&quot;Time&quot;],&quot;fails&quot;:[]},&quot;fix&quot;:&quot;add +Time to the signature of fall&quot;}</code></pre>
   <p class="note">Codes from the design that don't exist yet (K107, K202) are in <a href="#rm-tooling">R9</a>.</p>
 </section>
@@ -1780,7 +1794,7 @@ export function load(wasm: BufferSource | URL, opts: { layer: "Headless" | "Brow
     <li>props: <code>with</code>, <code>emits</code>, <code>where</code>, <code>stream random</code> pads, joint shrinking across generators</li>
     <li>contracts on <code>ui</code>/handler words, <code>old</code> values beyond the named inputs</li>
     <li>payloads on <code>Full</code>/<code>Empty</code>, <code>!PoolFull</code> on a despawn or a non-world port</li>
-    <li>adding/removing components on a live entity, resources of record/enum/<code>v2</code> type, named contract predicates that read resources</li>
+    <li>adding/removing components on a live entity, resources holding a single record, an enum with a payload, <code>v2</code> or <code>v3</code>, named contract predicates that read resources</li>
     <li>scene enter/exit hooks, per-scene layers, scene stacks, data passed with <code>Scene.go</code></li>
     <li>extern handlers for devices other than <code>Physics</code> (the host links only Box3D, <code>skill/physics.md</code>), <code>on-tick</code>, layer extension, <code>export layer</code>, <code>export Pos</code></li>
     <li><code>fpow ftan fexp flog</code> (<code>v2.dot</code> and <code>v3.dot</code> need <code>use std.math</code>), bitwise <code>and/or</code> on ints, u32 division/comparison except through <code>n/ n&lt;</code> ..</li>

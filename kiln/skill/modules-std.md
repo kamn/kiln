@@ -7,8 +7,9 @@ use "lib/collide.kiln"     # a path relative to THIS file, quoted, ending in .ki
 use std.math               # a standard module: kiln/std/math.kiln
 ```
 
-- **Names are unqualified.** Everything a module declares (words, systems, records, enums and their variants, components, devices, errors, consts, handlers, layers, resources, events, inputs, scenes) is used by its plain name: `hit?`, not `collide.hit?`. There is no renaming.
-- **No shadowing, ever.** A name declared in two files is **K122 name-clash**, with `first` and `second` locations, even if one of them is unused. Rename one (yours, if the other is a std module).
+- **Plain imports** bring public names into scope directly. With `use std.math`, call `lerp`. Two declarations with the same visible name give **K122 name-clash**, including both locations.
+- **Qualified imports** give a module a local alias. Use `use std.math as Math` to call `Math.lerp` or `Math.v2.dot`. A relative path works too, for example `use "stats.kiln" as Stats`. Write `p:Stats.Player`, `Stats.Player[Stats.LANES]`, `+Stats.Run`, `Stats.Run.points` or `!Stats.Empty`. Choose a distinct alias without dots. An alias only applies in its own file. It includes public names the module imports without an alias.
+- Multiple paths to the same file share one copy of its code, types and state. The compiler prefers the plain name when available, then the first shortest qualified name. This name appears in the host bindings and save paths. Keep aliases on saved resources stable.
 - **`private`** before `:`, `record`, `enum` (its variants too) or `const` keeps the item to its own file; using it from another file is **K123 private-name**. **Private names are scoped to their module:** an imported module's privates never clash with your names or another module's privates (your private or public `walk` next to std.grid's private `walk` is fine). Inside compiler output (an error in the module, `inferred`) such a name reads `walk~grid` (name~module). Only public names share the one namespace (K122). One exception: a module private that the same module also uses as a local name (`walk:i32`, `:> walk`) stays unscoped, so it can still clash.
 - **Each module is linked once**, at its first `use` (a diamond import is fine). A module that imports itself, or files that import each other, is **K121 import-cycle** with the `cycle` chain. A missing file or std module, or `use foo` without quotes or `std.`, is **K120 unresolved-import** (the fix lists the std modules).
 - **Only what you use is compiled.** An imported item nothing refers to is dropped (an unused word isn't even type-checked), so importing a module costs nothing until you call it. Check a module on its own with `kiln check`/`kiln test` on its file; the edit hook does that.
@@ -27,9 +28,15 @@ test halfway-it { 0.0 0.0 Pos  4.0 2.0 Pos }  [ halfway ]  =>  { 2.0 1.0 v2 } ;
 test glide-q    { 0.0 8.0 0.25 }  [ glide ]  =>  { 0.5 } ;
 ```
 
+```kiln
+use std.math as Math
+: lerp ( -- i32 )  17 ;
+test local-and-library { }  [ lerp  2.0 8.0 0.5 Math.lerp ]  =>  { 17 5.0 } ;
+```
+
 ```kiln expect=K122
 use std.math
-: lerp ( a:f32 b:f32 t:f32 -- f32 )  a ;    # K122: std.math already declares lerp; rename yours
+: lerp ( a:f32 b:f32 t:f32 -- f32 )  a ;    # K122. Give std.math an alias to keep both words.
 ```
 
 ```kiln expect=K123
@@ -193,6 +200,17 @@ test found    { [ 2 4 4 9 ] i32[8] 4 }  [ lower-bound ]  =>  { 1 } ;
 test bounce   { 3.0 -4.0 v2  0.0 1.0 v2 }  [ v2.reflect ]  =>  { 3.0 4.0 v2 } ;
 test in-tri   { 1.0 0.5 v2  [ 0.0 0.0 v2  3.0 0.0 v2  0.0 3.0 v2 ] v2[3] }  [ point-in-polygon? ]  =>  { true } ;
 ```
+
+### Browser clients and scenes
+
+[Linked web clients](web-client.md) can use `std.browser`, `std.dom`,
+`std.paths`, `std.web`, `std.session` and `std.score` for input,
+native UI, storage, audio and simulation access. The rendering modules
+are `std.materials`, `std.surfaces`, `std.stage`, `std.transform` and
+`std.store`. Device declarations describe the values crossing a host
+boundary. The linked web runtime supplies their browser implementations.
+Use `std.page` and `std.style` for the standalone shell, vector icons and
+responsive layout. [Kiln shaders](shaders.md) share GPU words with `use`.
 
 ## Tools and imports
 

@@ -48,6 +48,33 @@ test ids-in-order  { }  [ 1.0 1.0 Pos 9 Hp Cmd.spawn-boss  2.0 2.0 Pos 9 Hp Cmd.
 - A full pool returns `-1 Entity` and the spawn is dropped (or raises `PoolFull` when the port declares `!PoolFull`, `skill/effects-handlers.md`). `despawn` of -1 is ignored and `T@` raises `NoEntity`; check `e 0 i>=` when it matters.
 - In tests `n` is 0, so the spawn capacity is `MAX-ENTITIES`; each test starts from slot 0.
 
+## Checked entity references
+
+An `Entity` is a slot number. After despawn another entity can take that slot. Keep an `EntityRef` when a lock, target or owner can outlive the entity it names. Capture it when the identity is known. Converting an old slot number later captures whoever holds it then.
+
+```kiln
+const MAX-ENTITIES 16
+component Hp i32
+resource Lock { target:EntityRef }
+device Cmd { spawn ( Hp -- Entity ) kill ( Entity -- ) }
+layer Host Cmd world ;
+
+: pick ( World -- World ) +Cmd +World +Lock
+  [ 7 Hp Cmd.spawn entity-ref Lock.set-target ] NoEntity [ no-ref Lock.set-target ] catch ;
+: hp ( -- i32 ) +Lock +World
+  [ Lock.target Hp@ ] NoEntity [ -1 Hp ] catch ;
+: release ( World -- World ) +Cmd +World +Lock
+  [ Lock.target resolve-ref Cmd.kill ] NoEntity [ ] catch  no-ref Lock.set-target ;
+export pick release
+test empty-lock { }  [ Lock.target ref-alive? hp ]  =>  { false -1 } ;
+```
+
+- `entity-ref ( Entity -- EntityRef ) +World !NoEntity` accepts a live entity or a slot just reserved by spawn. A full pool's `-1 Entity` and a free slot raise `NoEntity`.
+- `ref-alive? ( EntityRef -- bool ) +World` is false for `no-ref`, for a pending spawn and for a stale reference. A queued despawn takes effect at the end of the export. Check `despawning?` on a resolved ID if the queue matters now.
+- `resolve-ref ( EntityRef -- Entity ) +World !NoEntity` checks the slot, generation and live bit. `T@` and `T!` accept a reference directly and also check for the requested component. Stale reads and writes raise `NoEntity`, even if a new entity in the same slot has the same component.
+- An `EntityRef` occupies three 32-bit words. Only worlds that use checked references store a 64-bit allocation counter and a 64-bit generation per slot. `empty-world` invalidates existing references and keeps the counter. Snapshots, rollback and hot reload carry the counter with the world. A checked reference belongs to that world. Use a game-defined ID for cross-session preferences.
+- A reference is opaque in Kiln. Host bindings expose a read-only copy with `id`, `generationLo` and `generationHi`. Resources containing references are read-only through the bindings. Change them through Kiln words.
+
 ## Entity hierarchy: `Parent`, `Local`, `follow-parents`
 
 A child entity follows its parent through three plain components, declared with these exact names, and one built-in word:

@@ -1,0 +1,14 @@
+{
+  "name": "A replacement cannot inherit the target lock",
+  "entities": 2,
+  "per_tick": ["tick"],
+  "script": [{ "ticks": 3, "input": {} }],
+  "expect": [
+    { "at": 1, "label": "original HP", "resource": "Probe.seen", "op": "==", "value": 7 },
+    { "at": 1, "label": "stored point", "resource": "Run.history.0.point.z", "op": "==", "value": 3 },
+    { "at": 1, "label": "stored fraction", "resource": "Run.history.0.fraction", "op": "==", "value": 0.5 },
+    { "at": 2, "label": "target gone", "resource": "Probe.seen", "op": "==", "value": -1 },
+    { "at": 3, "label": "replacement HP", "column": "Hp", "entities": 0, "op": "==", "value": 99 },
+    { "at": 3, "label": "lock stays invalid", "resource": "Probe.seen", "op": "==", "value": -1 }
+  ]
+}

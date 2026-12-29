@@ -41,14 +41,15 @@ export function loop(o: { step(first: boolean, late: number): boolean | "stop"; 
   const stepOf = () => typeof o.STEP === "function" ? o.STEP() : o.STEP ?? 1 / 60;
   let last = performance.now(), acc = 0;
   // a hidden tab gets no frames: on return, start the clock afresh instead of catching up, with nothing held
-  document.addEventListener("visibilitychange", () => { o.onHidden?.(); lastFrame = last = performance.now(); acc = 0; dpr.t = last; });
+  const reset = () => { o.onHidden?.(); lastFrame = last = performance.now(); acc = 0; dpr.t = last; };
+  document.addEventListener("visibilitychange", reset);
   // the next frame is booked first: an exception in step or frame used to end the loop for good (the page froze
   // silently). Now it is shown on the page and logged, and the loop keeps going.
   let errors = 0, lastFrame = performance.now(), stalls = 0, stalled = false;
   let waiting: HTMLElement | undefined;
   // watchdog outside requestAnimationFrame: if a visible page gets no frame for 2 s, the browser has stopped
   // handing out frames (usually the GPU queue is stuck), which no try/catch can see. Say so on the page.
-  setInterval(() => {
+  const watchdog = setInterval(() => {
     const gap = performance.now() - lastFrame;
     if (document.visibilityState === "visible" && gap > 2000) {
       if (!stalled) dispatchEvent(new Event("kiln-stall"));   // render.ts rebuilds the renderer on WebGL2
@@ -61,7 +62,7 @@ export function loop(o: { step(first: boolean, late: number): boolean | "stop"; 
   function frame(now: number) {
     if (waiting) { waiting.remove(); waiting = undefined; }
     stalled = false;
-    requestAnimationFrame(frame);
+    next = requestAnimationFrame(frame);
     try { run(now); } catch (e) {
       if (errors++ < 3) console.error("Kiln frame error:", e);
       showError(e, errors);
@@ -83,7 +84,13 @@ export function loop(o: { step(first: boolean, late: number): boolean | "stop"; 
     if (ticks === 4) acc = 0;
     o.frame(now, { dtMs, ran, simMs: performance.now() - t0, alpha: Math.min(acc / STEP, 1) });
   }
-  requestAnimationFrame(frame);
+  let next = requestAnimationFrame(frame);
+  return () => {
+    cancelAnimationFrame(next);
+    clearInterval(watchdog);
+    document.removeEventListener("visibilitychange", reset);
+    waiting?.remove();
+  };
 }
 
 // a small fixed banner with the first error and a running count; the same element is reused

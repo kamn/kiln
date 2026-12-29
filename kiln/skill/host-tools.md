@@ -15,7 +15,24 @@ Never decode draw-list or memory offsets by hand (`f32[b+4]`, `u32[w]`, `layout.
 - One command per job: `kiln project test` (tests, props, contracts), `kiln project build`, `kiln project package` (one HTML file). Start from `kiln new <name>`.
 - `kiln.json` keys for `package`: `"page": "page.html"` (your own page, title and chrome; the runtime, the game and the boot script go where it says `<!--KILN-->`, and the canvas is `canvas#gl`), `"audio": { ... }` (audio host options such as `scale`, `region`, `flipY`).
 - **`renderer: "canvas"`** is for a game that draws through a `Canvas` draw-list device (`runtime/canvas2d.ts`: rects, arcs, gradients, images, tiles, sprite stacks, glyphs, on-screen buttons, `Canvas.size` for a fixed art resolution) painted by a Kiln raster module (`"raster": "raster.kiln"`, a second module whose Store is the `buffers` handler) and whose page policy is its own (below). Kiln.game then runs it through `runtime/platform.ts`; the page template needs `canvas#gl` and `nav#actions` (on-screen buttons), and may have `#safe`, `#status` (live region) and `#loading` (hidden after the first frame). `?seed=N` overrides the seed.
+- A resource getter returns a copy of a vector, record or active array elements. Assign the whole value through `k.resources[key]`. The binding checks all fields before publishing an aggregate and rejects over-capacity arrays. Values containing `EntityRef` or a payload enum are read-only from JavaScript. Ordinary fixed arrays can still hold component values and payload enums.
 - The packaged page sets `window.kilnGame`; with the canvas renderer `kilnGame.status()` gives `{ scene, seed, tick, resources, audio }` for browser tests.
+
+## Linked Kiln web clients
+
+A separate Kiln client can own browser input, native menus, audio commands
+and rendering while the simulation remains replayable. See [web clients](web-client.md)
+for `expose`, `binding.call`, `binding.invoke`, resource and buffer views,
+`Kiln.linkClient`, `Kiln.web` and the session and WebGL2 devices.
+
+## Custom web renderers
+
+A custom renderer can use Kiln's platform services with its existing session and loop.
+These functions install no canvas, input listeners or animation frame loop.
+
+- Use `Kiln.createStorage("demo.")` for namespaced JSON, including existing save envelopes. Its `read(key)` returns null on a missing or unreadable entry. Check the boolean from `write(key, value)` and `remove(key)`. Supply `{ backend, strict: true }` to use another Storage implementation and propagate errors.
+- Use `Kiln.saveSlots(session, "demo")` for the same versioned `save`, `load`, `saves` and `deleteSave` calls as `Kiln.game`. Loading a missing slot returns false. A damaged or incompatible slot raises K203 and leaves the session alone. New slots include a checksum of the tick and snapshot. Older slots with matching layouts still load. Recreate the slots when replacing the session.
+- Use [session audio](audio.md#custom-web-renderers) to play commands on every step, including catch-up ticks.
 
 ## Portable players
 
@@ -30,7 +47,10 @@ A game decides what its page does; `runtime/platform.ts` (`new Platform({ s, nam
 - **Facts.** A `host` device port shaped `( -- f32 )`/`( -- i32 )` is an arg port the page fills before each frame: `width height seconds inset-left inset-top inset-right inset-bottom fullscreen` (1 on, 0 off, -1 unavailable) `reduced-motion saved` (persisted data was found) `audio-blocked`, and from `runtime/controls.ts` `touch deck gamepad held last-button stick-x stick-y aim-x aim-y hot down pointer px py left-x left-y left-u left-v right-x right-y right-u right-v`. Another name or slot is K100 (the fix lists the names). Facts are not recorded: read them in draw-side exports (`draw`, `report`, `configure`), never in `tick`.
 - **Commands.** A `host` port shaped `( ins -- )` queues a record the page takes after every export it calls: `live ( on:bool -- )` (tick every frame, or only on input), `toggle-fullscreen lock-landscape exit clear-input rebind ( -- )`, `cursor ( style:i32 -- )` (0 default, 1 none, 2 crosshair, 3 pointer; declare it every frame), `announce ( text:Text -- )` (or `Str`; the screen-reader live region), `mix ( muted:bool master:f32 music:f32 sfx:f32 -- )`, `listener ( at:v2 -- )` (or v3). The queue is outside the state, so `tick` may emit commands; headless runs never take them (a full queue drops records). `k.host()` (runtime/bind.ts) reads and empties it.
 - **Exports the page calls** when present: `configure` after `persist` resources load (check their values there), `report` after every tick and after a load (the place for `live`, `announce`, `mix`, `listener`).
-- **`persist`** resources: JSON in localStorage under `kiln.<name>.<Resource>` (SKILL.md, Resources).
+- **`persist`** uses `kiln.<name>.<Resource>` in localStorage. A named field keeps its name in JSON. A single value such as `resource Bonus persist i32` uses `{"value":7}`. Choose a stable game name in `kiln.json`, `Kiln.game` or `Kiln.web`. Otherwise the browser uses the page title. This works across renderers and for the simulation in a linked web client. Bare `Session.open`, `g.open()`, tests and replays do not touch these keys.
+- On launch and restart the host loads recognized fields over the starting state, sets the `saved` fact when it restored a field, then calls `configure` if exported. Changes are saved per resource. Keep values that must change together in the same resource. New fields keep their defaults. The browser preserves unknown fields alongside matching ones. Invalid data or a denied read disables writes to that key for the visit. Failed writes are retried. An empty object left by older single-value saves has no progress to recover.
+- **Structured saves** use nested objects for records and vectors, JSON arrays for active elements and variant names for fieldless enums. A bare resource uses the same `value` wrapper as a scalar. Changing field order is safe. Added fields inherit reset values, or zero for a new array element field without a reset value. Increasing an array's capacity keeps the saved length, unless the array was full when saved and `reset` fills it now: then it is a table, and its new slots take their reset values. Browser saves record capacities under `$caps`; a save without them, or an array inside another array's elements, keeps its length. Decreasing it keeps the prefix and saves the old row as `kiln.<name>.<Resource>.bak` before replacing it. Unknown fields survive alongside known ones. Keep the complete path stable, including any import alias. Renames need an explicit migration.
+- Use an ordinary resource and a snapshot slot for a world-specific `EntityRef`. A plain `Entity` is only an integer slot, so prefer a stable game-defined ID for preferences shared across worlds. `Str`, `Asset`, data table handles and payload enums cannot be saved as structured preferences.
 - **System events** become one-tick `pressed` input actions when the program's input declares them: `focus-lost back-button rotated pad-lost pointer-unlocked` (a cancelable `kiln-back` window event from a mobile wrapper; `exit` during it lets the platform go back). They are recorded like any input, so the program decides, deterministically, whether to pause.
 
 ```kiln

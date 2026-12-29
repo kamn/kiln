@@ -1,0 +1,77 @@
+use std.math
+use std.transform
+use std.store
+layer Staging Store 2 buffers ;
+
+: readAffine ( slot:i32 at:i32 -- Affine ) +Store
+  slot at read3 slot at 4 i+ read3 slot at 8 i+ read3 slot at 12 i+ read3 Affine ;
+: writeAffine ( slot:i32 at:i32 m:Affine -- ) +Store
+  slot at m.x write3 slot at 4 i+ m.y write3
+  slot at 8 i+ m.z write3 slot at 12 i+ m.p write3 slot at 15 i+ 1.0 Store.write-f32 ;
+
+# Batch transforms for a hierarchy of meshes. Two header matrices hold the
+# view and projection. The host writes parents before children. Per node
+# the input is translation, rotation, scale, order, parent, bound radius,
+# local bound centre and optionally a precomputed affine at offset 16.
+# Outputs are world matrix at 32, view matrix at 48, depth and visibility.
+: stageLayout ( -- i32 i32 ) 32 66 ;
+private : local ( slot:i32 i:i32 -- Affine )
+  slot i 9 i+ Store.read :> order
+  order 2 i= [ slot i 16 i+ readAffine ] [
+    slot i read3 :> p slot i 3 i+ read3 :> a slot i 6 i+ read3 :> s
+    a.x 0.0 f= a.z 0.0 f= and [
+      a.y affine-yaw :> m
+      m.x s.x v3.scale m.y s.y v3.scale m.z s.z v3.scale p Affine
+    ] [
+      1.0 0.0 0.0 v3 a.x q-axis :> x 0.0 1.0 0.0 v3 a.y q-axis :> y
+      0.0 0.0 1.0 v3 a.z q-axis :> z
+      p order 1 i= [ y x q-mul ] [ x y q-mul ] if z q-mul s affine-trs
+    ] if
+  ] if ;
+private : span ( x:f32 y:f32 -- f32 ) x x f* y y f* f+ fsqrt ;
+record FrustumPlanes { left:f32 right:f32 bottom:f32 top:f32 near:f32 far:f32 }
+private : planes ( p:Affine w:f32 -- FrustumPlanes )
+  p.x.x w p.z.x f+ span p.x.x w p.z.x f- span
+  p.y.y w p.z.y f+ span p.y.y w p.z.y f- span
+  w p.z.z f+ fabs w p.z.z f- fabs FrustumPlanes ;
+private : intersects ( p:v3 w:f32 b:FrustumPlanes r:f32 -- bool )
+  r 0.0 f< [ true ] [
+    w p.x f+ r b.left f* f+ 0.0 f>= w p.x f- r b.right f* f+ 0.0 f>= and
+    w p.y f+ r b.bottom f* f+ 0.0 f>= and w p.y f- r b.top f* f+ 0.0 f>= and
+    w p.z f+ r b.near f* f+ 0.0 f>= and w p.z f- r b.far f* f+ 0.0 f>= and
+  ] if ;
+private : scale ( m:Affine -- f32 )
+  m.x m.x v3.dot m.y m.y v3.dot fmax m.z m.z v3.dot fmax fsqrt ;
+: composeStage ( slot:i32 count:i32 -- ) +Store
+  slot 0 readAffine :> view slot 16 readAffine :> projection
+  slot 27 Store.read-f32 :> wz slot 31 Store.read-f32 :> ww
+  projection wz planes :> edges stageLayout :> stride :> header
+  count [ stride i* header i+ :> i
+    slot i 10 i+ Store.read :> parent
+    slot i local :> pose
+    parent 0 i< [ pose ] [ slot parent 32 i+ readAffine pose affine-mul ] if :> world
+    slot i 32 i+ world writeAffine
+    view world affine-mul :> mv
+    slot i 48 i+ mv writeAffine
+    mv slot i 12 i+ read3 affine-point :> centre
+    projection centre affine-point :> clip
+    centre.z wz f* ww f+ :> w
+    slot i 64 i+ clip.z w f/ Store.write-f32
+    slot i 65 i+ clip w edges slot i 11 i+ Store.read-f32 world scale f* intersects
+    [ 1 ] [ 0 ] if Store.write
+  ] times ;
+
+test compose-parent { } [
+  2 164 4 Store.alloc 0.0 affine-yaw :> m
+  2 0 m writeAffine 2 16 m writeAffine
+  2 41 2 Store.write 2 42 -1 Store.write 2 48 m 1.0 0.0 0.0 v3 >>p writeAffine
+  2 107 2 Store.write 2 108 32 Store.write 2 114 m 0.5 0.0 0.0 v3 >>p writeAffine
+  2 2 composeStage 2 97 Store.read 2 163 Store.read 2 142 read3
+] => { 1 0 1.5 0.0 0.0 v3 } ;
+test frustum-sphere { } [
+  1.0 1.0 1.0 1.0 1.0 1.0 FrustumPlanes :> b
+  0.0 0.0 3.0 v3 1.0 b 1.0 intersects
+  1.5 0.0 0.0 v3 1.0 b 0.5 intersects
+  -1.5 0.0 0.0 v3 1.0 b 0.4 intersects
+  -2.2 0.0 0.0 v3 1.0 b -1.0 intersects
+] => { false true false true } ;

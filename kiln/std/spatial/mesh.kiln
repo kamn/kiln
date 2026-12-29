@@ -13,7 +13,7 @@ private : vertex ( m:Pose3 base:i32 offset:i32 -- v3 v3 ) +Store3
   base MODELS offset Store3.read 9 i* i+ :> i
   m MODELS i Store3.read-f32 MODELS i 1 i+ Store3.read-f32 MODELS i 2 i+ Store3.read-f32 v3 transform3
   MODELS i 8 i+ Store3.read u32 :> c
-  c 24 shl 24 shr i>f c 8 shr 256 imod i>f c 16 shr 256 imod i>f v3 ;
+  c 24 shl 24 shr u>f c 16 shl 24 shr u>f c 8 shl 24 shr u>f v3 ;
 : mesh3 ( pass:Pass3 handle:i32 pose:Pose3 scale:v3 tint:v3 -- ) +Store3
   handle 0 i> handle MODELS 0 Store3.read i<= and [
     MODELS handle Store3.read :> base

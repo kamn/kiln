@@ -8,7 +8,7 @@
 // kiln grade <file.kiln> --suite <dir> (src/grade.ts) and kiln guard <old> <new> | --base <ref> <file> (src/guard.ts).
 // kiln bindings <file.kiln> -o <out.ts>, kiln project build|test|package [dir], kiln new <name> [--2d|--3d] (src/project.ts).
 // Every line of output is one JSON object.
-import { compile, type Compiled } from "./compile";
+import { compile, compileSource, type Compiled } from "./compile";
 import { mutate } from "./mutate";
 import { runProps } from "./prop";
 import { runTests, runAll, skippedModules } from "./tests";
@@ -50,13 +50,13 @@ export async function checkUi(c: Compiled, o: { viewports?: [number, number][]; 
 
 const USAGE = [
   "kiln new <name> [--2d|--3d]",
-  "kiln build <project> --target linux|macos|windows|web [--out dir]",
+  "kiln build <project> --target linux|macos|windows|android|web [--out dir]",
   "kiln build <file.kiln> -o <out.wasm> [--max-entities N] [--contracts on|off]",
   "kiln check <file.kiln> [--ui [--viewports 1280x720,360x640] [--ticks N] [--entities N]]",
   "kiln test <file.kiln> [--all] [--prop name] [--seed S] [--runs N] [--contracts on|off]",
   "kiln play <file.kiln> [--press a@10 --hold a@1-30 --axis a=1@5-20 --point a=x,y@5 | --script s.json | --random SEED] [--ticks N] [--emit-scenario out.scenario.json]",
   "kiln critic <file.kiln> [--seeds N --ticks N]",
-  "kiln prove <file.kiln> [--words] [--explore] [--induct] [--word a,b] [--depth D] [--save]",
+  "kiln prove <file.kiln> [--strict] [--words] [--explore] [--induct] [--word a,b] [--depth D] [--states N] [--ms T] [--hold K] [--entities N] [--save]",
   "kiln mutate <file.kiln> [--max N]",
   "kiln fmt <file.kiln> [--check] | kiln fmt --stdin",
   "kiln run <file.kiln> --trace (--test name | --export name [--n N] [--args a,b])",
@@ -132,10 +132,21 @@ if (import.meta.main) {
   if (ct !== undefined && ct !== "on" && ct !== "off") { out({ error: "usage", fix: "--contracts on (debug: check requires/ensures) or off (release)" }); process.exit(2); }
   // build --elide-proved: no K204 check where kiln prove shows the index is always in range (src/vc.ts elidable); same state, smaller code
   const elide = cmd === "build" && rest.includes("--elide-proved") ? await (await import("./prove")).provedSites(await Bun.file(file).text(), dirname(resolve(file))) : undefined;
-  const c = compile(await Bun.file(file).text(), { tests: cmd === "test", dir: dirname(resolve(file)), maxEntities, contracts: ct === undefined ? undefined : ct === "on", elide });
+  const buildSource = cmd === "check" || cmd === "build" ? compileSource : compile;
+  const c: ReturnType<typeof compileSource> = buildSource(await Bun.file(file).text(), { tests: cmd === "test", dir: dirname(resolve(file)), maxEntities, contracts: ct === undefined ? undefined : ct === "on", elide });
   for (const e of c.errors) out({ file, ...e });
   for (const w of c.warnings ?? []) out({ file, ...w });
   if (c.errors.length) process.exit(1);
+  if (c.shader) {
+    if (cmd === "build") {
+      const o = flag("-o");
+      if (!o || c.shader.stage === "library") { out({ error: "usage", fix: "build a vertex or fragment shader with -o <out.glsl>" }); process.exit(2); }
+      mkdirSync(dirname(o), { recursive: true });
+      await Bun.write(o, c.shader.source);
+    }
+    out({ ok: true, file, shader: c.shader.stage, imports: c.files?.map(f => relative(process.cwd(), f)) });
+    process.exit(0);
+  }
   if (cmd === "check" && rest.includes("--ui")) {
     const vps = flag("--viewports")?.split(",").map(v => v.split("x").map(Number) as [number, number]);
     const found = await checkUi(c, { viewports: vps, ticks: num("--ticks"), entities: num("--entities") });

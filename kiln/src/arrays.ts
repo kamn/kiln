@@ -75,7 +75,7 @@ export function makeArrays(m: Module, types: Map<string, TypeDef>, def: (t: stri
       return d;
     }
     const cap = +r[2], n = cap * e.slots.length;
-    if (cap < 1 || n > (mem ? MAX_MEM : MAX_SLOTS))
+    if (!Number.isSafeInteger(cap) || cap < 1 || Math.max(cap, n) > (mem ? MAX_MEM : MAX_SLOTS))
       throw fail("K100", tok, `${t} holds ${n} values; an array holds 1 to ${MAX_SLOTS} (capacity times the element's slots), a resource field up to ${MAX_MEM}. Use a smaller capacity, a resource field, or a data table (data name ${r[1]}[] ...) for constant data`);
     const d: TypeDef = { slots: [I, ...Array.from({ length: cap }, () => e.slots).flat()], array: { elem: r[1], cap }, ...(n > MAX_SLOTS ? { big: true } : {}) };
     types.set(t, d);

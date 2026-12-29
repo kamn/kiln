@@ -1,5 +1,6 @@
 // Assets on the host side: Kiln only sees u32 handles (asset declarations, src/assets.ts); this loads the
 // files those handles name and uploads them to the GPU. compile().assets lists { handle, name, path, kind }.
+//   shader: UTF-8 .vert, .frag or .glsl with quoted includes of other declared shaders
 //   image: PNG/JPEG/WebP, decoded with createImageBitmap
 //   mesh:  a .kmesh (scripts/bake-mesh.ts; a .glb is baked to one before it reaches the page). Version 2
 //          also carries a skin and its clips (runtime/kinds/skinned.ts).
@@ -13,7 +14,29 @@ import type { Rig } from "../src/rig";
 export type Kmesh = { vertices: number; indexCount: number; data: Uint8Array; indices: Uint32Array; image?: Uint8Array; min: number[]; max: number[]; skin?: Uint8Array; rig?: Rig };
 export type ImageAsset = { kind: "image"; w: number; h: number; bitmap: any; tileset?: any }; // tileset: runtime/kinds/tiles.ts
 export type MeshAsset = { kind: "mesh"; mesh: Kmesh; bitmap: any }; // bitmap: the base-colour texture, or null
-export type Asset = ImageAsset | MeshAsset;
+export type ShaderAsset = { kind: "shader"; source: string };
+export type Asset = ImageAsset | MeshAsset | ShaderAsset;
+
+// Resolve quoted includes only against the declared shader set. A shader
+// cannot cause new fetches or turn a file path into an unrestricted read.
+function linkShaders(list: AssetInfo[], out: Map<number, Asset>) {
+  const files = new Map(list.filter(a => a.kind === "shader").map(a => [a.path, a.handle]));
+  const linked = new Map<string, string>(), active = new Set<string>();
+  function expand(path: string): string {
+    const cached = linked.get(path);
+    if (cached !== undefined) return cached;
+    if (active.has(path)) throw Error("cyclic shader include: " + [...active, path].join(" -> "));
+    const entry = out.get(files.get(path)!);
+    if (entry?.kind !== "shader") throw Error("undeclared shader include " + path);
+    active.add(path);
+    const dir = path.slice(0, path.lastIndexOf("/") + 1);
+    const source = entry.source.replace(/^[ \t]*#include[ \t]+"([^"\r\n]+)"[ \t]*\r?$/gm, (_, name) => expand(dir + name));
+    linked.set(path, source);
+    active.delete(path);
+    return source;
+  }
+  for (const a of list) if (a.kind === "shader") out.set(a.handle, { kind: "shader", source: expand(a.path) });
+}
 
 export const KMESH_STRIDE = 36; // f32 position xyz, f32 normal xyz, f32 uv, u8 rgba colour
 
@@ -42,8 +65,10 @@ export async function loadAssets(list: AssetInfo[], bytes: (path: string) => Uin
     const b = await bytes(a.path);
     if (a.kind === "image") { const bitmap = await decode(b); out.set(a.handle, { kind: "image", w: bitmap.width, h: bitmap.height, bitmap, ...(a.tileset && { tileset: a.tileset }) }); }
     else if (a.kind === "mesh") { const mesh = parseKmesh(b); out.set(a.handle, { kind: "mesh", mesh, bitmap: mesh.image ? await decode(mesh.image) : null }); }
+    else if (a.kind === "shader") out.set(a.handle, { kind: "shader", source: new TextDecoder().decode(b) });
     // gltf must be baked to mesh first; audio belongs to the audio runtime
   }));
+  if (list.some(a => a.kind === "shader")) linkShaders(list, out);
   return out;
 }
 

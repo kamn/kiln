@@ -1,5 +1,6 @@
 #include "headless.hpp"
-#ifdef _WIN32
+#include "profile.hpp"
+#if defined(_WIN32) || defined(__ANDROID__)
 #include <SDL3/SDL_main.h>
 #endif
 
@@ -9,8 +10,8 @@ void smoke(Machine &, Graphics &, Audio &);
 namespace {
 // Save only fields declared persist, in the project-specific SDL directory.
 struct Preferences {
-    std::string file;
-    using Saved = std::array<int32_t, std::size(abi::persistent)>;
+    Profile profile;
+    using Saved = Profile::Saved;
     Saved previous{};
     static Saved read(Machine &vm) {
         Saved values{};
@@ -24,34 +25,24 @@ struct Preferences {
             return;
         }
         char *path = SDL_GetPrefPath("Kiln", abi::profile);
-        if (path) {
-            file = std::string(path) + "profile";
-            SDL_free(path);
-        }
-        std::ifstream in(file);
-        Saved values{};
-        std::string key;
-        bool complete = !file.empty();
-        for (size_t i = 0; i < values.size() && complete; ++i)
-            complete = (in >> key >> values[i]) && key == abi::persistNames[i];
-        if (complete)
-            for (size_t i = 0; i < values.size(); ++i)
-                std::memcpy(vm.memory + abi::persistent[i], &values[i], sizeof(values[i]));
-        abi::configure(&vm.game, {int(complete), 0});
         previous = read(vm);
+        const bool saved = path && profile.load(std::string(path) + "profile", previous);
+        SDL_free(path);
+        if (!profile.writable())
+            KILN_ERR("Could not read preferences; leaving the existing profile untouched\n");
+        if (saved)
+            for (size_t i = 0; i < previous.size(); ++i)
+                std::memcpy(vm.memory + abi::persistent[i], &previous[i], sizeof(previous[i]));
+        abi::configure(&vm.game, {int(saved), 0});
     }
     void persist(Machine &vm) {
-        if (file.empty()) return;
+        if (!profile.writable()) return;
         const auto s = read(vm);
         if (s == previous) return;
-        std::ofstream out(file + ".new");
-        for (size_t i = 0; i < s.size(); ++i)
-            out << abi::persistNames[i] << ' ' << s[i] << '\n';
-        out.close();
-        if (out && SDL_RenamePath((file + ".new").c_str(), file.c_str()))
+        if (profile.save(s, SDL_RenamePath))
             previous = s;
         else
-            fprintf(stderr, "Could not save preferences\n");
+            KILN_ERR("Could not save preferences\n");
     }
 };
 std::string code(SDL_Scancode s) {
@@ -92,6 +83,9 @@ std::string code(SDL_Scancode s) {
     case SDL_SCANCODE_SPACE:
         return "Space";
     case SDL_SCANCODE_ESCAPE:
+#ifdef __ANDROID__
+    case SDL_SCANCODE_AC_BACK: // the system back button
+#endif
         return "Escape";
     default:
         return "";
@@ -106,6 +100,12 @@ struct Display {
     explicit Display(bool test) {
         Uint64 flags = test ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE;
         if (!test && abi::fullscreen) flags |= SDL_WINDOW_FULLSCREEN;
+#ifdef __ANDROID__
+        flags |= SDL_WINDOW_FULLSCREEN; // immersive: hides the system bars
+        // A resizable window would otherwise follow the user's rotation setting.
+        SDL_SetHint(SDL_HINT_ORIENTATIONS,
+                    abi::width >= abi::height ? "LandscapeLeft LandscapeRight" : "Portrait PortraitUpsideDown");
+#endif
         window.reset(SDL_CreateWindow(abi::title, abi::width * abi::scale, abi::height * abi::scale, flags));
         sdl(bool(window));
         renderer.reset(SDL_CreateRenderer(window.get(), nullptr));
@@ -131,7 +131,7 @@ struct Display {
 
 void play(Machine &vm, Graphics &gfx, Audio &audio, Display &screen) {
     Preferences saves(vm);
-    Controls controls(vm, audio);
+    Controls controls(vm, audio, true);
     controls.view.audio_blocked = !audio.opened();
     Pads pads;
     int n = 0;
@@ -171,7 +171,7 @@ void play(Machine &vm, Graphics &gfx, Audio &audio, Display &screen) {
             case SDL_EVENT_KEY_DOWN:
             case SDL_EVENT_KEY_UP:
                 if (!background && !e.key.repeat) {
-                    if (!abi::keymap && e.key.down && e.key.scancode == SDL_SCANCODE_ESCAPE &&
+                    if (!abi::keymap && e.key.down && code(e.key.scancode) == "Escape" &&
                         std::none_of(abi::defaultBindings.begin(), abi::defaultBindings.end(),
                                      [](const auto &b){return !strcmp(b.code, "Escape");})) return;
                     if (e.key.down && e.key.scancode == SDL_SCANCODE_F11)
@@ -243,6 +243,9 @@ struct SDLSystem {
                 SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "alsa", SDL_HINT_OVERRIDE);
             SDL_SetHintWithPriority(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1", SDL_HINT_OVERRIDE);
         }
+#ifdef __ANDROID__
+        SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1"); // back arrives as AC_BACK
+#endif
         sdl(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD));
         if (!SDL_InitSubSystem(SDL_INIT_AUDIO) && test) sdl(false);
     }
@@ -256,9 +259,13 @@ int main(int argc, char **argv) try {
     const bool headless = argc >= 3 && !strcmp(argv[1], "--headless");
     check(argc == 1 || test || headless, "Usage: game [--self-test | --headless TICKS [--inputs FILE] [--hold CODE] [--capture PNG]]");
     SDLSystem system(test || headless, virtualX);
+#ifdef __ANDROID__
+    const std::string root = "data"; // SDL resolves relative paths inside the APK assets
+#else
     const char *base = SDL_GetBasePath();
     sdl(base != nullptr);
     const auto root = std::string(base) + "data";
+#endif
     Environment env;
     Machine vm;
     Graphics gfx(root);
@@ -274,6 +281,6 @@ int main(int argc, char **argv) try {
     } else
         play(vm, gfx, audio, d);
 } catch (const std::exception &e) {
-    fprintf(stderr, "%s: %s\n", abi::title, e.what());
+    KILN_ERR("%s: %s\n", abi::title, e.what());
     return 1;
 }

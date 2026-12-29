@@ -78,3 +78,23 @@ export float-store float-read`);
   expect(s.sim.i32[address]).toBe(-14);
   expect(compile(src.replace("read-f32 ( i32 i32 -- f32 )", "read-f32 ( i32 i32 -- i32 )")).errors[0].error).toContain("K100");
 });
+
+test("bind exposes bulk buffers without exposing slot headers or state", async () => {
+  const c = compile(SRC), m = meta(parse(SRC), c);
+  const s = await Session.open(c.bytes!, m), b = bind(s.sim, m).buffers;
+  const before = s.snapshot();
+  b.bytes(0, 4).set([1, 2, 3, 255]);
+  expect([...b.bytes(0)]).toEqual([1, 2, 3, 255]);
+  b.ints(3, 2).set([-1, 7]);
+  s.call("tick");
+  expect([...b.ints(3)]).toEqual([7, 7]);
+  b.floats(3, 2)[0] = 0.5;
+  expect([...b.floats(3)]).toEqual([0.5, 0]);
+  expect(() => b.bytes(3)).toThrow();
+  expect(() => b.ints(3, -1)).toThrow();
+  expect(() => b.bytes(0, 2 ** 32)).toThrow();
+  expect(() => b.ints(64)).toThrow();
+  expect(() => b.ints(-1)).toThrow();
+  expect(() => b.ints(2.5)).toThrow();
+  expect(s.snapshot()).toEqual(before);
+});

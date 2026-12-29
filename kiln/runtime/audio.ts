@@ -1,5 +1,5 @@
 // Kiln audio host: plays the audio list a Kiln module writes each tick (layout and record format in
-// src/audio.ts). Browser-safe, no imports. Two halves:
+// src/audio.ts). Browser-safe. Two halves:
 //   - pure logic (readAudio, mergePlays, capLoudest, diffVoices, when, caption): no Web Audio, unit-tested in Bun
 //   - createAudio(): the Web Audio graph (unlock, buses, PannerNode, decodeAudioData) driven by the pure half
 //
@@ -8,6 +8,8 @@
 //      after every sim tick that needs Audio: audio.tick(timeOfThatTick)   (AudioContext seconds; default now)
 //      when the camera moves: audio.setListener({ x, y, z })
 //      settings: audio.setBus("music", 0.5), audio.setMuted(true); captions: opts.onCaption
+
+import { createSynth } from "./synth";
 
 export type AudioLayout = { at: number; cap: number; record: number };
 export type Play = { kind: "play"; tick: number; asset: number; x: number; y: number; z: number; volume: number; pitch: number };
@@ -95,6 +97,12 @@ export type AudioOptions = {
   flipY?: boolean;      // world y grows downwards (screen coordinates)
   captionWidth?: number;// world units counted as fully left/right in captions (default 200)
   onCaption?: (text: string, asset: number) => void; // called for every merged one-shot and voice start
+  // Optional synchronized music layers, distinct from the audio-list music port.
+  stems?: number[];
+  compressor?: { threshold: number; ratio: number };
+  muteWhenHidden?: boolean;
+  // Applied once per merged one-shot before scheduling it on the effects bus.
+  playback?: (play: Merged) => { volume?: number; delay?: number; spatial?: boolean };
   context?: () => AudioContext; // for tests; default new AudioContext()
 };
 export type Bus = "master" | "sfx" | "music";
@@ -106,6 +114,12 @@ export function createAudio(memory: WebAssembly.Memory, layout: AudioLayout, o: 
   const stats = { plays: 0, merged: 0, voicesStarted: 0, voicesStopped: 0, music: 0, sources: 0, errors: [] as string[] };
   let ctx: AudioContext | null = null, buses: Record<Bus, GainNode> | null = null, muted = false;
   const gains: Record<Bus, number> = { master: 1, sfx: 1, music: 0.7 };
+  let output: DynamicsCompressorNode | null = null, synth: ReturnType<typeof createSynth> | null = null;
+  let loading: Promise<void> | null = null, ready = false;
+  const ramps = { master: 0.02, sfx: 0.02, music: 0.02 };
+  const stems = new Map<number, { src: AudioBufferSourceNode; gain: GainNode }>();
+  const levels = new Map<number, number>();
+  const page = o.muteWhenHidden && typeof document !== "undefined" ? document : undefined;
   let listener: Vec = { x: 0, y: 0, z: 0 };
   let live = new Map<string, Voice>();
   const playing = new Map<string, { src: AudioBufferSourceNode; gain: GainNode; pan: PannerNode }>();
@@ -126,8 +140,8 @@ export function createAudio(memory: WebAssembly.Memory, layout: AudioLayout, o: 
   };
   const applyGains = () => {
     if (!buses || !ctx) return;
-    for (const b of ["sfx", "music"] as const) buses[b].gain.setTargetAtTime(gains[b], ctx.currentTime, 0.02);
-    buses.master.gain.setTargetAtTime(muted ? 0 : gains.master, ctx.currentTime, 0.02);
+    for (const b of ["sfx", "music"] as const) buses[b].gain.setTargetAtTime(gains[b], ctx.currentTime, ramps[b]);
+    buses.master.gain.setTargetAtTime(muted || page?.hidden ? 0 : gains.master, ctx.currentTime, ramps.master);
   };
 
   async function load(a: { handle: number; data: ArrayBuffer | string }, owner: AudioContext) {
@@ -182,47 +196,95 @@ export function createAudio(memory: WebAssembly.Memory, layout: AudioLayout, o: 
     } else if (m && music) music.gain.gain.setTargetAtTime(m.volume, ctx!.currentTime, 0.1);
   };
 
+  // Schedule the whole set only after every layer has decoded. A single loop
+  // boundary prevents drift when the source files have different trailing pads.
+  function startStems() {
+    const ids = [...new Set(o.stems ?? [])];
+    if (!ctx || !buses || !ids.length) return;
+    if (ids.some(id => !buffers.has(id))) { stats.errors.push("missing music stem"); return; }
+    const end = Math.min(...ids.map(id => buffers.get(id)!.duration)), start = ctx.currentTime + 0.04;
+    for (const id of ids) {
+      const src = source(id, true)!, gain = new GainNode(ctx, { gain: levels.get(id) ?? 0 });
+      src.loopEnd = end;
+      src.connect(gain).connect(buses.music);
+      src.start(start);
+      stems.set(id, { src, gain });
+    }
+  }
+
   return {
     stats,
     get context() { return ctx; },
-    // call from a click/key handler: browsers only let audio start after a user gesture
+    get output() { return output; }, // post-compressor tap for recording and metering
+    get synth() { return synth; },
+    get ready() { return ready; },
+    get time() { return ctx?.currentTime ?? 0; },
+    get running() { return ctx?.state === "running"; },
+    // Call on a gesture. Concurrent unlocks share decoding and one graph.
     async unlock() {
       if (!ctx) {
+        if (!o.context && typeof AudioContext === "undefined") {
+          if (!stats.errors.length) stats.errors.push("Web Audio unavailable");
+          return;
+        }
         ctx = o.context ? o.context() : new AudioContext();
-        const comp = new DynamicsCompressorNode(ctx);
+        output = new DynamicsCompressorNode(ctx);
+        if (o.compressor) {
+          output.threshold.value = o.compressor.threshold;
+          output.ratio.value = o.compressor.ratio;
+        }
         buses = { master: new GainNode(ctx), sfx: new GainNode(ctx), music: new GainNode(ctx) };
         buses.sfx.connect(buses.master); buses.music.connect(buses.master);
-        buses.master.connect(comp).connect(ctx.destination);
+        buses.master.connect(output).connect(ctx.destination);
+        synth = createSynth(ctx, buses.sfx);
+        page?.addEventListener("visibilitychange", applyGains);
         applyGains();
         this.setListener(listener);
-        // A restart can dispose this player while decoding is in flight.
         const owner = ctx;
-        await Promise.all((o.assets ?? []).map(a => load(a, owner)));
-        if (ctx !== owner) return;
+        loading = Promise.all((o.assets ?? []).map(a => load(a, owner))).then(() => {
+          if (ctx !== owner) return; // disposed during decode
+          startStems();
+          ready = true;
+        });
       }
       if (ctx.state === "suspended") await ctx.resume();
+      await loading;
+    },
+    setStem(asset: number, level: number, ramp = 0.25) {
+      levels.set(asset, level);
+      if (ctx) stems.get(asset)?.gain.gain.setTargetAtTime(level, ctx.currentTime, ramp);
+    },
+    // Menu and other host one-shots use the same decoded assets and bus as tick().
+    play(asset: number, volume = 1, pitch = 1, delay = 0, position?: Vec, time?: number) {
+      if (!ctx || !buses || ctx.state !== "running") return false;
+      const src = source(asset, false);
+      if (!src) return false;
+      const gain = new GainNode(ctx, { gain: volume });
+      src.playbackRate.value = pitch;
+      src.connect(gain);
+      if (position) gain.connect(panner(position)).connect(buses.sfx);
+      else gain.connect(buses.sfx);
+      src.start(when(time ?? ctx.currentTime, ctx.currentTime, delay));
+      stats.plays++;
+      return true;
     },
     // after every sim tick: read its list, schedule one-shots at time + lookahead, diff voices, set music
     tick(time?: number) {
       const list = readAudio(memory, layout);
       const merged = capLoudest(mergePlays(list.plays, region), maxPlays);
       const d = diffVoices(live, list.voices, maxVoices);
-      live = d.next;
       if (o.onCaption) {
         for (const m of merged) o.onCaption(caption(names.get(m.asset) ?? `sound ${m.asset}`, m, listener, o.captionWidth ?? 200, m.count), m.asset);
         for (const v of d.start) o.onCaption(caption(names.get(v.asset) ?? `sound ${v.asset}`, v, listener, o.captionWidth ?? 200), v.asset);
       }
-      if (!ctx || !buses || ctx.state !== "running") { live = new Map(); return list; } // locked: start voices once unlocked
-      const at = when(time ?? ctx.currentTime, ctx.currentTime, la);
+      // Locked or suspended: nothing starts or stops, so keep the voices that really play. The next running tick compares against them.
+      if (!ctx || !buses || ctx.state !== "running") return list;
+      live = d.next;
+      const tickTime = time ?? ctx.currentTime;
       for (const m of merged) {
-        const src = source(m.asset, false);
-        if (!src) continue;
-        const gain = new GainNode(ctx, { gain: m.volume });
-        src.playbackRate.value = m.pitch;
-        src.connect(gain).connect(panner(m)).connect(buses.sfx);
-        src.start(at);
-        stats.plays++;
-        stats.merged += m.count;
+        const opts = o.playback?.(m);
+        if (this.play(m.asset, opts?.volume ?? m.volume, m.pitch, la + (opts?.delay ?? 0),
+          opts?.spatial === false ? undefined : m, tickTime)) stats.merged += m.count;
       }
       for (const v of d.stop) voiceStop(voiceKey(v));
       for (const v of d.update) voiceUpdate(v);
@@ -237,11 +299,15 @@ export function createAudio(memory: WebAssembly.Memory, layout: AudioLayout, o: 
       if (L.positionX) { L.positionX.value = x; L.positionY.value = y; L.positionZ.value = z + 3; } // 3 m in front of the sound plane, facing -z
       else L.setPosition(x, y, z + 3);
     },
-    setBus(bus: Bus, gain: number) { gains[bus] = gain; applyGains(); },
+    setBus(bus: Bus, gain: number, ramp = 0.02) { gains[bus] = gain; ramps[bus] = ramp; applyGains(); },
     setMuted(m: boolean) { muted = m; applyGains(); },
     dispose() {
       for (const k of [...playing.keys()]) voiceStop(k);
       music?.src.stop();
+      page?.removeEventListener("visibilitychange", applyGains);
+      for (const stem of stems.values()) stem.src.stop();
+      stems.clear(); buffers.clear();
+      output = null; synth = null; ready = false; loading = null;
       ctx?.close();
       ctx = null; buses = null; music = null; live = new Map();
     },

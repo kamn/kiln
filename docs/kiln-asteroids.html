@@ -1204,7 +1204,7 @@ function buildLines(sim) {
   // replay: every input record since the last restart, from reset with the same seed
   $("replay").onclick = async () => {
     const live = stateHash(session.sim), ticks = session.rec.slice();
-    const again = stateHash((await open(seed)).replay({ ticks }).sim), same = live === again;
+    const again = stateHash((await open(seed)).replay({ input: session.inputLayout, ticks }).sim), same = live === again;
     verdict($("result"), same, `Replayed ${fmt(ticks.length)} ticks of your input (${(ticks.length * LAYOUT.record / 1024).toFixed(1)} KB) headless from reset. ` +
       `Live ${hex(live)}, replay ${hex(again)}: ${same ? "identical" : "they differ"}.`);
   };

@@ -59,6 +59,7 @@ export function makeLang(prog: Program, m: Module, types: Map<string, TypeDef>, 
   const enums = new Map<string, EnumInfo>();
   const variants = new Map<string, { en: EnumInfo; v: Variant }>();
   const slotNames = new Map<TypeDef, string[]>();
+  slotNames.set(types.get("EntityRef")!, ["id", "generationLo", "generationHi"]);
   const taken = (name: string, tok: Tok) => {
     if (types.has(name) || variants.has(name)) throw fail("K100", tok, `${name} is already defined; rename one`);
   };
@@ -95,6 +96,22 @@ export function makeLang(prog: Program, m: Module, types: Map<string, TypeDef>, 
     : d.under ? columnNames(p, types.get(d.under)!)
     : slotNames.get(d)?.map(s => `${p}.${s}`) ?? (d.slots.length === 1 ? [p] : d.slots.map((_, j) => `${p}.${j}`));
 
+  // Save the meaning of each word alongside its physical i32/f32 storage. Use the
+  // compiler's resolved types for both components and resources, including aliases.
+  const slotTypes = (name: string): string[] => {
+    if (name === "EntityRef") return ["ref:id", "ref:lo", "ref:hi"];
+    if ([I, U, F, "bool", "Entity", "Asset"].includes(name)) return [name];
+    const d = types.get(name)!;
+    if (d.under) return slotTypes(d.under);
+    if (d.fields) return d.fields.flatMap(f => slotTypes(f.type));
+    if (d.array) {
+      const { elem, cap } = d.array, el = slotTypes(elem);
+      return ["len:" + cap, ...Array(cap).fill(el).flat()];
+    }
+    const en = enums.get(name);
+    return en ? ["enum:" + en.variants.map(v => v.name).join("|"), ...d.slots.slice(1)] : d.slots;
+  };
+
   // ---- handlers and layers ----
   const layers = new Map<string, LayerInfo>();
   const instByWord = new Map<string, Inst>();
@@ -127,7 +144,7 @@ export function makeLang(prog: Program, m: Module, types: Map<string, TypeDef>, 
           const ty = t.def(s.type, s.tok), init = args.get(s.init.text) ?? s.init, v = litValue(init.text);
           if (ty.slots.length !== 1) throw fail("K101", s.tok, `handler state must be a scalar (i32 u32 f32 bool); ${s.name} is ${s.type}`);
           if (v?.type !== s.type) throw fail("K101", s.init, `state ${s.name} is ${s.type}; initialise it with a ${s.type} literal or a ${s.type} parameter`);
-          const at = t.snap.alloc(`${inst.id}.${s.name}`, ty.slots[0], v.value);
+          const at = t.snap.alloc(`${inst.id}.${s.name}`, ty.slots[0], v.value, s.type);
           inst.state.set(s.name, { at, type: s.type, slot: ty.slots[0], value: v.value });
         }
         for (const w of h.words) if (!d.ports.some(p => p.name === w.name))
@@ -273,7 +290,7 @@ export function makeLang(prog: Program, m: Module, types: Map<string, TypeDef>, 
   };
 
   return {
-    columnNames, handlers, portCode, fn, flush, uncovered, word, match, combinator, enumOf,
+    columnNames, slotTypes, handlers, portCode, fn, flush, uncovered, word, match, combinator, enumOf,
     isKiln: (h: string) => handlerDefs.has(h),
     get defaultEnv() { return defaultEnv; },
     exportEnv: (layer: string | undefined) => layers.get(layer ?? prog.layers[0]?.name)?.env ?? new Map<string, Inst>(),

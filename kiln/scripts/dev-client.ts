@@ -6,7 +6,7 @@
 //   kilnDev.frame()   called once per animation frame: a pending reload is swapped in there, between
 //                     frames' ticks, so the renderer and input never see a half-swapped instance
 // New builds and compile errors arrive over Server-Sent Events.
-import { snapshot, restore } from "../src/snapshot";
+import { snapshot, restore, SnapshotError } from "../src/snapshot";
 import { migrate, summary, type Meta } from "../src/migrate";
 import { load, b64, type Sim } from "../runtime/load";
 import type { Session } from "../runtime/session";
@@ -34,8 +34,15 @@ function swapNow() {
   }
   s.setN(hot.n()); // the page's n, even if it spawned since the last tick
   const t0 = performance.now();
-  const { snapshot: snap, report } = migrate(snapshot(old), current.meta, b.meta, snapshot(next));
-  restore(next, snap);
+  let report;
+  try {
+    const result = migrate(snapshot(old), current.meta, b.meta, snapshot(next));
+    restore(next, result.snapshot);
+    report = result.report;
+  } catch (e) {
+    if (e instanceof SnapshotError) { overlay(b.file, [e.issue]); return; }
+    throw e;
+  }
   for (const k of Object.keys(hot.layout)) delete (hot.layout as any)[k];
   Object.assign(hot.layout, b.layout);           // the renderer and the page read the layout object they hold
   s.rebind(next, hot.layout);
@@ -55,7 +62,7 @@ const FONT = "font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;";
 function overlay(file: string, errors: KilnError[] | null) {
   if (!errors) { errBox?.remove(); errBox = null; return; }
   errBox ??= box(`position:fixed;inset:12px 12px auto 12px;z-index:9999;max-height:60vh;overflow:auto;padding:14px 16px;border-radius:6px;background:#2a0d0dee;color:#ffd9d2;${FONT}white-space:pre-wrap;box-shadow:0 6px 24px #0008`);
-  errBox.textContent = `${file}: compile failed, still running the previous build\n\n` + errors.map(e =>
+  errBox.textContent = `${file}: reload failed, still running the previous build\n\n` + errors.map(e =>
     `${e.at ? `${e.at.line}:${e.at.col}  ` : ""}${e.error}${e.word ? ` in ${e.word}` : ""}${e.at ? `  at "${e.at.token}"` : ""}\n  ${e.message ? e.message + "\n  " : ""}fix: ${e.fix ?? ""}`).join("\n\n");
 }
 

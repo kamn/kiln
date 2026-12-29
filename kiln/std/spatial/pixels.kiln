@@ -18,7 +18,7 @@ layer Pixels3 Store3 32 buffers ;
 
 : channel3 ( x:f32 -- i32 )  x 0.0 255.0 fclamp 0.5 f+ f>i ;
 : rgb3 ( ink:i32 -- v3 )
-  ink u32 24 shr i>f  ink u32 16 shr 256 imod i>f  ink u32 8 shr 256 imod i>f v3 ;
+  ink u32 24 shr u>f  ink u32 8 shl 24 shr u>f  ink u32 16 shl 24 shr u>f v3 ;
 : rgba3 ( rgb:v3 -- i32 )
   rgb.x channel3 rgb.y channel3 256 i* i+ rgb.z channel3 65536 i* i+ -16777216 i+ ;
 : illuminate ( pass:Pass3 n:v3 rgb:v3 -- i32 )

@@ -1,6 +1,6 @@
 # Events and aggregation queries
 
-Read this when systems must talk to each other (a detector emits, readers act next tick: `event`, `.emit`, `each-event`) or a word needs a fold over entities (`count sum min max any all first nearest`).
+Read this when systems must talk to each other (a detector emits, readers act next tick: `event`, `.emit`, `each-event`) or a word needs a fold over entities (`count sum min max argmin argmax any all first nearest`).
 
 ## Events: `event`, `Hit.emit`, `each-event`
 
@@ -32,12 +32,12 @@ test on-hit-it   { 4 Entity 1.0 2.0 v2 Hit }  [ on-hit ]  =>  { } ;
 - `event Name { field:Type ... } [cap N]` declares a record type `Name` and a device `Name` (no layer entry) with one port, `Name.emit ( fields -- )`. Fields are any types (`Entity`, `v2`, records, components); `{ }` is allowed.
 - **Emitting is an effect**: `Hit.emit` needs `+Hit` (K102 if missing, K104 if declared and unused), all the way up to `tick`.
 - **Reading**: `[ reader ] each-event` is `( World -- World )` and needs `+Hit`; the quotation holds one word `( h:Hit -- )` with no outputs (K101 otherwise). It runs once per event, in emission order. Readers may use any device: `Cmd`, `Audio`, a Kiln handler, `+World` queries, and emit events (which arrive the tick after).
-- **Timing: next tick.** Events emitted during an export call are delivered in the next call of an export that needs `+Hit` (a "frame"). At the start of that call the pending queue becomes the read queue and pending empties. So it does not matter where readers and emitters sit in `tick`: a reader never sees an event from its own tick, and sees each event exactly once. Put readers first in `tick` (their effects then apply at the end of the same tick). Keep `+Hit` out of `draw`: an export that needs it starts a new frame and would take the tick's events.
+- **Timing: next tick.** Events emitted during an export call are delivered in the next call of an export that needs `+Hit` (a "frame"). At the start of that call the pending queue becomes the read queue and pending empties. So it does not matter where readers and emitters sit in `tick`: a reader never sees an event from its own tick, and sees each event exactly once. Put readers first in `tick` (their effects then apply at the end of the same tick). An exported `draw` that needs `+Hit` is K100: it would start a new frame and take the tick's events. Any other export that needs it (`report`, say) does start one.
 - **Overflow:** emits past `cap` in one frame are dropped and counted (`dropped`, cumulative, in the state; read it with `readEvents` from `src/events.ts`). There is no `!Full`.
 - **State:** the pending events are in snapshots, the state hash and hot-reload migration (kept by event name if the fields' slots are unchanged), so rollback replays them. `empty-world` also drops them. The read queue is scratch.
 - **Tests:** `emits Hit { Hit v1 v2 ...  Hit ... }` after the expectation checks what the quotation emitted: each record starts with the event name, then one value per slot (a `v2` field is two values, an `Entity` is its slot number), `_` matches anything, `emits Hit { }` asserts none. One `emits` clause per test. Readers are plain words: test them with a constructed event (`4 Entity 1.0 2.0 v2 Hit`).
 
-## Aggregation queries: `count sum min max any all first nearest`
+## Aggregation queries: `count sum min max argmin argmax any all first nearest`
 
 A query folds over the entities a system would visit. The system is the filter: its components and `where` clauses pick the entities, and its one output (if any) is the value.
 
@@ -67,6 +67,7 @@ test nothing-near       { 0.0 0.0 v2 }  [ aim ]  =>  { -1 Entity  1.0 0.0 f/ } ;
 |---|---|---|---|
 | `[ s ] count` | `( -- i32 )` | filter, or predicate (counts the true ones) | 0 |
 | `[ s ] sum` / `min` / `max` | `( -- T )` | one `f32` or `i32` output T | 0 / +inf / -inf (i32: 0 / 2147483647 / -2147483648) |
+| `[ s ] argmin` / `argmax` | `( -- Entity T )` | one `f32` or `i32` score. Returns the lowest slot with the extreme score and the score itself. Ignores NaN. | -1 and the min/max identity |
 | `[ s ] any` / `all` | `( -- bool )` | predicate | false / true |
 | `[ s ] first` | `( -- Entity )` | filter or predicate: the lowest matching slot | -1 |
 | `p [ s ] nearest` | `( P -- Entity f32 )` | filter or predicate, among entities that also have `Pos` (P is Pos's type); distance, not squared | -1 and +inf |

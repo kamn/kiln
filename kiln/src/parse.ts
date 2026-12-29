@@ -6,6 +6,7 @@ import { parseProp, type PropDecl } from "./prop";
 import { parseAsset, type AssetDecl } from "./assets";
 import { parseData, type DataDecl } from "./data";
 import { parseResource, type ResourceDecl } from "./resources";
+import { litValue } from "./lang";
 import { parseEvent, type EventDecl } from "./events";
 import { parseEffects, type EffectsDecl } from "./infer";
 
@@ -32,6 +33,7 @@ export type Input = { name: string; tok: Tok; actions: { name: string; kind: str
 export type Test = { name: string; tok: Tok; input: Node[]; quot: Node[]; expect: Node[]; emits?: { device: Tok; toks: Tok[] } }; // emits: src/audio.ts
 export type Asset = { name: string; tok: Tok; path: Tok }; // asset name "path": a u32 handle (src/audio.ts)
 export type Program = {
+  shader?: Tok; // vertex, fragment or library, compiled by shader.ts
   consts: Map<string, { tok: Tok; value: Tok }>;
   components: Component[];
   devices: Device[];
@@ -40,6 +42,7 @@ export type Program = {
   layers: Layer[];
   inputs: Input[];
   exports: Tok[];
+  exposed?: Tok[]; // typed calls for a custom host, separate from the world exports
   exportWith: Map<string, Tok>; // export name with Layer
   tests: Test[];
   typedefs: TypeDecl[]; // records and enums, in source order
@@ -61,28 +64,29 @@ export type Program = {
 export type Refine = { name: string; tok: Tok; base: string; baseTok: Tok; pred: Node[] };
 export type Invariant = { name: string; tok: Tok; body: Node[] };
 // at: how many items of each list were declared before the use, so modules.ts can splice the module in there
-export type Use = { tok: Tok; at: Record<string, number> };
+export type Use = { tok: Tok; at: Record<string, number>; alias?: Tok };
 
 export class ParseError {
   constructor(public tok: Tok, public message: string, public fix: string) {}
 }
 
 // rename: rewrites each token's text (an imported module's private names, src/modules.ts)
-export function lex(src: string, file?: string, rename?: (text: string) => string): Tok[] {
+export function lex(src: string, file?: string, rename?: (text: string, line: number, col: number) => string): Tok[] {
   const toks: Tok[] = [];
   src.split("\n").forEach((line, i) => {
     for (const m of line.matchAll(/"[^"]*"|\S+/g)) {
       if (m[0].startsWith("#")) break; // comment to end of line
-      toks.push({ text: rename ? rename(m[0]) : m[0], line: i + 1, col: m.index! + 1, ...(file ? { file } : {}) });
+      toks.push({ text: rename ? rename(m[0], i + 1, m.index! + 1) : m[0], line: i + 1, col: m.index! + 1, ...(file ? { file } : {}) });
     }
   });
   return toks;
 }
 
-const ITEMS = new Set(["const", "component", "device", "error", ":", "private", "system", "layer", "input", "export", "test", "use", "record", "enum", "handler", "ui", "font", "theme", "scene", "pairs", "prop", "extern", "asset", "resource", "event", "data", "effects", "invariant", "lemma", "ghost", "refine"]);
+export const shaderPort = (s: string) => ["Inputs", "Outputs", "Uniforms", "Features"].includes(s);
+const ITEMS = new Set(["shader", "const", "component", "device", "error", ":", "private", "system", "layer", "input", "export", "expose", "test", "use", "record", "enum", "handler", "ui", "font", "theme", "scene", "pairs", "prop", "extern", "asset", "resource", "event", "data", "effects", "invariant", "lemma", "ghost", "refine"]);
 
 // onItem: called with the first token of each top-level item (src/fmt.ts)
-export function parse(src: string, file?: string, onItem?: (t: Tok) => void, rename?: (text: string) => string): Program {
+export function parse(src: string, file?: string, onItem?: (t: Tok) => void, rename?: (text: string, line: number, col: number) => string): Program {
   const t = lex(src, file, rename);
   let i = 0;
   const p: Program = { consts: new Map(), components: [], devices: [], errors: [], words: [], layers: [], inputs: [], exports: [], exportWith: new Map(), tests: [], typedefs: [], handlers: [], ui: { fonts: [], themes: [] }, scenes: [], props: [], externs: [], assets: [], resources: [], events: [], data: [], uses: [], privates: [], effects: [], invariants: [], refines: [] };
@@ -133,9 +137,15 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
     }
   };
   const fields = () => { // { name:type ... }
-    const fs: FieldDecl[] = [];
+    const fs: FieldDecl[] = [], seen = new Set<string>();
     expect("{");
-    while (peek().text !== "}") { const f = param(next()); fs.push({ name: f.name ?? "", type: f.type }); }
+    while (peek().text !== "}") {
+      const f = param(next());
+      if (!f.name || f.name.includes(".") || seen.has(f.name))
+        throw new ParseError(f.tok, `invalid or duplicate field "${f.tok.text}"`, "give each field a distinct name without dots, e.g. x:i32");
+      seen.add(f.name);
+      fs.push({ name: f.name, type: f.type });
+    }
     next();
     return fs;
   };
@@ -167,12 +177,30 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
       k = next();
       if (![":", "record", "enum", "const"].includes(k.text)) throw new ParseError(k, `private takes a word, record, enum or const; found "${k.text}"`, "write private : name ( -- ) ... ; or private record Name { ... }");
     }
+    if (p.shader && !["use", "const", "record", ":"].includes(k.text))
+      throw new ParseError(k, "invalid shader declaration", "a shader contains uses, constants, records and words");
     switch (k.text) {
+      case "shader": {
+        if (i !== 1) throw new ParseError(k, "misplaced shader declaration", "put the shader stage first");
+        const stage = next();
+        if (!["vertex", "fragment", "library"].includes(stage.text))
+          throw new ParseError(stage, "unknown shader stage", "write shader vertex, shader fragment or shader library");
+        p.shader = stage;
+        break;
+      }
       case "use": {
         const at: Record<string, number> = {};
         for (const [key, v] of Object.entries(p)) if (Array.isArray(v)) at[key] = v.length;
         at.fonts = p.ui.fonts.length; at.themes = p.ui.themes.length;
-        p.uses.push({ tok: next(), at });
+        const tok = next();
+        let alias: Tok | undefined;
+        if (peek().text === "as") {
+          next();
+          alias = next();
+          if (!/^[A-Za-z_][\w-]*$/.test(alias.text) || ITEMS.has(alias.text) || alias.text === "as")
+            throw new ParseError(alias, "invalid module alias", "write use std.math as Math and call Math.lerp");
+        }
+        p.uses.push({ tok, at, ...(alias && { alias }) });
         break;
       }
       case "font": case "theme": parseUiItem(k, next, peek, p.ui, (t, msg, fix) => new ParseError(t, msg, fix) as any); break;
@@ -181,17 +209,12 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
       case "effects": p.effects.push(parseEffects(next, peek, (t, msg, fix) => new ParseError(t, msg, fix) as any)); break;
       case "event": p.events.push(parseEvent(next, peek, fields, (t, msg, fix) => new ParseError(t, msg, fix) as any)); break;
       case "asset": p.assets.push(parseAsset(next, (t, msg, fix) => new ParseError(t, msg, fix) as any)); break;
-      case "const": { const n = next(); p.consts.set(n.text, { tok: n, value: next() }); break; }
+      case "const": { const n = next(); if (p.shader && p.consts.has(n.text)) throw new ParseError(n, "duplicate constant", "choose a unique shader constant name"); p.consts.set(n.text, { tok: n, value: next() }); break; }
       case "error": { const n = next(); p.errors.push(peek().text === "{" ? { ...n, fields: fields() } : n); break; }
       case "component": {
         const n = next();
-        if (peek().text === "{") {
-          next();
-          const fields = [];
-          while (peek().text !== "}") { const f = param(next()); fields.push({ name: f.name ?? "", type: f.type }); }
-          next();
-          p.components.push({ name: n.text, tok: n, fields });
-        } else p.components.push({ name: n.text, tok: n, type: next().text });
+        if (peek().text === "{") p.components.push({ name: n.text, tok: n, fields: fields() });
+        else p.components.push({ name: n.text, tok: n, type: next().text });
         if (peek().text === "interpolated") { next(); p.components.at(-1)!.interpolated = true; }
         break;
       }
@@ -247,6 +270,11 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
         p.inputs.push(inp);
         break;
       }
+      case "expose": {
+        if (i === t.length || ITEMS.has(peek().text)) throw new ParseError(k, "missing exposed word", "write expose followed by one or more word names");
+        while (i < t.length && !ITEMS.has(peek().text)) (p.exposed ??= []).push(next());
+        break;
+      }
       case "export":
         while (i < t.length && !ITEMS.has(peek().text)) {
           const e = next();
@@ -254,7 +282,11 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
           else p.exports.push(e);
         }
         break;
-      case "record": { const n = next(); p.typedefs.push({ kind: "record", name: n.text, tok: n, fields: fields() }); break; }
+      case "record": {
+        const n = next();
+        p.typedefs.push({ kind: "record", name: n.text, tok: n, fields: fields() });
+        break;
+      }
       case "enum": { // enum Name { A | B { f:T } }
         const n = next(), variants = [];
         expect("{");
@@ -324,7 +356,10 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
         p.refines.push({ name: n.text, tok: n, base: b.text, baseTok: b, pred: nodes("]") });
         break;
       }
-      case "resource": p.resources.push(parseResource(next, peek, (t, msg, fix) => new ParseError(t, msg, fix) as any)); break;
+      case "resource":
+        if (!rename && peek().text.includes(".")) throw new ParseError(peek(), "dots in resource names are reserved for imports and fields", "choose a resource name without dots");
+        p.resources.push(parseResource(next, peek, (t, msg, fix) => new ParseError(t, msg, fix) as any));
+        break;
       case "prop": p.props.push(parseProp(next, peek, nodes, (t, msg, fix) => new ParseError(t, msg, fix) as any)); break;
       default:
         throw new ParseError(k, `unknown top-level item "${k.text}"`, `start items with one of: ${[...ITEMS].join(" ")}`);
@@ -335,5 +370,30 @@ export function parse(src: string, file?: string, onItem?: (t: Tok) => void, ren
       p.privates.push(...(k.text === ":" ? [p.words.at(-1)!.tok] : k.text === "const" ? [[...p.consts.values()].at(-1)!.tok] : [d.tok, ...(d.kind === "enum" ? d.variants.map(v => v.tok) : [])]));
     }
   }
+  if (!file && !p.uses.length && !p.shader && /\S\[[^\]\s]*[^\d\]\s]/.test(src)) resolveCapacities(p);
   return p;
+}
+
+// Normalize named capacities after linking so types, stack literals, the
+// verifier and host metadata all see exactly the same T[N] as a literal.
+// Keep the source spelling on declaration tokens for diagnostics and fmt.
+export function resolveCapacities(p: Program) {
+  const resolve = (s: string, tok: Tok) => s.replace(/\[([^\[\]\s]+)\]/g, (part, name: string) => {
+    if (name === "*" || /^\d+$/.test(name)) return part;
+    const c = p.consts.get(name), lit = c && litValue(c.value.text);
+    if (!lit || (lit.type !== "i32" && lit.type !== "u32") || !Number.isSafeInteger(lit.value) || lit.value < 1)
+      throw new ParseError(tok, `invalid array capacity ${name}`, `${name} must name a positive integer constant, e.g. const LANES 4 and i32[LANES]`);
+    return `[${lit.value}]`;
+  });
+  function visit(x: unknown, parent?: Tok) {
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x)) { for (const item of x) visit(item, parent); return; }
+    const node = x as { tok?: Tok; type?: string; kind?: string; name?: string };
+    const at = node.tok ?? parent;
+    if (at && typeof node.type === "string" && node.type.includes("[")) node.type = resolve(node.type, at);
+    if (node.kind === "word" && !node.name && node.tok && !node.tok.text.startsWith('"') && node.tok.text.includes("["))
+      node.tok.text = resolve(node.tok.text, node.tok);
+    for (const item of Object.values(x)) visit(item, at);
+  }
+  visit(p);
 }

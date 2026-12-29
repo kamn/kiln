@@ -9,22 +9,30 @@
 // Per obligation: proved (no path reaches the check), counterexample (inputs that break it, replayed as a
 // `prop` with those inputs before it is called one), or unknown (budget, an approximation on the way, or a
 // witness the replay didn't confirm). Unknown changes nothing: the runtime checks stay.
-import { parse, type Node, type Program } from "./parse";
+import type { Node, Program } from "./parse";
+import { program } from "./modules";
 import { compile, type Compiled, type TypeDef } from "./compile";
 import { runProps } from "./prop";
 import { Exec, Z3, type Ex, type St, type Trap, type V, type Spec } from "./smt";
 import type { ContractInfo } from "./contracts";
-import { desugarSpecs, chain } from "./spec";
+import { desugarSpecs, refinedPaths, uncheckedRefinements } from "./spec";
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RangeSite } from "./arrays";
 import { decode } from "./opt";
+import type { Run } from "./scenario";
+import { meta } from "../runtime/meta";
 
 export type Status = "proved" | "counterexample" | "unknown";
+export const PROOF_LIMITS = {
+  words: { executionMs: 3000, queryMs: 4000 },
+  induct: { executionMs: 10000, queryMs: 10000 },
+  solverMemoryMB: 512,
+};
 // spec: an obligation the program states only to be proved (a refinement, assert, lemma, loop invariant, decreases):
 // kiln prove fails until it is proved. The others (ensures, requires, bounds) are also checked at run time
-export type Obligation = { word: string; check: string; kind: "ensures" | "requires" | "bounds" | "loop" | "assert" | "invariant" | "decreases" | "div"; site?: string; op?: string; status: Status;
+export type Obligation = { word: string; check: string; kind: "ensures" | "requires" | "bounds" | "loop" | "assert" | "invariant" | "decreases" | "div" | "trap"; site?: string; op?: string; status: Status;
   why?: string; inputs?: Record<string, string>; prop?: string; fault?: unknown; spec?: boolean; refine?: string };
 
 const generated = (w: string) => w.includes("/");
@@ -47,6 +55,7 @@ function shape(Z: Ex, types: Map<string, TypeDef>, prog: Program, t: string, nam
     if (t === "int") return one("int"); // a spec input (src/spec.ts): never replayed
     if (t === "i32" || t === "u32") return one("i32");
     if (t === "Entity") { const r = one("i32"); return { ...r, lit: (xs, at) => `${xs[at]} Entity` }; }
+    if (t === "EntityRef") return { vals: [one("i32"), one("i32"), one("i32")].flatMap(x => x.vals), pc: [], lit: () => undefined };
     if (!d) throw new Error(`no literal for ${t}`);
     if (d.array) {
       const len = one("i32"), el = Array.from({ length: d.array.cap }, () => go(d.array!.elem)), cap = d.array.cap;
@@ -102,7 +111,12 @@ export const f32lit = (bits: number) => {
   return `${m}.0/${2n ** k}.0`;
 };
 
-export type WordProof = { word: string; complete: boolean; obligations: Obligation[]; why?: string; assumes?: string[] };
+export type WordProof = {
+  word: string; complete: boolean; obligations: Obligation[]; why?: string; assumes?: string[];
+  // Strict runs keep the transitive proof dependencies, including imported
+  // callees and pattern lemmas whose axioms the solver was allowed to use.
+  dependencies?: string[]; requires?: string[]; file?: string;
+};
 
 // a proof build's spec tables for the executor (src/smt.ts Spec)
 export function specOf(c: Compiled): Spec | undefined {
@@ -135,7 +149,7 @@ function patternAxioms(ex: Exec, Z: Ex, c: Compiled, prog: Program, types: Map<s
       const vars = vals.map(v => typeof v === "object" && ("int" in v ? v.int : "bv" in v ? v.bv : v.b));
       const pol = ex.policy;
       ex.policy = () => {};
-      Object.assign(ex, { steps: 0, paths: 0, over: false, deadline: performance.now() + 3000 });
+      Object.assign(ex, { steps: 0, paths: 0, over: false, deadline: performance.now() + PROOF_LIMITS.words.executionMs });
       const run = (f: string) => {
         const [r] = ex.call(fns[f], vals, { stack: [], locals: [], g: new Map(), mem: ex.memory("axmem"), pc: [] }, 1);
         if (!r || r.s.approx || ex.over) throw new Error(`its ${f.split("/")[1]} is not modeled exactly (${r?.s.approx ?? "budget"})`);
@@ -167,20 +181,30 @@ function patternAxioms(ex: Exec, Z: Ex, c: Compiled, prog: Program, types: Map<s
 }
 
 // analyze every word of src that has a function of its own; c: a proof build (contracts on, unoptimized, keep)
-export async function proveWords(src: string, dir: string, o: { words?: string[]; replay?: boolean; ms?: number } = {}): Promise<{ words: WordProof[]; c: Compiled }> {
+export async function proveWords(src: string, dir: string, o: { words?: string[]; replay?: boolean; ms?: number; strict?: boolean; verifiedWorld?: boolean } = {}): Promise<{ words: WordProof[]; c: Compiled }> {
   const c = compile(src, { dir, proof: true, opt: false, keep: true });
   if (c.errors.length) return { words: [], c };
-  const Z = await Z3(), m = c.module!, types = c.types!, fns = c.fns!, prog = parse(src);
-  const decls = new Map(prog.words.map(w => [w.name, w]));
+  const Z = await Z3(), m = c.module!, types = c.types!, fns = c.fns!, prog = program(src, dir);
+  const decls = new Map(prog.words.filter(w => o.strict || !w.tok.file).map(w => [w.name, w]));
   const ranges = c.ranges ?? [], contracts = c.contracts ?? [];
-  let solver = new Z.Solver();
+  const newSolver = () => {
+    const s = new Z.Solver();
+    s.set("timeout", PROOF_LIMITS.words.queryMs);
+    if (o.strict) s.set("max_memory", PROOF_LIMITS.solverMemoryMB);
+    return s;
+  };
   const out: WordProof[] = [], ex = new Exec(Z, m, () => {}, new Set(), c.readOnly);
   ex.spec = specOf(c);
-  const systems = new Set(prog.words.filter(w => w.kind === "system").map(w => w.name));
+  // A standalone strict word proof cannot borrow a world invariant that
+  // this invocation never checks. Explicit input preconditions still apply.
+  const worldFacts = !o.strict || o.verifiedWorld;
+  const systems = new Set(prog.words.filter(w => worldFacts && w.kind === "system").map(w => w.name));
   const lemma = (w: string) => !!decls.get(w)?.lemma;
   // proof cache: a word's result is reused while the code it reaches, the contracts and range sites of those words,
   // its input types, the world refinements and this prover are unchanged (kiln prove re-checks only what changed)
-  const cache = loadCache(), nameOf = new Map(Object.entries(fns).map(([k, f]) => [f, k.replace(/\/(body|requires\/\d+|ensures\/\d+|decreases\/\d+)$/, "")]));
+  const cache = o.strict ? undefined : loadCache();
+  const functionName = new Map(Object.entries(fns).map(([k, f]) => [f, k]));
+  const nameOf = new Map([...functionName].map(([f, k]) => [f, k.replace(/\/(body|requires\/\d+|ensures\/\d+|decreases\/\d+)$/, "")]));
   const reaches = (name: string, fi: number) => {
     const reach = new Set<number>([fi]), todo = [fi];
     for (const f of [fns[`${name}/body`]].filter(x => x !== undefined)) { reach.add(f); todo.push(f); }
@@ -190,12 +214,29 @@ export async function proveWords(src: string, dir: string, o: { words?: string[]
   const cacheKey = (name: string, fi: number) => {
     const reach = reaches(name, fi);
     const words = new Set([...reach].map(f => nameOf.get(f)).filter(Boolean));
-    const fx = [...reach].sort((a, b) => a - b).map(f => [m.funcs[f].code, m.funcs[f].locals, m.funcs[f].import]);
+    const fx = [...new Set([...reach, ...worldCode])].sort((a, b) => a - b)
+      .map(f => [f, m.funcs[f].code, m.funcs[f].locals, m.funcs[f].import]);
     return String(Bun.hash(JSON.stringify([PROVER, dir, name, decls.get(name)?.sig.ins.map(p => p.type), fx, contracts.filter(k => words.has(k.word)), ranges.filter(r => words.has(r.word)), refinedFields, o.replay !== false, m.data.map(([a, b]) => [a, String(Bun.hash(b))]), axiomsFor(name, reach).map(x => String(x.sexpr()))])));
   };
   // a refined resource field holds at a word's entry: that is the world invariant refine-<Res>-<field>, which kiln
   // prove --induct proves (reset establishes it, every tick keeps it) and scenarios check after every tick
-  const refinedFields = Object.entries(c.memory?.resources ?? {}).flatMap(([key, f]) => chain(prog, f.type).map(r => ({ at: f.at, fn: fns[`${r}/refine`] }))).filter(x => x.fn !== undefined);
+  const refinedFields = Object.values(c.memory?.resources ?? {}).flatMap(f => refinedPaths(prog, f.type).map(([path, r]) => {
+    // Use the same paths as the generated invariants, and the compiler's
+    // actual slot offsets. A nested value need not be the first field.
+    let { type, at } = f;
+    for (const name of path.split(".").slice(1)) {
+      const field = types.get(type)!.fields!.find(x => x.name === name)!;
+      at += 4 * field.at;
+      type = field.type;
+    }
+    return { at, fn: fns[`${r}/refine`] };
+  })).filter(x => x.fn !== undefined);
+  // Resource invariants are assumed on entry, even if the word never
+  // calls their predicates. Changing a predicate or a helper it reaches
+  // must invalidate a proof even when its address and function index stay put.
+  const worldCode = new Set<number>();
+  for (const { fn } of refinedFields) if (!worldCode.has(fn))
+    for (const f of reaches(nameOf.get(fn) ?? "", fn)) worldCode.add(f);
   const worldRefinements = (st: St) => {
     for (const f of refinedFields) {
       const pol = ex.policy;
@@ -207,12 +248,53 @@ export async function proveWords(src: string, dir: string, o: { words?: string[]
     }
   };
   const { axioms, axiomsFor } = patternAxioms(ex, Z, c, prog, types);
+  const dependencies = new Map<string, string[]>();
+  if (o.strict) {
+    // Apply --word to roots only. Walk the compiled calls (including contract
+    // predicates) rather than guessing from token spelling or import aliases.
+    const selected = new Set(o.words ?? decls.keys());
+    for (const name of selected) {
+      const w = decls.get(name);
+      if (!w || !Object.hasOwn(fns, name)) {
+        out.push({ word: name, complete: false, obligations: [],
+          why: !w ? "no such word in the linked program" : "no standalone function for this inline or generic word" });
+        continue;
+      }
+      const reach = reaches(name, fns[name]);
+      if (worldFacts) for (const f of worldCode) reach.add(f);
+      const deps = new Set<string>();
+      for (const f of reach) {
+        const other = nameOf.get(f);
+        if (other && other !== name && decls.has(other)) deps.add(other);
+      }
+      const allowed = axiomsFor(name, reach);
+      for (const a of axioms) if (a.ax && allowed.includes(a.ax)) deps.add(a.lemma);
+      dependencies.set(name, [...deps]);
+      for (const dependency of deps) selected.add(dependency);
+    }
+  }
   for (const [name, fi] of Object.entries(fns)) {
     const w = decls.get(name);
-    if (generated(name) || !w || (o.words && !o.words.includes(name))) continue;
+    if (!w || (o.strict ? !dependencies.has(name) : generated(name) || (o.words && !o.words.includes(name)))) continue;
+    const scope = o.strict ? {
+      dependencies: dependencies.get(name), ...(w.tok.file && { file: w.tok.file }),
+      requires: contracts.filter(k => k.word === name && k.clause === "requires").map(k => k.pred),
+    } : {};
     const own = new Set([fi, ...(fns[`${name}/body`] !== undefined ? [fns[`${name}/body`]] : [])]);
-    const key = cacheKey(name, fi);
-    if (cache.has(key)) { out.push(cache.get(key)!); continue; }
+    // Generated predicates have no separate word proof. Attribute their
+    // checks to the word using them, or an assume inside an ensures could
+    // make the entire postcondition pass without a warning.
+    const owned = new Set([name]);
+    if (o.strict) for (const f of own) for (const x of decode(m.funcs[f].code)) {
+      if (x.o !== 0x10) continue;
+      const child = functionName.get(x.x!);
+      if (child && (nameOf.get(x.x!) === name || child.endsWith("/refine"))) {
+        own.add(x.x!);
+        owned.add(child);
+      }
+    }
+    const key = cache ? cacheKey(name, fi) : "";
+    if (cache?.has(key)) { out.push(cache.get(key)!); continue; }
     type Raw = { key: string; s: St };
     const raws: Raw[] = [], assumes = new Set<number>();
     const policy = (t: Trap, s: St, lvl: number) => {
@@ -220,20 +302,21 @@ export async function proveWords(src: string, dir: string, o: { words?: string[]
       if (t.kind === "contract") {
         if (!k) return;
         if (k.clause === "assume") { if (lvl === 0) assumes.add(t.id); return; } // assumed away: reported loudly below
-        if (lvl === 0 && k.word === name && (k.clause === "ensures" || k.clause === "assert")) raws.push({ key: `c${t.id}`, s });
+        if (lvl === 0 && owned.has(k.word) && (k.clause === "ensures" || k.clause === "assert")) raws.push({ key: `c${t.id}`, s });
         else if (lvl === 1 && k.clause === "requires" && !(k.refine && systems.has(k.word))) raws.push({ key: `c${t.id}`, s }); // a system's refined component: the world invariant refine-<Comp>
       } else if ((t.kind === "inv-entry" || t.kind === "inv-keep") && lvl === 0) raws.push({ key: `${t.kind === "inv-entry" ? "ie" : "ik"}${t.id}`, s });
       else if (t.kind === "dec-word" && lvl <= 1 && k?.word === name) raws.push({ key: `d${t.id}`, s });
       else if (t.kind === "dec-loop" && lvl === 0) raws.push({ key: `d${t.id}`, s });
       else if ((t.kind === "range" || t.kind === "loop") && lvl === 0) raws.push({ key: `${t.kind}${t.id}`, s });
       else if (t.kind === "div" && lvl === 0) raws.push({ key: `div${t.id}`, s });
+      else if (o.strict && lvl === 0 && (t.kind === "trap" || t.kind === "parent")) raws.push({ key: t.kind, s });
     };
     let ins: ReturnType<typeof shape>[];
     try { ins = w.sig.ins.map((p, j) => shape(Z, types, prog, p.type, p.name ?? `in${j}`)); }
-    catch (e) { out.push({ word: name, complete: false, obligations: [], why: String((e as Error).message) }); continue; }
-    Object.assign(ex, { policy, own, steps: 0, paths: 0, over: false, intUsed: false, ufUsed: false, leaves: new Map(), bridge: [], deadline: performance.now() + (o.ms ?? 3000) });
+    catch (e) { out.push({ word: name, ...scope, complete: false, obligations: [], why: String((e as Error).message) }); continue; }
+    Object.assign(ex, { policy, own, steps: 0, paths: 0, over: false, intUsed: false, ufUsed: false, leaves: new Map(), bridge: [], deadline: performance.now() + (o.ms ?? PROOF_LIMITS.words.executionMs) });
     const start: St = { stack: [], locals: [], g: new Map(), mem: ex.memory("mem"), pc: ins.flatMap(s => s.pc) };
-    worldRefinements(start);
+    if (worldFacts) worldRefinements(start);
     ex.call(fi, ins.flatMap(s => s.vals), start, 0);
     // statically present sites of the word that no path reached are proved (when the run was complete)
     const byKey = new Map<string, Raw[]>();
@@ -241,15 +324,24 @@ export async function proveWords(src: string, dir: string, o: { words?: string[]
     const add = (key: string) => { if (!byKey.has(key)) byKey.set(key, []); };
     const called = new Set([...own].flatMap(f => decode(m.funcs[f].code).filter(x => x.o === 0x10).map(x => x.x!)));
     for (const [id, k] of contracts.entries()) {
-      if (k.word === name && (k.clause === "ensures" || k.clause === "assert" || k.clause === "decreases" || k.clause === "measure")) add(`${k.clause === "decreases" || k.clause === "measure" ? "d" : "c"}${id}`);
-      if (k.word === name && k.clause === "invariant") { add(`ie${id}`); add(`ik${id}`); }
+      if (o.strict && k.clause === "assume" && (owned.has(k.word) || k.word.startsWith(`${name}/pattern/`)
+        || (worldFacts && worldCode.has(fns[k.word]) && k.word.endsWith("/refine")))) assumes.add(id);
+      if (owned.has(k.word) && (k.clause === "ensures" || k.clause === "assert" || k.clause === "decreases" || k.clause === "measure")) add(`${k.clause === "decreases" || k.clause === "measure" ? "d" : "c"}${id}`);
+      if (owned.has(k.word) && k.clause === "invariant") { add(`ie${id}`); add(`ik${id}`); }
       if (k.clause === "requires" && called.has(fns[k.word]) && !(k.refine && systems.has(k.word))) add(`c${id}`);
     }
-    for (const [id, r] of ranges.entries()) if (r.word === name && !byKey.has(`range${id + 1}`) && !byKey.has(`loop${id + 1}`))
+    for (const [id, r] of ranges.entries()) if (owned.has(r.word) && !byKey.has(`range${id + 1}`) && !byKey.has(`loop${id + 1}`))
       byKey.set(`${r.op === "while" ? "loop" : "range"}${id + 1}`, []);
     const obligations: Obligation[] = [];
-    solver = new Z.Solver(); // one per word: a hard query (quantifiers, f32) leaves a solver slower for the next ones
-    solver.set("timeout", 4000);
+    if (o.strict) for (const kind of ["requires", "ensures"] as const) {
+      const params = kind === "requires" ? w.sig.ins : w.sig.outs;
+      for (const p of params) for (const [path, refine] of uncheckedRefinements(prog, p.type))
+        obligations.push({ word: name, kind, spec: true, status: "unknown", refine,
+          check: `${kind} ${p.name ?? p.type}${path} is a ${refine}`,
+          why: "automatic refinement checks do not cover array elements or enum payloads" });
+    }
+    const incremental = newSolver();
+    const known = byKey.size ? axiomsFor(name, reaches(name, fi)) : [];
     const recursive = [...own].some(f => ex.recursive(f));
     if (recursive && !contracts.some(k => k.word === name && k.clause === "decreases"))
       obligations.push({ word: name, check: "terminates (it calls itself)", kind: "decreases", status: "unknown", spec: true, why: `${name} is recursive and has no decreases: add decreases [ m ] (an i32 of the inputs, >= 0, smaller at each recursive call)` });
@@ -258,16 +350,26 @@ export async function proveWords(src: string, dir: string, o: { words?: string[]
       const meta = describe(key, id, k, ranges, name);
       const ob: Obligation = { word: name, ...meta, ...(lemma(name) || meta.kind === "assert" || meta.kind === "invariant" || meta.kind === "decreases" || k?.refine ? { spec: true } : {}),
         status: ex.over ? "unknown" : "proved", ...(ex.over ? { why: "path or step budget" } : {}) };
-      if (meta.kind === "requires" && lemma(k.word)) ob.spec = true;
-      const known = axiomsFor(name, reaches(name, fi));
+      if (meta.kind === "requires" && k && lemma(k.word)) ob.spec = true;
       for (const r of rs) {
-        const res = await solver.check(...known, ...ex.bridge, ...r.s.pc);
+        // A refinement may sit behind an unrelated float guard. Asserting
+        // that path up front lets Z3 simplify both together. Pattern lemmas
+        // and integer proofs benefit from the word's incremental solver.
+        const standalone = k?.refine && !ex.intUsed && !known.length;
+        const solver = standalone ? newSolver() : incremental;
+        const query = [...known, ...ex.bridge, ...r.s.pc];
+        if (standalone) solver.add(...query);
+        const res = await solver.check(...(standalone ? [] : query));
         if (res === "unsat") continue;
-        if (res === "unknown") {  Object.assign(ob, { status: "unknown", why: `solver gave up (timeout${r.s.pc.some(p => /fp\./.test(String(p))) ? "; f32 arithmetic is expensive for it" : ""})` }); continue; }
+        if (res === "unknown") {
+          const reason = o.strict ? solver.reasonUnknown() : "timeout";
+          Object.assign(ob, { status: "unknown", why: `solver gave up (${reason}${r.s.pc.some(p => /fp\./.test(String(p))) ? "; f32 arithmetic is expensive for it" : ""})` });
+          continue;
+        }
         const model = solver.model(), vals = (v: V) => typeof v === "number" ? v : "b" in v ? +(model.eval(v.b, true).toString() === "true") : "int" in v ? model.eval(v.int, true).toString() as unknown as number : Number(BigInt.asIntN(32, BigInt(model.eval(v.bv, true).value())));
         const inputs: Record<string, string> = {}, lits: string[] = [];
         w.sig.ins.forEach((p, j) => { const l = ins[j].lit(ins[j].vals.map(vals)); inputs[p.name ?? `in${j}`] = l ?? "?"; lits.push(l ?? "?"); });
-        if (ob.kind === "decreases" || ob.kind === "div") { // no check of ours to replay: exact paths are counterexamples
+        if (ob.kind === "decreases" || ob.kind === "div" || ob.kind === "trap") { // no check of ours to replay: exact paths are counterexamples
           Object.assign(ob, r.s.approx && !r.s.approx.startsWith("loop invariant") ? { status: "unknown", why: `not modeled exactly (${r.s.approx}); a witness`, inputs } : { status: "counterexample", inputs, why: undefined });
           break;
         }
@@ -297,16 +399,18 @@ export async function proveWords(src: string, dir: string, o: { words?: string[]
     }
     for (const a of axioms.filter(a => a.lemma === name))
       obligations.push({ word: name, check: `pattern ${a.pattern}: used by every word (and every ghost word and lemma after it) without a call`, kind: "assert", spec: true, status: a.ax ? "proved" : "unknown", ...(a.why ? { why: a.why } : {}) });
-    out.push({ word: name, complete: !ex.over, obligations, ...(assumes.size ? { assumes: [...assumes].map(id => `assume ${contracts[id].pred} (line ${contracts[id].line})`) } : {}) });
-    if (!ex.over && !obligations.some(x => x.status === "unknown" && /timeout|gave up/.test(x.why ?? ""))) cache.set(key, out[out.length - 1]); // budgets and timeouts: try again next time
+    out.push({ word: name, ...scope, complete: !ex.over, obligations, ...(o.strict && ex.over && { why: "path, step or time budget exhausted" }),
+      ...(assumes.size ? { assumes: [...assumes].map(id => `assume ${contracts[id].pred} (line ${contracts[id].line})`) } : {}) });
+    if (!ex.over && !obligations.some(x => x.status === "unknown" && /timeout|gave up/.test(x.why ?? ""))) cache?.set(key, out[out.length - 1]); // budgets and timeouts: try again next time
   }
-  saveCache(cache);
+  if (cache) saveCache(cache);
   return { words: out, c };
 }
 
 // an obligation's kind and text from its key (c<contract id>, ie/ik<id>, d<id>, range<n>, loop<n>)
 function describe(key: string, id: number, k: ContractInfo | undefined, ranges: RangeSite[], name: string): Pick<Obligation, "kind" | "check" | "site" | "op" | "refine"> {
   const ln = k?.line ? ` (line ${k.line})` : "";
+  if (key === "trap" || key === "parent") return { kind: "trap", check: key === "parent" ? "parent chain is valid (K208)" : "no unclassified runtime trap" };
   if (key.startsWith("ie") || key.startsWith("ik")) return { kind: "invariant", check: `loop invariant ${k!.pred} ${key.startsWith("ie") ? "holds when the loop starts" : "is kept by every iteration"}${ln}` };
   if (key.startsWith("div")) return { kind: "div", check: `i/ or imod never divides by 0 (nor i/ -2147483648 by -1): they trap` };
   if (key.startsWith("d")) return { kind: "decreases", check: k!.clause === "measure" ? `loop measure ${k!.pred} is >= 0 and smaller after every iteration${ln}` : `decreases ${k!.pred}: >= 0 and smaller at every recursive call` };
@@ -323,7 +427,7 @@ function describe(key: string, id: number, k: ContractInfo | undefined, ranges: 
 
 // the proof cache: one JSON file in the temp directory, word results by key (PROVER: bump when the prover changes);
 // KILN_PROVE_CACHE=0 turns it off
-const PROVER = "spec-2";
+const PROVER = "spec-3";
 const CACHE = join(tmpdir(), "kiln-prove-cache.json");
 function loadCache(): Map<string, WordProof> {
   if (process.env.KILN_PROVE_CACHE === "0") return new Map();
@@ -353,8 +457,8 @@ async function replay(src: string, dir: string, prop: string) {
 // but resources and World (so every per-layer copy of W is the same code); and if W has requires, every call
 // of W is in a word that proved them and meets these rules itself. Callers outside the analyzed words (exports,
 // tests, props) keep W's checks.
-export function elidable(words: WordProof[], c: Compiled, src: string): Set<string> {
-  const m = c.module!, fns = c.fns!, prog = parse(src), byName = new Map(words.map(w => [w.word, w]));
+export function elidable(words: WordProof[], c: Compiled, src: string, dir?: string): Set<string> {
+  const m = c.module!, fns = c.fns!, prog = program(src, dir), byName = new Map(words.map(w => [w.word, w]));
   const nameOf = new Map<number, string>();
   for (const [k, f] of Object.entries(fns)) nameOf.set(f, k.replace(/\/(body|requires\/\d+|ensures\/\d+)$/, ""));
   const code = (f: number) => m.funcs[f].import ? [] : decode(m.funcs[f].code);
@@ -362,10 +466,17 @@ export function elidable(words: WordProof[], c: Compiled, src: string): Set<stri
   for (const f of Object.values(fns)) { const w = nameOf.get(f)!; for (const x of code(f)) if (x.o === 0x10) callees.set(w, (callees.get(w) ?? new Set()).add(x.x!)); }
   const callers = new Map<number, Set<number>>(); // function -> the functions that call it
   m.funcs.forEach((_, k) => { for (const x of code(k)) if (x.o === 0x10) callers.set(x.x!, (callers.get(x.x!) ?? new Set()).add(k)); });
-  const clean = (w: string) => { const p = byName.get(w); return !!p && p.complete && p.obligations.every(o => o.status === "proved"); };
+  // Even a folded assumption or a cached result must never authorize
+  // removal of a runtime check, directly or through a caller or callee.
+  const assumed = new Set(c.contracts?.filter(k => k.clause === "assume").map(k => k.word));
+  const clean = (w: string) => {
+    const p = byName.get(w);
+    return !!p && p.complete && !assumed.has(w) && !p.assumes?.length && p.obligations.every(o => o.status === "proved");
+  };
   const closed = (w: string, seen = new Set<string>()): boolean => { // everything w reaches is clean
     if (seen.has(w)) return true;
     seen.add(w);
+    for (const n of byName.get(w)?.dependencies ?? []) if (!clean(n) || !closed(n, seen)) return false;
     for (const f of callees.get(w) ?? []) {
       const n = nameOf.get(f);
       if (n === undefined) { if (code(f).some(x => x.o === 0x00)) return false; continue; } // a helper with a trap of its own
@@ -380,14 +491,13 @@ export function elidable(words: WordProof[], c: Compiled, src: string): Set<stri
   const memo = new Map<string, boolean>();
   const trusted = (w: string, path: string[] = []): boolean => { // w's requires hold at every call
     if (memo.has(w)) return memo.get(w)!;
-    const d = prog.words.find(x => x.name === w);
-    if (!d?.contracts?.some(k => k.kind === "requires")) return true;
+    if (!c.contracts?.some(k => k.word === w && k.clause === "requires")) return true;
     if (path.includes(w)) return false;
     const ok = [...(callers.get(fns[w]) ?? [])].every(f => {
       const cn = nameOf.get(f);
       if (cn === undefined || cn === w) return false;
       const p = byName.get(cn);
-      return !!p && p.complete && p.obligations.filter(o => o.kind === "requires" && o.check.startsWith(`calls ${w}:`)).every(o => o.status === "proved")
+      return clean(cn) && !!p?.obligations.some(o => o.kind === "requires" && o.check.startsWith(`calls ${w}:`))
         && closed(cn) && trusted(cn, [...path, w]);
     });
     memo.set(w, ok);
@@ -395,7 +505,7 @@ export function elidable(words: WordProof[], c: Compiled, src: string): Set<stri
   };
   const out = new Set<string>();
   for (const p of words) {
-    if (!p.complete || !pureNeeds(p.word) || !closed(p.word) || !trusted(p.word)) continue;
+    if (!clean(p.word) || !pureNeeds(p.word) || !closed(p.word) || !trusted(p.word)) continue;
     for (const o of p.obligations) if (o.kind === "bounds" && o.status === "proved") out.add(`${p.word}:${o.site}:${o.op}`);
   }
   return out;
@@ -409,22 +519,38 @@ export type Induction = { invariant: string; status: "inductive" | "not-inductiv
 // inv(s) and tick(s) = s' imply inv(s'), over all memory s (resources, columns, input record), n entities.
 // The base case (reset establishes it) is the explorer's depth-0 check. A counterexample to induction (CTI) is
 // the state the solver found: the resource fields and column entries it had to pick.
-export async function proveInductive(src: string, dir: string, o: { entities?: number } = {}): Promise<Induction[]> {
-  const c = compile(src, { dir, contracts: true, opt: false, keep: true });
+export async function proveInductive(src: string, dir: string, o: Run & { strict?: boolean } = {}): Promise<Induction[]> {
+  // A failing debug contract prunes its path. For a strict invariant proof
+  // follow the actual release transition and check the remaining traps.
+  const c = compile(src, { dir, contracts: !o.strict, opt: false, keep: true });
+  if (o.strict && c.errors.length) throw new Error(`Cannot build the induction model: ${c.errors[0].fix}`);
   if (c.errors.length) return [];
-  const Z = await Z3(), m = c.module!, prog = parse(src), L = c.memory!;
+  const Z = await Z3(), m = c.module!, prog = program(src, dir), L = c.memory!;
   desugarSpecs(prog, () => {}); // the generated invariants too (refine-<Res>-<field>, refine-<Comp>)
   const fnOf = (name: string) => m.exports.find(e => e[0] === name && e[1] === 0)?.[2];
-  const names = prog.exports.map(e => e.text), init = names.includes("reset") ? "reset" : undefined;
-  const perTick = [...names.filter(x => x === "steer"), ...names.filter(x => x !== "steer" && x !== init)]; // runtime/session.ts order
-  const n = o.entities ?? Math.min(100, L.max), ex = new Exec(Z, m, () => {}, new Set(), c.readOnly); // every trap: assumed not to happen
+  const names = prog.exports.map(e => e.text);
+  const init = o.init ?? (names.includes("reset") ? "reset" : "none");
+  const perTick = o.per_tick ?? [...names.filter(x => x === "steer"), ...names.filter(x => x !== "steer" && x !== init)]; // runtime/session.ts order
+  const ports = meta(prog, c).exports, seed = typeof init === "object" ? init.seed : 0;
+  const steps = perTick.map(name => {
+    const f = fnOf(name);
+    if (f === undefined || !Object.hasOwn(ports, name)) throw new Error(`per_tick: ${name} is not exported`);
+    const args = ports[name].args.map(a => {
+      const v = o.args?.[a.port] ?? (a.slot === "f32" ? 1 / 60 : seed);
+      return a.slot === "f32" ? new Int32Array(new Float32Array([v]).buffer)[0] : v | 0;
+    });
+    return { f, args };
+  });
+  const n = o.entities ?? Math.min(100, L.max), ex = new Exec(Z, m, () => {}, new Set(), c.readOnly);
   const solver = new Z.Solver();
-  solver.set("timeout", 10000);
+  solver.set("timeout", PROOF_LIMITS.induct.queryMs);
+  if (o.strict) solver.set("max_memory", PROOF_LIMITS.solverMemoryMB);
   const out: Induction[] = [];
-  const args = (f: number) => JSON.parse(m.types[m.funcs[f].type])[0].slice(1).map((t: string) => t === "f32" ? new Int32Array(new Float32Array([1 / 60]).buffer)[0] : 0);
   for (const v of prog.invariants) {
     const inv = fnOf(`invariant:${v.name}`)!;
-    Object.assign(ex, { steps: 0, paths: 0, over: false, deadline: performance.now() + 10000 });
+    const traps: St[] = [];
+    if (o.strict) ex.policy = (_, s) => { traps.push(s); };
+    Object.assign(ex, { steps: 0, paths: 0, over: false, deadline: performance.now() + PROOF_LIMITS.induct.executionMs });
     const mem0 = ex.memory("mem");
     let states: St[] = ex.call(inv, [n], { stack: [], locals: [], g: new Map(), mem: mem0, pc: [] }, 1).flatMap(r => {
       const t = ex.truth(r.res[0]);
@@ -432,13 +558,14 @@ export async function proveInductive(src: string, dir: string, o: { entities?: n
       if (t !== true) r.s.pc.push(t);
       return [r.s];
     });
-    for (const e of perTick) { const f = fnOf(e)!; states = states.flatMap(s => ex.call(f, [n, ...args(f)], s, 1).map(r => r.s)); }
+    for (const { f, args } of steps) states = states.flatMap(s => ex.call(f, [n, ...args], s, 1).map(r => r.s));
     const bad = states.flatMap(s => ex.call(inv, [n], s, 1).map(r => ({ s: r.s, t: ex.truth(r.res[0]) }))).filter(r => r.t !== true);
     const res: Induction = { invariant: v.name, status: ex.over ? "unknown" : "inductive", ...(ex.over ? { why: "path or step budget" } : {}) };
     for (const b of bad) {
+      if (o.strict && ex.over) break;
       const r = await solver.check(...b.s.pc, ...(b.t === false ? [] : [Z.Not(b.t)]));
       if (r === "unsat") continue;
-      if (r === "unknown") { Object.assign(res, { status: "unknown", why: "solver timeout" }); continue; }
+      if (r === "unknown") { Object.assign(res, { status: "unknown", why: o.strict ? `solver gave up (${solver.reasonUnknown()})` : "solver timeout" }); continue; }
       const model = solver.model(), at = (a: number) => Number(BigInt.asIntN(32, BigInt(model.eval(mem0.select(Z.BitVec.val(a >>> 2, 32)), true).value())));
       const fl = (x: number) => new Float32Array(new Int32Array([x]).buffer)[0];
       const picked = arrayEntries(model.eval(mem0, true)), cti: Record<string, number> = {}, st = L.snapshot.state;
@@ -446,6 +573,11 @@ export async function proveInductive(src: string, dir: string, o: { entities?: n
       L.columns.forEach((col, k) => { for (let i = 0; i < n; i++) { const a = (k * L.max + i) * 4; if (picked.has(a >>> 2)) cti[`${col}[${i}]`] = at(a); } });
       Object.assign(res, b.s.approx ? { status: "unknown", why: `not modeled exactly (${b.s.approx}); a possible counterexample to induction` } : { status: "not-inductive", why: undefined }, { cti });
       if (!b.s.approx) break;
+    }
+    for (const s of traps) {
+      if (res.status !== "inductive") break;
+      if (await solver.check(...s.pc) !== "unsat")
+        Object.assign(res, { status: "unknown", why: "could not rule out a trap in the invariant or tick" });
     }
     if (res.why === undefined) delete res.why;
     out.push(res);

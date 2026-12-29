@@ -226,4 +226,9 @@ invariant alive [ [ low? ] count 0 i= ]
   expect(r.failed).toBe(true);
   expect(r.lines.find((l: any) => l.invariant === "alive")).toMatchObject({ status: "fails", error: "K214 invariant-failed", depth: 2 });
   expect(r.lines.find((l: any) => l.word === "neg")).toMatchObject({ status: "counterexample", error: "K216 contract-refuted" });
+  await Bun.write(f, ": trust ( -- i32 ) ensures [ 0 i>= ] admit -1 ;");
+  const strict = await call("kiln_prove", { path: f, modes: ["words"], words: ["trust"], strict: true });
+  expect(strict.failed).toBe(true);
+  expect(strict.lines.find((l: any) => l.error === "K225 assume-used")).toMatchObject({ status: "fails", word: "trust" });
+  expect(strict.lines.at(-1)).toMatchObject({ strict: true, failed: true, obligations: { proved: 0, conditional: 1 } });
 }, 60000);
