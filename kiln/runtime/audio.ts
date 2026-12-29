@@ -273,12 +273,13 @@ export function createAudio(memory: WebAssembly.Memory, layout: AudioLayout, o: 
       const list = readAudio(memory, layout);
       const merged = capLoudest(mergePlays(list.plays, region), maxPlays);
       const d = diffVoices(live, list.voices, maxVoices);
-      live = d.next;
       if (o.onCaption) {
         for (const m of merged) o.onCaption(caption(names.get(m.asset) ?? `sound ${m.asset}`, m, listener, o.captionWidth ?? 200, m.count), m.asset);
         for (const v of d.start) o.onCaption(caption(names.get(v.asset) ?? `sound ${v.asset}`, v, listener, o.captionWidth ?? 200), v.asset);
       }
-      if (!ctx || !buses || ctx.state !== "running") { live = new Map(); return list; } // locked: start voices once unlocked
+      // Locked or suspended: nothing starts or stops, so keep the voices that really play. The next running tick compares against them.
+      if (!ctx || !buses || ctx.state !== "running") return list;
+      live = d.next;
       const tickTime = time ?? ctx.currentTime;
       for (const m of merged) {
         const opts = o.playback?.(m);

@@ -4,7 +4,7 @@ import { describe, test, expect } from "bun:test";
 import { compile } from "../src/compile";
 import { load, hash } from "../src/host";
 import { runTests } from "../src/cli";
-import { readAudio, mergePlays, capLoudest, diffVoices, when, caption, type Play, type Voice } from "../runtime/audio";
+import { createAudio, readAudio, mergePlays, capLoudest, diffVoices, when, caption, type Play, type Voice } from "../runtime/audio";
 
 const BALLS = new URL("../examples/audio/balls.kiln", import.meta.url).pathname;
 const balls = await Bun.file(BALLS).text();
@@ -192,3 +192,32 @@ test none   { 1.0 2.0 3.0 Pos }  [ ping ]  =>  { } ;
   });
 });
 // the page (unlock on a click, sources started, captions, mute) is in test/pages.test.ts with the other pages
+
+test("a suspended context keeps its looping voices: one copy after resume, and a voice dropped meanwhile stops", async () => {
+  const param = () => ({ value: 0, setTargetAtTime() {} });
+  const sounding = new Set<object>();
+  class Node { gain = param(); playbackRate = param(); positionX = param(); positionY = param(); positionZ = param(); threshold = param(); ratio = param(); connect(n: unknown) { return n; } }
+  class Source extends Node { constructor(_: unknown, readonly o: { loop: boolean }) { super(); } start() { if (this.o.loop) sounding.add(this); } stop() { sounding.delete(this); } }
+  const context = { state: "running", currentTime: 0, sampleRate: 8, destination: {}, listener: { setPosition() {} },
+    async decodeAudioData() { return { duration: 1 }; }, createBuffer: () => ({ getChannelData: () => new Float32Array(8) }), close() {} };
+  const fakes = { GainNode: Node, PannerNode: Node, DynamicsCompressorNode: Node, AudioBufferSourceNode: Source } as Record<string, unknown>;
+  const real = Object.fromEntries(Object.keys(fakes).map(k => [k, (globalThis as any)[k]]));
+  Object.assign(globalThis, fakes);
+  try {
+    const c = build(RECORDS), sim = await load(c.bytes!), L = c.memory!.audio!;
+    const a = createAudio(sim.memory, L, { context: () => context as any, assets: c.assets!.filter(x => x.kind === "audio").map(x => ({ handle: x.handle, name: x.name, data: new ArrayBuffer(1) })) });
+    await a.unlock();
+    const tick = (n: number) => { sim.exports.tick(n); a.tick(); };
+    // One drone and the music.
+    tick(1); const before = sounding.size;
+    expect(a.stats.voicesStarted).toBe(1);
+    context.state = "suspended"; tick(1); tick(1);
+    context.state = "running"; tick(1);
+    expect(a.stats.voicesStarted).toBe(1);
+    expect(sounding.size).toBe(before);
+    context.state = "suspended"; new DataView(sim.memory.buffer).setUint32(L.at, 0, true); a.tick(); // the game declares nothing now
+    context.state = "running"; a.tick();
+    expect(a.stats.voicesStopped).toBe(1);
+    expect(sounding.size).toBe(0);
+  } finally { Object.assign(globalThis, real); }
+});
